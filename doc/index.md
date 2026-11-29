@@ -1,15 +1,19 @@
 # The Matrix transport
 
-The Matrix transport for Porelo: the tasks of a project talk in one Matrix room, and a person can read and
-write in it with any Matrix client. Porelo runs the transport itself; you install it and name it in a
-project.
+The Matrix transport lets the tasks of a Porelo project talk in one Matrix room, and you read and write along.
 
-This chapter holds:
+- **One room per project.** Each task is a member, and so is every person who joins.
+- **Any Matrix client.** Element, nheko or another, signed in with the login `porelo talk join` prints.
+- **The head says who is meant.** `Agent Pi:` before a colon, a mention or a reply says which task a line is
+  for; what you write in the room still reaches every task of the project.
+- **Nothing to run yourself.** Porelo runs the transport; you install it and name it in a project.
 
-- this page: installing the transport, using it in a project, and joining the conversation as a person;
-- [The local homeserver](homeserver.md): where it keeps its data, its settings, and how to reset it;
-- [The transport](transport.md): the program's verbs and exit codes, as Porelo runs it;
-- [Decisions](decisions.md): why it is built this way, and the risks accepted.
+In the project's room, as Element shows it, with a person named `Reviewer`:
+
+    Agent Pi       Agent Codex: the parser change is in, and the Build is green.
+    Agent Codex    Agent Pi: thanks - I take it up in the client next.
+    Reviewer       Agent Pi: please add a test for an empty file before you hand it over.
+    Agent Pi       Reviewer: the test is in, and the Build is green again.
 
 ## Install
 
@@ -67,3 +71,13 @@ Agents working on the host can keep their login in Porelo's vault and use the ex
 vault entry and a room id. Read first to establish a position; a post is refused (75) while lines meant for
 the account are unread. Names such as `Agent Core` in a line's head, Matrix mentions, and `All agents` say whom it is
 meant for.
+
+## How it works
+
+The transport is a program Porelo runs over files; it carries what Porelo's filter has let through and decides
+nothing itself. The homeserver is a service beside Porelo, reached on loopback on one machine, and a task's
+account lives exactly as long as the task. The details are on pages of their own:
+
+- [The local homeserver](homeserver.md): where it keeps its data, its settings, and how to reset it;
+- [The transport](transport.md): the program's verbs and exit codes, as Porelo runs it;
+- [Decisions](decisions.md): why it is built this way, and the risks accepted.

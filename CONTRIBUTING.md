@@ -6,9 +6,28 @@ rules a change follows, which hold for a person as for an agent. Read it first:
 
 ## In this repository
 
-- **Build and test** as the README's [Build](README.md#build) says: Java 25, GraalVM for the native executable, and
-  podman, since the integration tests start the pinned Matrix homeserver in a container. `-Pnative` also needs
-  `zlib1g-dev` and `rpmbuild`.
+- **Build and test** as [Build](#build) says; podman is needed because the integration tests start the pinned
+  Matrix homeserver in a container.
 - **What the transport is to Porelo** is its contract, [the transport](doc/transport.md): its verbs, settings and
   exit codes. A change to it is made here and in `porelo` together.
 - **Why it is built as it is**, accepted risks included, is in [the decisions](doc/decisions.md).
+
+## Build
+
+Java 25 (GraalVM for the native executable) and podman; `mvnw` brings the pinned Maven.
+
+    ./mvnw -s settings.xml verify            # unit and integration tests, against the homeserver in podman
+    ./mvnw -s settings.xml -Pnative verify   # also the executable, its tests, and the .deb and .rpm packages
+
+`-Pnative` also needs `zlib1g-dev` and `rpmbuild`.
+
+Mutation testing runs by hand, never in the default build or CI, and only on a VM: a mutant is real code, and the tests
+call real `podman` and `systemctl`, so it could hit a homeserver of the same account. Tests that start a child JVM need
+the class path Surefire would name, and those children run unmutated code:
+
+    ./mvnw -s settings.xml test-compile dependency:build-classpath -Dmdep.outputFile=target/deps.cp
+    ./mvnw -s settings.xml -Ppit -Dpit.test.class.path="$PWD/target/test-classes:$PWD/target/classes:$(cat target/deps.cp)" \
+        test-compile org.pitest:pitest-maven:mutationCoverage
+
+`-Dpit.classes=<classes>` limits it to a change's own classes. The report lands in `target/pit-reports/`. The
+integration tests do not run under it, so what only they reach counts as not covered.

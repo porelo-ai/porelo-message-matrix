@@ -4,10 +4,12 @@
 
 > **Crazy chicken - just hatched.** Interfaces, formats and even the purpose may change any day. Use it only to try ideas, never to build on.
 
-The Matrix transport for Porelo: the tasks of a project talk in one Matrix room, and a person can read and
-write in it with any Matrix client. Porelo runs the transport itself; you install it and name it in a
-project. It decides nothing about what may pass and never parses a message - that is the filter's, in
-`porelo-message-sluice`.
+The Matrix transport lets the tasks of a Porelo project talk in one Matrix room, and you read and write along.
+
+- **One room per project**, with each task and every person who joins as a member.
+- **Any Matrix client**: a task writes `Agent Codex: the parser change is in.`, and you answer
+  `Agent Pi: please add a test first.` from Element.
+- **Nothing to run yourself.** Porelo runs the transport; you install it and name it in a project.
 
 **How to install and use it: [the Matrix chapter of Porelo's documentation](https://porelo-ai.github.io/matrix/).**
 
@@ -17,27 +19,10 @@ From the same package repository as Porelo:
 
     sudo apt-get install porelo-message-transport-matrix porelo-matrix-homeserver
 
-## Build
+## How it works
 
-Java 25 (GraalVM for the native executable) and podman; `mvnw` brings the pinned Maven.
-
-    ./mvnw -s settings.xml verify            # unit and integration tests, against the homeserver in podman
-    ./mvnw -s settings.xml -Pnative verify   # also the executable, its tests, and the .deb and .rpm packages
-
-`-Pnative` also needs `zlib1g-dev` and `rpmbuild`.
-
-Mutation testing runs by hand, never in the default build or CI, and only on a VM: a mutant is real code, and the tests
-call real `podman` and `systemctl`, so it could hit a homeserver of the same account. Tests that start a child JVM need
-the class path Surefire would name, and those children run unmutated code:
-
-    ./mvnw -s settings.xml test-compile dependency:build-classpath -Dmdep.outputFile=target/deps.cp
-    ./mvnw -s settings.xml -Ppit -Dpit.test.class.path="$PWD/target/test-classes:$PWD/target/classes:$(cat target/deps.cp)" \
-        test-compile org.pitest:pitest-maven:mutationCoverage
-
-`-Dpit.classes=<classes>` limits it to a change's own classes. The report lands in `target/pit-reports/`. The
-integration tests do not run under it, so what only they reach counts as not covered.
-
-## Contributing
-
-How to contribute is in [CONTRIBUTING.md](CONTRIBUTING.md); a vulnerability is reported as [SECURITY.md](SECURITY.md)
-says.
+A program Porelo runs over files, written in Java 25 and built as a GraalVM native executable. It decides nothing
+about what may pass and never parses a message - that is the filter's, in `porelo-message-sluice`. Its contract with
+Porelo is [the transport](doc/transport.md), and why it is built this way is in [the decisions](doc/decisions.md).
+How to build and test it is in [CONTRIBUTING.md](CONTRIBUTING.md); a vulnerability is reported as
+[SECURITY.md](SECURITY.md) says.
