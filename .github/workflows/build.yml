@@ -14,6 +14,14 @@ on:
         paths-ignore: ['**/*.md', 'doc/**', 'mkdocs.yml', '.github/**']
     pull_request:
         paths-ignore: ['**/*.md', 'doc/**', 'mkdocs.yml', '.github/**']
+    workflow_dispatch:
+        inputs:
+            # On main only: the snapshot is built and published as a green push publishes it, with no test or check.
+            # On any other branch it is ignored, and the Build runs in full.
+            publish_only:
+                description: Publish a snapshot from main without any tests
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -34,6 +42,9 @@ jobs:
         # GitHub's default is six hours, every minute of it paid; a slow runner or a hang stops here instead.
         # About three times a measured run (7.4 min, run 37057573257), with the index check's own wait.
         timeout-minutes: 25
+        env:
+            # 'true' or 'false', read by the steps that test, check or publish.
+            PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main' }}
         steps:
             # Every commit, so the push's own range can be read.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,6 +147,7 @@ jobs:
                   key: pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
 
             - name: Refuse an action that is not pinned
+              if: env.PUBLISH_ONLY != 'true'
               run: |
                   java -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" org.fuin.porelo.release.Main check-actions .github
 
@@ -174,9 +186,10 @@ jobs:
             # The tests start the homeserver from the image homeserver/Dockerfile pins. Its index, manifest, config and
             # layers are kept as fetched, an OCI layout keyed by the pinned digest, and every file is checked against
             # its digest again after a hit; a moved pin is a new key, and GitHub drops the old one after seven days
-            # unused. ghcr.io's pull token is anonymous and still kept off the command line.
+            # unused. ghcr.io's pull token is anonymous and still kept off the command line. Without tests it is not needed.
             - name: The homeserver's pinned image
               id: tuwunel-pin
+              if: env.PUBLISH_ONLY != 'true'
               run: |
                   set -euo pipefail
                   ref=$(sed -n 's|^FROM \(ghcr\.io/[^:@]*[^@]*@sha256:[0-9a-f]\{64\}\)$|\1|p' homeserver/Dockerfile)
@@ -186,11 +199,13 @@ jobs:
 
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               id: tuwunel-cache
+              if: env.PUBLISH_ONLY != 'true'
               with:
                   path: ~/.cache/porelo-pinned/tuwunel
                   key: pinned-tuwunel-${{ steps.tuwunel-pin.outputs.sha256 }}
 
             - name: The homeserver's image, from its cache or ghcr.io
+              if: env.PUBLISH_ONLY != 'true'
               env:
                   REF: ${{ steps.tuwunel-pin.outputs.ref }}
               run: |
@@ -273,7 +288,7 @@ jobs:
                   "$dir/usr/bin/tuwunel" --version
                   echo "MATRIX_TEST_TUWUNEL=$dir/usr/bin/tuwunel" >> "$GITHUB_ENV"
 
-            - if: steps.tuwunel-cache.outputs.cache-hit != 'true'
+            - if: env.PUBLISH_ONLY != 'true' && steps.tuwunel-cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: ~/.cache/porelo-pinned/tuwunel
@@ -283,7 +298,11 @@ jobs:
               timeout-minutes: 20
               env:
                   PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
-              run: ./mvnw -B -ntp -s settings.xml -Pnative verify ${{ steps.channel.outputs.args }}
+              run: |
+                  skip=
+                  [ "$PUBLISH_ONLY" != true ] || skip=-DskipTests
+                  # shellcheck disable=SC2086 # the channel's arguments are words of their own
+                  ./mvnw -B -ntp -s settings.xml -Pnative verify $skip ${{ steps.channel.outputs.args }}
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here. A tag
             # checks the commit it names. A new branch or a branch pushed over has no start this checkout holds, so its
@@ -318,12 +337,15 @@ jobs:
                       target/rpm/*/RPMS/*/*.rpm
                   if-no-files-found: error
 
-            # Only what main or a release tag builds is published; a pull request's packages stay an artifact.
+            # Only what main, its publish_only dispatch or a release tag builds is published; a pull request's packages
+            # stay an artifact.
             # The properties are what put a .deb into the suite's index: without them it is stored, never
             # listed, and nothing says so.
             - name: Publish the packages
               timeout-minutes: 5
-              if: vars.PORELO_PUBLISH == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+              if: >-
+                  vars.PORELO_PUBLISH == 'true' && (env.PUBLISH_ONLY == 'true'
+                  || github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
@@ -358,7 +380,9 @@ jobs:
             # Measured: over three minutes from the upload to the .deb index.
             - name: The packages are indexed, not merely stored
               timeout-minutes: 12
-              if: vars.PORELO_PUBLISH == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+              if: >-
+                  vars.PORELO_PUBLISH == 'true' && (env.PUBLISH_ONLY == 'true'
+                  || github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   CHANNEL: ${{ steps.channel.outputs.channel }}
