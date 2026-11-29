@@ -9,6 +9,7 @@ nav:
     - Install and use: index.md
     - The transport: transport.md
     - The homeserver: homeserver.md
+    - The homeserver in detail: homeserver-details.md
     - Decisions: decisions.md
 validation:
     links:
