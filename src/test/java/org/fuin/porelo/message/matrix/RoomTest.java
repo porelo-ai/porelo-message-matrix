@@ -4,9 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,13 +28,13 @@ class RoomTest {
         final Path answer = Files.writeString(dir.resolve("answer"), "password=" + token + "\n\n");
         final Path helper = script("cat >/dev/null\n/bin/cat '" + answer + "'\n");
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
-        final Room room = new Room(helper);
+        final VaultCredential room = new VaultCredential(helper);
         if (bytes == 65_536) {
-            assertThat(room.credential("agent", 8123, Map.of(), new PrintStream(err)))
+            assertThat(room.token("agent", 8123, Map.of(), new PrintStream(err)))
                     .as("an answer exactly at the byte limit yields its credential")
                     .isEqualTo(token);
         } else {
-            assertThatThrownBy(() -> room.credential("agent", 8123, Map.of(), new PrintStream(err)))
+            assertThatThrownBy(() -> room.token("agent", 8123, Map.of(), new PrintStream(err)))
                     .as("one excess byte is a private credential refusal")
                     .isInstanceOfSatisfying(
                             Failure.class,
@@ -140,133 +139,6 @@ class RoomTest {
                                         .isEqualTo(Exit.CONFIG));
     }
 
-    /** A malformed event must never silently consume a new message's identity. */
-    @ParameterizedTest
-    @ValueSource(strings = {"m.text", "m.notice"})
-    void aTextMessageNeedsAnEventId(final String type) throws Exception {
-        final var event =
-                MatrixClient.JSON.readTree(
-                        "{\"type\":\"m.room.message\",\"content\":{\"msgtype\":\""
-                                + type
-                                + "\",\"body\":\"hello\"}}");
-        assertThatThrownBy(() -> Room.messages("!room", List.of(event)))
-                .as("a message without a server identity is a protocol failure")
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure ->
-                                assertThat(failure.exitCode())
-                                        .as("protocol refusal")
-                                        .isEqualTo(Exit.PROTOCOL));
-    }
-
-    /** An edit must not become unread work or wake a waiting account. */
-    @Test
-    void anEditIsNotANewLine() throws Exception {
-        final var event =
-                MatrixClient.JSON.readTree(
-                        "{\"event_id\":\"$edit\",\"type\":\"m.room.message\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"hello\",\"m.relates_to\":{\"rel_type\":\"m.replace\"}}}");
-        assertThat(Room.messages("!room", List.of(event))).as("a replacement is skipped").isEmpty();
-    }
-
-    /** The exclusion rules must retain every distinct normal text event in order. */
-    @Test
-    void textEventsAreKeptOnceWhileOtherRoomsAndNonTextAreSkipped() throws Exception {
-        final var first =
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("event_id", "$one")
-                        .put("type", "m.room.message");
-        first.putObject("content").put("msgtype", "m.text").put("body", "one");
-        final var second = first.deepCopy().put("event_id", "$two");
-        final var foreign =
-                first.deepCopy().put("event_id", "$foreign").put("room_id", "!elsewhere");
-        final var notice = first.deepCopy().put("event_id", "$notice");
-        notice.withObject("content").put("msgtype", "m.notice");
-        assertThat(Room.messages("!room", List.of(first, foreign, first, notice, second)))
-                .as("only distinct normal text in this room is retained")
-                .containsExactly(first, second);
-    }
-
-    /** A missing event id must not let an invalid timeline consume the saved position. */
-    @Test
-    void aMessageWithoutAnEventIdKeepsThePositionAndFailsProtocol() throws Exception {
-        try (FakeHomeserver server = new FakeHomeserver()) {
-            final Map<String, String> env = conversationEnvironment(server);
-            queue(server, "start", "[]");
-            assertThat(conversation(env, "read").exit()).as("the initial read succeeds").isZero();
-            final Path position;
-            try (var files = Files.list(Poll.stateDirectory(env).resolve("room"))) {
-                position =
-                        files.filter(path -> path.toString().endsWith(".since"))
-                                .findFirst()
-                                .orElseThrow();
-            }
-            final String saved = Files.readString(position);
-            server.clearAnswers();
-            queue(
-                    server,
-                    "next",
-                    "[{\"type\":\"m.room.message\",\"sender\":\"@matrix:localhost\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"Agent Core: hello\"}}]");
-            final Transport.Result result = conversation(env, "read");
-            assertThat(result.exit())
-                    .as("an event without an identity is refused")
-                    .isEqualTo(Exit.PROTOCOL);
-            assertThat(Files.readString(position))
-                    .as("the invalid batch remains unread")
-                    .isEqualTo(saved);
-        }
-    }
-
-    /** Backups must neither refuse nor wait on a person's independent position. */
-    @Test
-    void aRoomReadAndPostSucceedWhileABackupHoldsTheKeepLock() throws Exception {
-        try (FakeHomeserver server = new FakeHomeserver()) {
-            final Map<String, String> env = conversationEnvironment(server);
-            Files.createDirectories(Poll.stateDirectory(env));
-            try (FileChannel channel = Keep.lockFile(Poll.stateDirectory(env));
-                    FileLock held = channel.lock()) {
-                queue(server, "start", "[]");
-                assertThat(conversation(env, "read").exit())
-                        .as("a backup cannot refuse the first room read")
-                        .isZero();
-                server.clearAnswers();
-                queue(server, "next", "[]");
-                server.answer(200, "{\"event_id\":\"$post\"}");
-                final Path file = Files.writeString(dir.resolve("post.txt"), "Agent Matrix: hello");
-                assertThat(conversation(env, "post", file.toString()).exit())
-                        .as("a backup cannot refuse a room post")
-                        .isZero();
-                assertThat(server.requests())
-                        .as("the post actually reaches the server")
-                        .anyMatch(
-                                request ->
-                                        request.method().equals("PUT")
-                                                && request.rawPath()
-                                                        .contains("/send/m.room.message/"));
-            }
-        }
-    }
-
-    /** Replacements are not new work and must not block a response. */
-    @Test
-    void anEditIsSkippedWithoutHoldingAPost() throws Exception {
-        try (FakeHomeserver server = new FakeHomeserver()) {
-            final Map<String, String> env = conversationEnvironment(server);
-            queue(server, "start", "[]");
-            assertThat(conversation(env, "read").exit()).as("the initial read succeeds").isZero();
-            server.clearAnswers();
-            queue(
-                    server,
-                    "next",
-                    "[{\"event_id\":\"$edit\",\"type\":\"m.room.message\",\"sender\":\"@matrix:localhost\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"Agent Core: correction\",\"m.relates_to\":{\"rel_type\":\"m.replace\",\"event_id\":\"$old\"}}}]");
-            server.answer(200, "{\"event_id\":\"$post\"}");
-            final Path file = Files.writeString(dir.resolve("post.txt"), "Agent Matrix: hello");
-            assertThat(conversation(env, "post", file.toString()).exit())
-                    .as("an edit is not an unread line")
-                    .isZero();
-        }
-    }
-
     /** An inherited pipe must not hold the CLI after its credential helper exits. */
     @Test
     void aHelpersDescendantCannotHoldTheCredentialReadOpen() throws Exception {
@@ -287,7 +159,7 @@ class RoomTest {
     @Test
     void theFirstEmptyLineEndsTheCredentialAnswer() throws Exception {
         final Path helper = script("cat >/dev/null\nprintf 'password=fixture-value\\n\\n\\377'\n");
-        assertThat(new Room(helper).credential("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
                 .as("trailing bytes are outside the credential response")
                 .isEqualTo("fixture-value");
     }
@@ -299,7 +171,7 @@ class RoomTest {
                 script(
                         "cat >/dev/null\n/bin/dd if=/dev/zero bs=1024 count=128 >&2 2>/dev/null\nprintf 'password=fixture-value\\n'\n");
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
-        assertThat(new Room(helper).credential("agent", 8123, Map.of(), new PrintStream(err)))
+        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), new PrintStream(err)))
                 .as("stderr overflow does not block a valid answer")
                 .isEqualTo("fixture-value");
         assertThat(err.size()).as("only the first 64 KiB of stderr is passed on").isEqualTo(65_536);
@@ -405,7 +277,7 @@ class RoomTest {
                 test "$protocol" = protocol=http && test "$host" = host=127.0.0.1:8123 && test -z "$blank" || exit 10
                 printf 'username=x-access-token\npassword=fixture-value\n'
                 """);
-        assertThat(new Room(helper).credential("agent core", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent core", 8123, Map.of(), System.err))
                 .as("the password field alone is the token")
                 .isEqualTo("fixture-value");
     }
@@ -423,7 +295,10 @@ class RoomTest {
             })
     void malformedHelperAnswersNeverReachAnException(final String answer) throws Exception {
         final Path helper = script("cat >/dev/null\nprintf '%s' '" + answer + "'\n");
-        assertThatThrownBy(() -> new Room(helper).credential("agent", 8123, Map.of(), System.err))
+        assertThatThrownBy(
+                        () ->
+                                new VaultCredential(helper)
+                                        .token("agent", 8123, Map.of(), System.err))
                 .as("untrusted helper output cannot become a diagnostic")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -453,8 +328,8 @@ class RoomTest {
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         assertThatThrownBy(
                         () ->
-                                new Room(helper)
-                                        .credential("agent", 8123, Map.of(), new PrintStream(err)))
+                                new VaultCredential(helper)
+                                        .token("agent", 8123, Map.of(), new PrintStream(err)))
                 .as("a shut vault or nonzero helper exit stops the room")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -626,8 +501,8 @@ class RoomTest {
         public static void main(final String[] args) {
             final long started = System.nanoTime();
             try {
-                new Room(Path.of(args[0]))
-                        .credential(
+                new VaultCredential(Path.of(args[0]))
+                        .token(
                                 "agent",
                                 8123,
                                 args.length > 1
@@ -692,7 +567,7 @@ class RoomTest {
     void aOneCharacterExtensionFieldDoesNotDiscardThePassword() throws Exception {
         final Path helper =
                 script("cat >/dev/null\nprintf 'x=extension\\npassword=fixture-value\\n'\n");
-        assertThat(new Room(helper).credential("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
                 .as("unknown nonempty keys are permitted by the credential protocol")
                 .isEqualTo("fixture-value");
     }
@@ -703,7 +578,7 @@ class RoomTest {
         final Path helper =
                 script(
                         "cat >/dev/null\nprintf 'username=fixture-user\\r\\npassword=fixture-value\\r\\n\\r\\n\\377'\n");
-        assertThat(new Room(helper).credential("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
                 .as("CRLF terminates the answer before invalid trailing bytes")
                 .isEqualTo("fixture-value");
     }
@@ -713,7 +588,10 @@ class RoomTest {
     void aNulByteDoesNotActAsEndOfFile() throws Exception {
         final Path helper =
                 script("cat >/dev/null\nprintf 'password=fixture-value\\n\\000broken\\n'\n");
-        assertThatThrownBy(() -> new Room(helper).credential("agent", 8123, Map.of(), System.err))
+        assertThatThrownBy(
+                        () ->
+                                new VaultCredential(helper)
+                                        .token("agent", 8123, Map.of(), System.err))
                 .isInstanceOfSatisfying(
                         Failure.class,
                         failure -> {
@@ -840,5 +718,50 @@ class RoomTest {
         assertThat(result.err())
                 .as("the timeout is a credential refusal")
                 .contains("cannot read vault entry 'agent'");
+    }
+
+    /** Harm guarded: lines that never reached the person are taken as read. */
+    @Test
+    void aReadWhoseOutputFailsKeepsThePositionAndIsTemporary() throws Exception {
+        try (FakeHomeserver server = new FakeHomeserver()) {
+            final Map<String, String> env = conversationEnvironment(server);
+            queue(server, "start", "[]");
+            assertThat(conversation(env, "read").exit()).as("the initial read succeeds").isZero();
+            server.clearAnswers();
+            queue(
+                    server,
+                    "next",
+                    "[{\"event_id\":\"$one\",\"type\":\"m.room.message\",\"sender\":\"@matrix:localhost\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"Agent Core: hello\"}}]");
+            final PrintStream broken =
+                    new PrintStream(OutputStream.nullOutputStream()) {
+                        @Override
+                        public boolean checkError() {
+                            return true;
+                        }
+                    };
+
+            assertThatThrownBy(
+                            () ->
+                                    new Room(dir.resolve("helper"))
+                                            .run(
+                                                    List.of(
+                                                            "read", "--entry", "agent", "--room",
+                                                            "!room"),
+                                                    env,
+                                                    broken,
+                                                    new PrintStream(
+                                                            OutputStream.nullOutputStream())))
+                    .isInstanceOfSatisfying(
+                            Failure.class,
+                            failure -> assertThat(failure.exitCode()).isEqualTo(Exit.TEMPORARY));
+            server.clearAnswers();
+            queue(
+                    server,
+                    "after",
+                    "[{\"event_id\":\"$one\",\"type\":\"m.room.message\",\"sender\":\"@matrix:localhost\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"Agent Core: hello\"}}]");
+            assertThat(conversation(env, "read").out())
+                    .as("the line not written is read again")
+                    .contains("Agent Core: hello");
+        }
     }
 }

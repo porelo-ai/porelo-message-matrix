@@ -63,7 +63,7 @@ final class Keep {
 
     /** How long a backup waits for the polls' and another backup's locks. */
     static Duration lockWait() {
-        return Poll.outlastingASync(Limits.services(LOCK_WAIT));
+        return PollService.outlastingASync(Limits.services(LOCK_WAIT));
     }
 
     static void run(
@@ -165,7 +165,7 @@ final class Keep {
                             + " does not exist: the running unit makes no backups; restart it after"
                             + " updating the package porelo-matrix-homeserver");
         }
-        final Path state = Poll.stateDirectory(env);
+        final Path state = StateDirectory.of(env);
         final long id;
         final Duration remaining = lockWait.minusNanos(System.nanoTime() - started);
         progress.phase(
@@ -330,7 +330,7 @@ final class Keep {
         final long id;
         final Path confHere = LocalHomeserver.directory(env).resolve(CONF);
         final Path backups = backups(env);
-        final Path state = Poll.stateDirectory(env);
+        final Path state = StateDirectory.of(env);
         try {
             if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
                 throw new Failure(Exit.CONFIG, dir + " is not a directory holding a copy");
@@ -455,7 +455,7 @@ final class Keep {
 
     /** Whether a restore left its marker, which only the next setup removes. */
     static boolean restored(final Map<String, String> env) throws Failure {
-        return Files.isRegularFile(Poll.stateDirectory(env).resolve(MARKER));
+        return Files.isRegularFile(StateDirectory.of(env).resolve(MARKER));
     }
 
     /**
@@ -515,7 +515,7 @@ final class Keep {
         }
         final Accounts.Session session = Accounts.alone(nobody, Lifecycle.ADMIN, password);
         try {
-            Files.deleteIfExists(Poll.stateDirectory(env).resolve(MARKER));
+            Files.deleteIfExists(StateDirectory.of(env).resolve(MARKER));
         } catch (final IOException ex) {
             throw new Failure(
                     Exit.CONFIG, "cannot remove the restore's marker: " + ex.getMessage(), ex);

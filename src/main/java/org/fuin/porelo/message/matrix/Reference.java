@@ -84,7 +84,7 @@ final class Reference {
                             + reference
                             + "'");
         }
-        final Path file = Poll.stateDirectory(env).resolve("refs").resolve(reference);
+        final Path file = StateDirectory.of(env).resolve("refs").resolve(reference);
         try {
             return Files.readString(file, StandardCharsets.UTF_8).strip();
         } catch (final IOException ex) {

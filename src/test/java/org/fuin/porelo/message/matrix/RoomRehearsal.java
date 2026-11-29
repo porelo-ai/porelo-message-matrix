@@ -649,8 +649,8 @@ final class RoomRehearsal {
 
     /** A line a local agent signed, as the relay writes it into the room. */
     private static boolean signed(final JsonNode line) {
-        return !line.path("content").path(Send.MESSAGE_FIELD).asText("").isEmpty()
-                && !line.path("content").path(Send.SIGNATURE_FIELD).asText("").isEmpty();
+        return !line.path("content").path(SendService.MESSAGE_FIELD).asText("").isEmpty()
+                && !line.path("content").path(SendService.SIGNATURE_FIELD).asText("").isEmpty();
     }
 
     /** A relay of a login, which writes a local agent's signed line into the room. */

@@ -236,7 +236,7 @@ class TlsTest {
             serve("intranet", "IP:127.0.0.1");
 
             assertThat(run(env(Config.CA_FILE, other.toString()), "check"))
-                    .isEqualTo(Check.NOT_USABLE);
+                    .isEqualTo(CheckService.NOT_USABLE);
             assertThat(requests).hasValue(0);
         }
 
@@ -247,7 +247,7 @@ class TlsTest {
             final Path pem = serve("intranet", "IP:127.0.0.2");
 
             assertThat(run(env(Config.CA_FILE, pem.toString()), "check"))
-                    .isEqualTo(Check.NOT_USABLE);
+                    .isEqualTo(CheckService.NOT_USABLE);
             assertThat(stderr()).contains("is not trusted");
             assertThat(requests).hasValue(0);
         }

@@ -326,10 +326,10 @@ class KeepTest {
 
     private void assertNothingMade() throws Failure {
         assertThat(Keep.backups(env)).as("no backups copied in").doesNotExist();
-        assertThat(Poll.stateDirectory(env).resolve("abc.since"))
+        assertThat(StateDirectory.of(env).resolve("abc.since"))
                 .as("no position copied in")
                 .doesNotExist();
-        assertThat(Poll.stateDirectory(env).resolve(Keep.MARKER)).as("no marker").doesNotExist();
+        assertThat(StateDirectory.of(env).resolve(Keep.MARKER)).as("no marker").doesNotExist();
         assertThat(unit.database).as("no database made").isFalse();
     }
 
@@ -358,8 +358,8 @@ class KeepTest {
     void backupWithoutAnAnswerIsTemporary() throws IOException, Failure {
         final Path into = Files.createDirectories(dir.resolve("into"));
         Files.createDirectories(Keep.backups(env));
-        Files.createDirectories(Poll.stateDirectory(env));
-        Files.writeString(Poll.stateDirectory(env).resolve("abc.since"), "s1\n");
+        Files.createDirectories(StateDirectory.of(env));
+        Files.writeString(StateDirectory.of(env).resolve("abc.since"), "s1\n");
         unit.active = true;
 
         assertThatThrownBy(() -> Keep.backup(into, env, unit, Duration.ofMillis(300), System.err))
@@ -373,7 +373,7 @@ class KeepTest {
     /** Harm guarded: copying a lock would replace the identity shared by live processes. */
     @Test
     void aBackupCopiesPositionsAndReferencesWithoutItsWantedLock() throws Exception {
-        final Path state = Files.createDirectories(Poll.stateDirectory(env));
+        final Path state = Files.createDirectories(StateDirectory.of(env));
         Files.writeString(state.resolve(Keep.WANTED), "");
         Files.writeString(state.resolve("abc.since"), "s1\n");
         Files.createDirectories(state.resolve("refs"));
@@ -409,7 +409,7 @@ class KeepTest {
                                 assertThat(failure.exitCode())
                                         .as("a lock in the copy is a configuration refusal")
                                         .isEqualTo(Exit.CONFIG));
-        assertThat(Poll.stateDirectory(env).resolve(Keep.WANTED))
+        assertThat(StateDirectory.of(env).resolve(Keep.WANTED))
                 .as("the foreign lock is never restored")
                 .doesNotExist();
         assertThat(unit.runs).as("the refused copy never reaches the homeserver").isZero();
@@ -695,7 +695,7 @@ class KeepTest {
      */
     @Test
     void aSnapshotADeadBackupAskedForIsNotTakenForThisOne() throws Exception {
-        final Path state = Files.createDirectories(Poll.stateDirectory(env));
+        final Path state = Files.createDirectories(StateDirectory.of(env));
         final Path position = state.resolve("abc.since");
         Files.writeString(position, "before the dead backup's snapshot finished\n");
         final Path into = Files.createDirectory(dir.resolve("into"));
@@ -904,7 +904,7 @@ class KeepTest {
         assertThat(result.path("restore").asLong())
                 .as("only numeric metadata identifies a backup")
                 .isEqualTo(3);
-        assertThat(Poll.stateDirectory(env).resolve(Keep.MARKER))
+        assertThat(StateDirectory.of(env).resolve(Keep.MARKER))
                 .as("next setup must retake the restored account")
                 .hasContent("3");
     }
@@ -912,7 +912,7 @@ class KeepTest {
     /** Harm guarded: an unreleasable poll lock blocks backups. */
     @Test
     void closingTheReturnedSharedLockAllowsAnExclusiveWriter() throws Exception {
-        final Path state = Files.createDirectories(Poll.stateDirectory(env));
+        final Path state = Files.createDirectories(StateDirectory.of(env));
         try (var channel = Keep.lockFile(state)) {
             try (var held = Keep.shared(channel, state)) {
                 assertThat(held).as("the caller owns a releasable lock").isNotNull();
@@ -929,7 +929,7 @@ class KeepTest {
     /** Harm guarded: cancellation is ignored while a poll blocks a backup. */
     @Test
     void anInterruptedLockWaitStopsBeforeSignallingABackup() throws Exception {
-        final Path state = Files.createDirectories(Poll.stateDirectory(env));
+        final Path state = Files.createDirectories(StateDirectory.of(env));
         Files.createDirectories(Keep.backups(env));
         final Path into = Files.createDirectory(dir.resolve("into"));
         unit.active = true;

@@ -47,7 +47,7 @@ class KeepWriterPreferenceTest {
                         dir.resolve("state").toString(),
                         "XDG_CONFIG_HOME",
                         dir.resolve("config").toString());
-        state = Files.createDirectories(Poll.stateDirectory(env));
+        state = Files.createDirectories(StateDirectory.of(env));
         into = Files.createDirectory(dir.resolve("copy"));
         Files.createDirectories(Keep.backups(env).resolve("meta"));
     }

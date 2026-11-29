@@ -435,8 +435,12 @@ class RoomRehearsalTest {
                                                                 .createObjectNode()
                                                                 .put("msgtype", "m.text")
                                                                 .put("body", "a local agent's line")
-                                                                .put(Send.MESSAGE_FIELD, "{}")
-                                                                .put(Send.SIGNATURE_FIELD, "s")));
+                                                                .put(
+                                                                        SendService.MESSAGE_FIELD,
+                                                                        "{}")
+                                                                .put(
+                                                                        SendService.SIGNATURE_FIELD,
+                                                                        "s")));
                     }
                     return FakeRoom.woken(line);
                 };
@@ -1259,8 +1263,8 @@ class RoomRehearsalTest {
                                 "@porelo-relay-demo.bob:x",
                                 "$empty",
                                 text("signed?")
-                                        .put(Send.MESSAGE_FIELD, "")
-                                        .put(Send.SIGNATURE_FIELD, ""));
+                                        .put(SendService.MESSAGE_FIELD, "")
+                                        .put(SendService.SIGNATURE_FIELD, ""));
                     }
                     return FakeRoom.woken(line);
                 };

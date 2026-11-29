@@ -473,7 +473,7 @@ class RoomIT {
                 .as("another room needs a read of its own")
                 .isEqualTo(Exit.CONFIG);
         success("read");
-        try (var files = Files.list(Poll.stateDirectory(env).resolve("room"))) {
+        try (var files = Files.list(StateDirectory.of(env).resolve("room"))) {
             assertThat(files.filter(path -> path.toString().endsWith(".since")).count())
                     .as("two people and two rooms have three independent positions")
                     .isEqualTo(3);
@@ -488,7 +488,7 @@ class RoomIT {
         assertThat(room("post", file.toString()).exit())
                 .as("malformed UTF-8 is refused")
                 .isEqualTo(Exit.DATA);
-        Files.writeString(file, "\u0001".repeat(Send.CONTENT_BYTES / 2));
+        Files.writeString(file, "\u0001".repeat(SendService.CONTENT_BYTES / 2));
         assertThat(room("post", file.toString()).exit())
                 .as("JSON escaping counts toward the event limit")
                 .isEqualTo(Exit.DATA);
@@ -662,7 +662,7 @@ class RoomIT {
 
     /** Finds the sole person-and-room position without depending on its hash. */
     private Path position() throws Exception {
-        try (var files = Files.list(Poll.stateDirectory(env).resolve("room"))) {
+        try (var files = Files.list(StateDirectory.of(env).resolve("room"))) {
             return files.filter(path -> path.toString().endsWith(".since"))
                     .findFirst()
                     .orElseThrow();

@@ -39,6 +39,11 @@ final class FakeHomeserver implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** A client of this homeserver with the given token, as a service under test takes it. */
+    MatrixClient client(final String token) throws Failure {
+        return new MatrixClient(new Config(java.net.URI.create(url()), token, null, true));
+    }
+
     synchronized FakeHomeserver answer(final int status, final String body) {
         answers.add(new Answer(status, body, null));
         return this;

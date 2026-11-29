@@ -240,7 +240,7 @@ class DirectIT {
         assertThat(tuwunel.messages(alice, chat))
                 .anySatisfy(
                         e -> {
-                            assertThat(e.path("content").path(Send.MESSAGE_FIELD).asText())
+                            assertThat(e.path("content").path(SendService.MESSAGE_FIELD).asText())
                                     .isEqualTo("{\"answer\":1}");
                             assertThat(e.path("content").has("m.mentions"))
                                     .as("a direct chat is the two of them: nobody to mention")
@@ -291,8 +291,8 @@ class DirectIT {
         final List<String> found = new ArrayList<>();
         for (final JsonNode event : tuwunel.messages(alice, chat)) {
             if (task.userId().equals(event.path("sender").asText())
-                    && event.path("content").has(Send.MESSAGE_FIELD)) {
-                found.add(event.path("content").path(Send.MESSAGE_FIELD).asText());
+                    && event.path("content").has(SendService.MESSAGE_FIELD)) {
+                found.add(event.path("content").path(SendService.MESSAGE_FIELD).asText());
             }
         }
         return found;

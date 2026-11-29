@@ -371,7 +371,7 @@ final class Tuwunel implements AutoCloseable {
                         .createObjectNode()
                         .put("msgtype", "m.text")
                         .put("body", message)
-                        .put(Send.SIGNATURE_FIELD, "AAEC");
+                        .put(SendService.SIGNATURE_FIELD, "AAEC");
         call(
                 "PUT",
                 "/_matrix/client/v3/rooms/"

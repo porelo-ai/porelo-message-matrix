@@ -4,9 +4,7 @@ import java.util.List;
 
 /**
  * {@code rename --display <nickname>}, run with a task's own token: the name its account shows in
- * the room and in its direct chats - the task's label, changed. Only the name a client shows
- * changes; the account's id, and so every address Porelo keeps, stays, and so does the token, which
- * enrolling again would replace.
+ * the room and in its direct chats - the task's label, changed.
  */
 final class Rename {
 
@@ -17,11 +15,6 @@ final class Rename {
             throw new Failure(Exit.USAGE, "usage: rename --display <nickname>");
         }
         final String nickname = Lifecycle.display(args.get(1));
-        final MatrixClient client = new MatrixClient(config);
-        client.put(
-                "/_matrix/client/v3/profile/"
-                        + MatrixClient.segment(Accounts.whoami(client))
-                        + "/displayname",
-                MatrixClient.JSON.createObjectNode().put("displayname", nickname));
+        new RenameService(new MatrixClient(config)).rename(nickname);
     }
 }

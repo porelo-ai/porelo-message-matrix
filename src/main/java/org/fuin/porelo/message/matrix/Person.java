@@ -84,7 +84,7 @@ final class Person {
         final String type = content.path("msgtype").asText("");
         // Signed but without the message field: Porelo's own, in the form before the person's line
         // - no person's.
-        if (content.has(Send.SIGNATURE_FIELD)) {
+        if (content.has(SendService.SIGNATURE_FIELD)) {
             return "a Porelo message of the earlier form, the message in its body: from "
                     + sender
                     + " in "
@@ -195,7 +195,7 @@ final class Person {
         final String reference = Reference.ofPerson(eventId, ts);
         Reference.remember(stateDir, reference, eventId);
         try {
-            Poll.writeAtomically(
+            PollService.writeAtomically(
                     inbound.resolve(reference + ".json"),
                     MatrixClient.JSON.writeValueAsBytes(file),
                     inbound);

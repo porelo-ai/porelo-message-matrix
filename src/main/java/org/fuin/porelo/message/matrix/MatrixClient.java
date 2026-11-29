@@ -240,7 +240,7 @@ final class MatrixClient {
      * small factor would otherwise cut off on every poll.
      */
     static Duration requestTimeout() {
-        return Poll.outlastingASync(Limits.services(REQUEST_TIMEOUT));
+        return PollService.outlastingASync(Limits.services(REQUEST_TIMEOUT));
     }
 
     private HttpRequest.Builder request(final String path) {

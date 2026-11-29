@@ -90,7 +90,7 @@ class LimitsTest {
 
         assertThat(MatrixClient.requestTimeout())
                 .as("the longest held sync, 30 s, and a margin")
-                .isEqualTo(Duration.ofSeconds(Poll.MAX_WAIT_SECONDS + 15L));
+                .isEqualTo(Duration.ofSeconds(PollService.MAX_WAIT_SECONDS + 15L));
     }
 
     /**
@@ -101,7 +101,7 @@ class LimitsTest {
     void aSmallFactorNeverEndsAWaitForAPollBeforeItsSync() {
         Limits.use(LimitFactors.parse("services=0.1"));
 
-        final Duration sync = Duration.ofSeconds(Poll.MAX_WAIT_SECONDS);
+        final Duration sync = Duration.ofSeconds(PollService.MAX_WAIT_SECONDS);
         assertThat(Keep.lockWait()).as("a backup's wait for the locks").isGreaterThan(sync);
         assertThat(Lifecycle.pollWait()).as("clear's wait for the poll").isGreaterThan(sync);
     }

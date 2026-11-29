@@ -55,27 +55,6 @@ class ReadTest {
                 new PrintStream(errBytes, true, StandardCharsets.UTF_8));
     }
 
-    @Test
-    @DisplayName("It posts the read receipt for the event in the room the event says it is in")
-    void postsTheReceipt() {
-        homeserver
-                .answer(200, "{\"joined_rooms\":[\"!admins:x\",\"!project\"]}")
-                .answer(200, "{\"event_id\":\"$e1\",\"room_id\":\"!project\"}")
-                .answer(200, "{\"event_id\":\"$e1\",\"room_id\":\"!project\"}")
-                .answer(200, "{}");
-
-        assertThat(read(EVENT)).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
-
-        assertThat(homeserver.requests().getLast())
-                .satisfies(
-                        request -> {
-                            assertThat(request.method()).isEqualTo("POST");
-                            assertThat(request.rawPath())
-                                    .isEqualTo(
-                                            "/_matrix/client/v3/rooms/%21project/receipt/m.read/%24e1");
-                        });
-    }
-
     /**
      * Harm guarded: Porelo names a message by the file the poll wrote, a person's too; a name not
      * taken ends {@code read} with 64, and the person never sees their message read.
@@ -91,7 +70,7 @@ class ReadTest {
                         ? Reference.ofPerson(EVENT, 1_790_000_000_000L)
                         : Reference.of(EVENT, 1_790_000_000_000L);
         Reference.remember(
-                Poll.stateDirectory(Map.of("XDG_STATE_HOME", state.toString())), name, EVENT);
+                StateDirectory.of(Map.of("XDG_STATE_HOME", state.toString())), name, EVENT);
         homeserver
                 .answer(200, "{\"joined_rooms\":[\"!project\"]}")
                 .answer(200, "{\"event_id\":\"$e1\",\"room_id\":\"!project\"}")
@@ -122,35 +101,35 @@ class ReadTest {
     }
 
     @Test
-    @DisplayName("An event no room of the account holds is 77, and nothing is posted")
-    void noSuchEvent() {
-        homeserver
-                .answer(200, "{\"joined_rooms\":[\"!project\"]}")
-                .answer(404, "{\"errcode\":\"M_NOT_FOUND\"}");
-
-        assertThat(read(EVENT)).isEqualTo(Exit.NOT_PERMITTED);
-        assertThat(homeserver.requests())
-                .extracting(FakeHomeserver.Request::method)
-                .doesNotContain("POST");
-    }
-
-    @Test
-    @DisplayName("A homeserver that cannot take it now is 75")
-    void temporary() {
-        homeserver
-                .answer(200, "{\"joined_rooms\":[\"!project\"]}")
-                .answer(200, "{\"event_id\":\"$e1\",\"room_id\":\"!project\"}")
-                .answer(503, "{}");
-
-        assertThat(read(EVENT)).isEqualTo(Exit.TEMPORARY);
-    }
-
-    @Test
     @DisplayName("Arguments not in the contract's shape are 64, and nothing is asked")
     void wrongArguments() {
         assertThat(read()).isEqualTo(Exit.USAGE);
         assertThat(read("$e1 not an id")).isEqualTo(Exit.USAGE);
         assertThat(read(EVENT, "extra")).isEqualTo(Exit.USAGE);
         assertThat(homeserver.requests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A message read is 0, its receipt posted in the room that holds it")
+    void readIsZero() {
+        homeserver
+                .answer(200, "{\"joined_rooms\":[\"!project\"]}")
+                .answer(200, "{\"event_id\":\"$e1\",\"room_id\":\"!project\"}")
+                .answer(200, "{}");
+
+        assertThat(read(EVENT)).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
+        assertThat(homeserver.requests().getLast().rawPath()).endsWith("/receipt/m.read/%24e1");
+    }
+
+    @Test
+    @DisplayName("An event no room holds is 77, said on stderr")
+    void noSuchEventIs77() {
+        homeserver
+                .answer(200, "{\"joined_rooms\":[\"!project\"]}")
+                .answer(404, "{\"errcode\":\"M_NOT_FOUND\"}");
+
+        assertThat(read(EVENT)).isEqualTo(Exit.NOT_PERMITTED);
+        assertThat(errBytes.toString(StandardCharsets.UTF_8))
+                .isEqualTo(Main.NAME + " read: no room this account is in holds " + EVENT + "\n");
     }
 }

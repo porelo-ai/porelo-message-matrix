@@ -720,7 +720,7 @@ final class LocalHomeserver {
                 // Something else is in it, which is not the transport's to remove.
             }
         }
-        final Path state = Poll.stateDirectory(env);
+        final Path state = StateDirectory.of(env);
         if (Files.isDirectory(state)) {
             try (var walk = Files.walk(state)) {
                 for (final Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {

@@ -350,8 +350,8 @@ final class Lifecycle {
                 .forEach(room -> joined.add(room.asText()));
         final Report report = new Report();
         forgetPosition(
-                Poll.stateDirectory(env),
-                Poll.key(nobody.config(), relay.userId()),
+                StateDirectory.of(env),
+                PollService.key(nobody.config(), relay.userId()),
                 relay.userId(),
                 report,
                 pollWait(),
@@ -1367,13 +1367,17 @@ final class Lifecycle {
         }
         final Path stateDir;
         try {
-            stateDir = Poll.stateDirectory(env);
+            stateDir = StateDirectory.of(env);
         } catch (final Failure failure) {
             report.kept("the poll position of " + relay, failure.getMessage());
             return report.answer();
         }
         forgetPosition(
-                stateDir, Poll.key(place.nobody().config(), relay), relay, report, pollWait());
+                stateDir,
+                PollService.key(place.nobody().config(), relay),
+                relay,
+                report,
+                pollWait());
         return report.answer();
     }
 
@@ -1458,12 +1462,13 @@ final class Lifecycle {
         }
         final Path stateDir;
         try {
-            stateDir = Poll.stateDirectory(env);
+            stateDir = StateDirectory.of(env);
         } catch (final Failure failure) {
             report.kept("the poll position of " + relay, failure.getMessage());
             return report.answer();
         }
-        forgetPosition(stateDir, Poll.key(nobody.config(), relay), relay, report, pollWait());
+        forgetPosition(
+                stateDir, PollService.key(nobody.config(), relay), relay, report, pollWait());
         return report.answer();
     }
 
@@ -1505,7 +1510,7 @@ final class Lifecycle {
 
     /** How long {@code clear} waits for the relay's poll to end. */
     static Duration pollWait() {
-        return Poll.outlastingASync(Limits.services(POLL_WAIT));
+        return PollService.outlastingASync(Limits.services(POLL_WAIT));
     }
 
     /**
@@ -1533,7 +1538,7 @@ final class Lifecycle {
             final String relay,
             final Report report,
             final Duration wait,
-            final Predicate<Poll.Position> forgettable) {
+            final Predicate<PollService.Position> forgettable) {
         final Path lockFile = stateDir.resolve(key + ".lock");
         if (!Files.exists(lockFile) && !Files.exists(stateDir.resolve(key + ".since"))) {
             return;
@@ -1553,7 +1558,7 @@ final class Lifecycle {
                 return;
             }
             try (held) {
-                if (!forgettable.test(Poll.readPosition(stateDir.resolve(key + ".since")))) {
+                if (!forgettable.test(PollService.readPosition(stateDir.resolve(key + ".since")))) {
                     return;
                 }
                 if (Files.deleteIfExists(stateDir.resolve(key + ".since"))) {
@@ -1573,9 +1578,9 @@ final class Lifecycle {
      * asked again under the lock, which reports it.
      */
     private static boolean mayForget(
-            final Path position, final Predicate<Poll.Position> forgettable) {
+            final Path position, final Predicate<PollService.Position> forgettable) {
         try {
-            final Poll.Position read = Poll.readPosition(position);
+            final PollService.Position read = PollService.readPosition(position);
             return read.rooms().isEmpty() || forgettable.test(read);
         } catch (final Failure ex) {
             return true;

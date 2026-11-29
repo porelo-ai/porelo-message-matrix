@@ -166,7 +166,7 @@ public final class Main {
             // check knows two answers, usable or not.
             if ("check".equals(verb)) {
                 throw new Failure(
-                        Check.NOT_USABLE,
+                        CheckService.NOT_USABLE,
                         failure.getMessage() == null ? "not usable" : failure.getMessage(),
                         failure);
             }

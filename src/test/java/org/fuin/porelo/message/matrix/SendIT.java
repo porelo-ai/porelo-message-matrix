@@ -119,7 +119,7 @@ class SendIT {
                                             observer.get("/_matrix/client/v3/account/whoami")
                                                     .path("user_id")
                                                     .asText()));
-            assertThat(event.path("content").path(Send.MESSAGE_FIELD).asText())
+            assertThat(event.path("content").path(SendService.MESSAGE_FIELD).asText())
                     .as("the relay's message reaches the room whole")
                     .isEqualTo(MESSAGE);
         }
@@ -142,7 +142,7 @@ class SendIT {
                 .filteredOn(
                         event ->
                                 event.path("content")
-                                        .path(Send.MESSAGE_FIELD)
+                                        .path(SendService.MESSAGE_FIELD)
                                         .asText()
                                         .equals(message))
                 .singleElement()
@@ -150,14 +150,16 @@ class SendIT {
                         event -> {
                             final JsonNode content = event.path("content");
                             assertThat(
-                                            content.path(Send.MESSAGE_FIELD)
+                                            content.path(SendService.MESSAGE_FIELD)
                                                     .asText()
                                                     .getBytes(StandardCharsets.UTF_8))
                                     .isEqualTo(message.getBytes(StandardCharsets.UTF_8));
                             assertThat(
                                             Base64.getDecoder()
                                                     .decode(
-                                                            content.path(Send.SIGNATURE_FIELD)
+                                                            content.path(
+                                                                            SendService
+                                                                                    .SIGNATURE_FIELD)
                                                                     .asText()))
                                     .isEqualTo(SIGNATURE);
                             assertThat(event.path("sender").asText()).isEqualTo(alice.userId());
@@ -200,7 +202,7 @@ class SendIT {
                 .filteredOn(
                         event ->
                                 event.path("content")
-                                        .path(Send.MESSAGE_FIELD)
+                                        .path(SendService.MESSAGE_FIELD)
                                         .asText()
                                         .equals(message))
                 .singleElement()
@@ -248,7 +250,7 @@ class SendIT {
                                         "syt_not_a_token"),
                                 errStream,
                                 errStream))
-                .isEqualTo(Check.NOT_USABLE);
+                .isEqualTo(CheckService.NOT_USABLE);
         assertThat(err.toString(StandardCharsets.UTF_8)).contains("M_UNKNOWN_TOKEN");
     }
 
