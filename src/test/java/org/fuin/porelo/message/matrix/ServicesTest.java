@@ -84,7 +84,11 @@ class ServicesTest {
                     "SendService",
                     "PollService",
                     "RoomService",
-                    "GateService");
+                    "GateService",
+                    "HomeserverTokenService",
+                    "ExpelService",
+                    "KeepRoomService",
+                    "KeepService");
 
     @Test
     @DisplayName("Every verb moved so far has its service, and every service is found")

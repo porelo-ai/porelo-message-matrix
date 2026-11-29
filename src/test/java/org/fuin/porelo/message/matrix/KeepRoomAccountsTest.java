@@ -40,7 +40,7 @@ class KeepRoomAccountsTest {
     @DisplayName(
             "Any account identifies its login on this server, including a left provisioning account")
     void loginsEverInTheRoom() {
-        assertThat(KeepRoom.logins(members(), "x"))
+        assertThat(KeepRoomService.logins(members(), "x"))
                 .as("the logins ever in the room")
                 .containsExactly("carol", "hosta", "hostb", "hostc", "hoste", "hostf", "x-hosta");
     }
@@ -54,7 +54,7 @@ class KeepRoomAccountsTest {
             "Dropped logins' accounts in the room are theirs alone, each login's @porelo first")
     void droppedLoginsAccounts() {
         assertThat(
-                        KeepRoom.accounts(
+                        KeepRoomService.accounts(
                                 members(),
                                 new TreeSet<>(Set.of("hosta", "hoste")),
                                 Set.of("admin", "x-hosta"),
@@ -76,7 +76,7 @@ class KeepRoomAccountsTest {
         members.put("@porelo.hosta:x", "join");
 
         assertThat(
-                        KeepRoom.accounts(
+                        KeepRoomService.accounts(
                                 members,
                                 new TreeSet<>(Set.of("hosta", "x-hosta")),
                                 Set.of("admin"),
@@ -98,10 +98,10 @@ class KeepRoomAccountsTest {
         members.put("@porelo-relay-demo.x-dev:x", "join");
         members.put("@t.x-dev:x", "join");
 
-        assertThat(KeepRoom.accounts(members, Set.of("x-dev"), Set.of("dev"), "x"))
+        assertThat(KeepRoomService.accounts(members, Set.of("x-dev"), Set.of("dev"), "x"))
                 .as("x-dev owns its provisioning account, relay and task")
                 .containsExactly("@porelo.x-dev:x", "@porelo-relay-demo.x-dev:x", "@t.x-dev:x");
-        assertThat(KeepRoom.accounts(members, Set.of("dev"), Set.of("x-dev"), "x"))
+        assertThat(KeepRoomService.accounts(members, Set.of("dev"), Set.of("x-dev"), "x"))
                 .as("dropping dev leaves every account of the kept x-dev")
                 .isEmpty();
     }

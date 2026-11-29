@@ -124,7 +124,7 @@ class LimitsTest {
 
             assertThatThrownBy(
                             () ->
-                                    KeepRoom.keepTo(
+                                    KeepRoomService.keepTo(
                                             admin,
                                             "!r",
                                             "#porelo-p:example.org",

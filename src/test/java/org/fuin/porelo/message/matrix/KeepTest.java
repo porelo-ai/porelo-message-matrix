@@ -13,26 +13,22 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * What {@code backup} and {@code restore} refuse, and that a refusal or a failed restore leaves the
- * machine as it found it. The homeserver is a stand-in here; {@code KeepIT} runs the real one.
+ * The commands {@code backup} and {@code restore}: their usage, the places they find in the
+ * environment and what they print; taking the administrator back after a restore; and the lock poll
+ * and backup share. What a backup and a restore do is {@code KeepServiceTest}'s.
  */
 class KeepTest {
 
     @TempDir private Path dir;
 
     private Map<String, String> env;
-
-    private StandIn unit;
 
     @BeforeEach
     void setUp() {
@@ -41,7 +37,34 @@ class KeepTest {
                         "HOME", dir.resolve("home").toString(),
                         "XDG_CONFIG_HOME", dir.resolve("config").toString(),
                         "XDG_STATE_HOME", dir.resolve("state").toString());
-        unit = new StandIn();
+    }
+
+    /** Harm guarded: a relative directory is copied into wherever the helper happens to run. */
+    @ParameterizedTest
+    @ValueSource(strings = {"backup", "restore"})
+    void anythingButOneAbsoluteDirectoryIsAUsageError(final String verb) {
+        for (final List<String> args :
+                List.of(
+                        List.<String>of(),
+                        List.of("relative"),
+                        List.of(" "),
+                        List.of("/a", "/b"))) {
+            assertThatThrownBy(
+                            () ->
+                                    Keep.run(
+                                            verb,
+                                            args,
+                                            env,
+                                            new StandIn(),
+                                            new PrintStream(PrintStream.nullOutputStream()),
+                                            new PrintStream(PrintStream.nullOutputStream())))
+                    .as("%s", args)
+                    .isInstanceOfSatisfying(
+                            Failure.class,
+                            failure -> assertThat(failure.exitCode()).isEqualTo(Exit.USAGE))
+                    .hasMessage("usage: " + verb + " <absolute directory>");
+        }
+        assertThat(dir).as("nothing made").isEmptyDirectory();
     }
 
     /** Harm guarded: a backup must reveal its active phase without breaking its JSON answer. */
@@ -54,15 +77,29 @@ class KeepTest {
         final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         final StandIn answering =
-                new Snapshotting(0) {
+                new StandIn() {
+                    private long last;
+
                     @Override
                     public void signalBackup() throws Failure {
                         assertThat(stderr.toString(StandardCharsets.UTF_8))
                                 .as("the snapshot phase is visible before the signal is sent")
                                 .contains("waiting for the homeserver snapshot");
-                        super.signalBackup();
+                        signals++;
+                        last++;
+                        try {
+                            final Path backups = Keep.backups(env);
+                            Files.createDirectories(backups.resolve("private/" + last));
+                            Files.writeString(
+                                    backups.resolve("private/" + last + "/CURRENT"), "database");
+                            Files.writeString(backups.resolve("meta/" + last), "snapshot");
+                        } catch (final IOException failure) {
+                            throw new Failure(
+                                    Exit.CONFIG, "cannot make the test snapshot", failure);
+                        }
                     }
                 };
+        answering.active = true;
         Keep.run(
                 "backup",
                 List.of(into.toString()),
@@ -86,58 +123,10 @@ class KeepTest {
         assertThat(stdout.toString(StandardCharsets.UTF_8))
                 .as("stdout remains exactly the existing single JSON answer")
                 .isEqualTo("{\"backup\":2}" + System.lineSeparator());
-    }
-
-    /**
-     * Harm guarded: the second snapshot shares the first one's deadline, so announcing the whole
-     * wait again would promise time the backup no longer has.
-     */
-    @Test
-    void theSecondSnapshotIsAnnouncedWithTheTimeLeft() throws Exception {
-        Files.createDirectories(Keep.backups(env).resolve("meta"));
-        Files.createDirectories(conf().getParent());
-        Files.writeString(conf(), "PORELO_MATRIX_PORT=8008\n");
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        final StandIn slowFirst =
-                new Snapshotting(0) {
-                    @Override
-                    public void signalBackup() throws Failure {
-                        super.signalBackup();
-                        if (signals == 1) {
-                            try {
-                                // Past a whole second: the time left, rounded up, is a second less.
-                                Thread.sleep(1100);
-                            } catch (final InterruptedException ex) {
-                                Thread.currentThread().interrupt();
-                                throw new Failure(Exit.TEMPORARY, "interrupted", ex);
-                            }
-                        }
-                    }
-                };
-
-        Keep.run(
-                "backup",
-                List.of(into.toString()),
-                env,
-                slowFirst,
-                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                new PrintStream(stderr, true, StandardCharsets.UTF_8));
-
-        final List<Long> limits =
-                stderr.toString(StandardCharsets.UTF_8)
-                        .lines()
-                        .filter(line -> line.startsWith("waiting for the homeserver snapshot"))
-                        .map(line -> Long.parseLong(line.replaceFirst(".* of (\\d+)\\)$", "$1")))
-                        .toList();
-        assertThat(limits).as("the snapshots announced").hasSize(2);
-        assertThat(limits.getFirst())
-                .as("the first snapshot has the whole wait")
-                .isEqualTo(Keep.BACKUP_WAIT.toSeconds());
-        // A slow runner may take more than the second slept; only the whole wait again is wrong.
-        assertThat(limits.getLast())
-                .as("the second snapshot has only what is left")
-                .isBetween(Keep.BACKUP_WAIT.toSeconds() - 10, Keep.BACKUP_WAIT.toSeconds() - 1);
+        assertThat(into.resolve("positions")).as("the state directory found").isDirectory();
+        assertThat(into.resolve("homeserver.conf"))
+                .as("the settings found in the configuration directory")
+                .hasContent("PORELO_MATRIX_PORT=8008");
     }
 
     /** A homeserver that only says what it is asked, and counts what it is told to do. */
@@ -302,6 +291,29 @@ class KeepTest {
         assertThat(stdout.toString(StandardCharsets.UTF_8))
                 .as("restore retains its existing single JSON answer")
                 .isEqualTo("{\"restore\":3}" + System.lineSeparator());
+        assertThat(conf()).as("the settings written where the environment names").exists();
+        assertThat(Keep.restored(env)).as("the marker in the state directory").isTrue();
+        assertThat(Keep.backups(env).resolve("meta/3")).as("the backups put back").exists();
+    }
+
+    /** Harm guarded: the helper takes a restore that found a database for one that put it back. */
+    @Test
+    void aRestoreThatFoundADatabaseSaysSo() throws Exception {
+        final Path saved = copy("8008");
+        final StandIn present = new StandIn();
+        present.database = true;
+        final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+
+        Keep.run(
+                "restore",
+                List.of(saved.toString()),
+                env,
+                present,
+                new PrintStream(stdout, true, StandardCharsets.UTF_8),
+                new PrintStream(PrintStream.nullOutputStream()));
+
+        assertThat(stdout.toString(StandardCharsets.UTF_8))
+                .isEqualTo("{\"restore\":\"present\"}" + System.lineSeparator());
     }
 
     /** A copy as backup writes one: a whole backup, the settings, a position. */
@@ -324,328 +336,6 @@ class KeepTest {
         return LocalHomeserver.directory(env).resolve("homeserver.conf");
     }
 
-    private void assertNothingMade() throws Failure {
-        assertThat(Keep.backups(env)).as("no backups copied in").doesNotExist();
-        assertThat(StateDirectory.of(env).resolve("abc.since"))
-                .as("no position copied in")
-                .doesNotExist();
-        assertThat(StateDirectory.of(env).resolve(Keep.MARKER)).as("no marker").doesNotExist();
-        assertThat(unit.database).as("no database made").isFalse();
-    }
-
-    /** Harm guarded: a backup overwrites an existing copy. */
-    @Test
-    @DisplayName(
-            "backup refuses a directory that is not empty, and asks the homeserver for nothing")
-    void backupRefusesADirectoryNotEmpty() throws IOException {
-        final Path into = Files.createDirectories(dir.resolve("into"));
-        Files.writeString(into.resolve("left"), "something");
-        unit.active = true;
-
-        assertThatThrownBy(() -> Keep.backup(into, env, unit, Duration.ofSeconds(1), System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG))
-                .hasMessageContaining("is not empty");
-        assertThat(into.resolve("left")).as("existing data is preserved").hasContent("something");
-        assertThat(unit.signals).as("backups asked for").isZero();
-    }
-
-    @Test
-    @DisplayName(
-            "backup gives up when no backup appears in time, as a temporary failure, and leaves no"
-                    + " half copy")
-    void backupWithoutAnAnswerIsTemporary() throws IOException, Failure {
-        final Path into = Files.createDirectories(dir.resolve("into"));
-        Files.createDirectories(Keep.backups(env));
-        Files.createDirectories(StateDirectory.of(env));
-        Files.writeString(StateDirectory.of(env).resolve("abc.since"), "s1\n");
-        unit.active = true;
-
-        assertThatThrownBy(() -> Keep.backup(into, env, unit, Duration.ofMillis(300), System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.TEMPORARY));
-        assertThat(unit.signals).as("backups asked for").isEqualTo(1);
-        assertThat(into).as("no half copy left to be taken for a whole one").isEmptyDirectory();
-    }
-
-    /** Harm guarded: copying a lock would replace the identity shared by live processes. */
-    @Test
-    void aBackupCopiesPositionsAndReferencesWithoutItsWantedLock() throws Exception {
-        final Path state = Files.createDirectories(StateDirectory.of(env));
-        Files.writeString(state.resolve(Keep.WANTED), "");
-        Files.writeString(state.resolve("abc.since"), "s1\n");
-        Files.createDirectories(state.resolve("refs"));
-        Files.writeString(state.resolve("refs/event"), "reference");
-        Files.createDirectories(Keep.backups(env).resolve("meta"));
-        final StandIn answering = new Snapshotting(0);
-        answering.active = true;
-        final Path into = Files.createDirectory(dir.resolve("into"));
-
-        Keep.backup(into, env, answering, Duration.ofSeconds(1), System.err);
-
-        try (var files = Files.list(into.resolve("positions"))) {
-            assertThat(files.map(file -> file.getFileName().toString()))
-                    .as("only the position and references are copied, never keep.wanted")
-                    .containsExactlyInAnyOrder("abc.since", "refs");
-        }
-        assertThat(into.resolve("positions/refs/event"))
-                .as("references are preserved alongside the position")
-                .hasContent("reference");
-    }
-
-    /** Harm guarded: restoring a lock can split synchronization between running processes. */
-    @Test
-    void restoreRefusesAWantedLockAmongThePositions() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(copy.resolve("positions").resolve(Keep.WANTED), "");
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .as("a copy cannot supply the live processes' backup gate")
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure ->
-                                assertThat(failure.exitCode())
-                                        .as("a lock in the copy is a configuration refusal")
-                                        .isEqualTo(Exit.CONFIG));
-        assertThat(StateDirectory.of(env).resolve(Keep.WANTED))
-                .as("the foreign lock is never restored")
-                .doesNotExist();
-        assertThat(unit.runs).as("the refused copy never reaches the homeserver").isZero();
-        assertNothingMade();
-    }
-
-    /**
-     * Harm guarded: restoring an earlier backup silently places a CA certificate and private key
-     * into the account's configuration directory.
-     */
-    @Test
-    @DisplayName("restore leaves any CA from an earlier backup out of the account")
-    void restoreLeavesACaFromAnEarlierBackupBehind() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(copy.resolve("ca.crt"), "the CA's certificate");
-        Files.writeString(copy.resolve("ca.key"), "the CA's key");
-
-        Keep.restore(copy, env, unit, System.err);
-
-        assertThat(conf().resolveSibling("ca.crt"))
-                .as("no CA certificate restored into the account")
-                .doesNotExist();
-        assertThat(conf().resolveSibling("ca.key"))
-                .as("no CA private key restored into the account")
-                .doesNotExist();
-    }
-
-    /** Harm guarded: an earlier version's published address comes back with its backup. */
-    @Test
-    @DisplayName("restore leaves an earlier backup's published address out of the settings")
-    void restoreLeavesAPublishedAddressBehind() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(
-                copy.resolve("homeserver.conf"),
-                "PORELO_MATRIX_PORT=8008\nPORELO_MATRIX_PUBLISH=192.0.2.1:8448\n"
-                        + "PORELO_MATRIX_PUBLISH_NAME=host.example\n");
-
-        Keep.restore(copy, env, unit, System.err);
-
-        assertThat(conf()).as("only the port is restored").hasContent("PORELO_MATRIX_PORT=8008");
-    }
-
-    @Test
-    @DisplayName("restore finds a database and leaves it as it is: nothing copied, nothing run")
-    void restoreLeavesADatabaseAlone() throws Exception {
-        final Path copy = copy("8008");
-        unit.database = true;
-
-        assertThat(Keep.restore(copy, env, unit, System.err).path("restore").asText())
-                .isEqualTo("present");
-        assertThat(unit.runs).as("runs of the homeserver's own").isZero();
-        assertThat(Keep.backups(env)).as("no backups copied in").doesNotExist();
-        assertThat(conf()).as("no settings written").doesNotExist();
-    }
-
-    @Test
-    @DisplayName("restore refuses a copy made on another port, and makes nothing")
-    void restoreRefusesAnotherPort() throws Exception {
-        final Path copy = copy("8011");
-        Files.createDirectories(conf().getParent());
-        Files.writeString(conf(), "PORELO_MATRIX_PORT=8008\n", StandardCharsets.UTF_8);
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(conf()).as("this account's settings").hasContent("PORELO_MATRIX_PORT=8008");
-        assertThat(unit.runs).as("runs of the homeserver's own").isZero();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName("restore refuses a copy without a whole backup, and makes nothing")
-    void restoreRefusesAnUnfinishedBackup() throws Exception {
-        final Path copy = copy("8008");
-        Files.delete(copy.resolve("database/meta/3"));
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(conf()).as("no settings written").doesNotExist();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName(
-            "restore refuses a copy holding a link, which could reach past it, and makes nothing")
-    void restoreRefusesALink() throws Exception {
-        final Path copy = copy("8008");
-        Files.createSymbolicLink(
-                copy.resolve("database/private/3/OPTIONS"), Path.of("/etc/passwd"));
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(conf()).as("no settings written").doesNotExist();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName(
-            "a restore whose run fails takes away all it made: settings, backups, positions,"
-                    + " database")
-    void aFailedRestoreLeavesNothing() throws Exception {
-        final Path copy = copy("8008");
-        unit.runExit = 1;
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(unit.runs).as("runs of the homeserver's own").isEqualTo(1);
-        assertThat(conf()).as("the settings it wrote").doesNotExist();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName(
-            "restore refuses a copy whose positions hold anything but positions and references")
-    void restoreRefusesAStrangePosition() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(copy.resolve("positions/keep.lock"), "x");
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(conf()).as("no settings written").doesNotExist();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName("restore refuses a homeserver that runs without its database")
-    void restoreRefusesARunningHomeserver() throws Exception {
-        final Path copy = copy("8008");
-        unit.active = true;
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertNothingMade();
-    }
-
-    /** Harm guarded: a backup that says it is whole and holds no database to restore from. */
-    @Test
-    void aBackupHoldsTheHomeserversDatabaseAndItsSettings() throws Exception {
-        Files.createDirectories(Keep.backups(env).resolve("meta"));
-        Files.createDirectories(conf().getParent());
-        Files.writeString(conf(), "PORELO_MATRIX_PORT=8008\n", StandardCharsets.UTF_8);
-        final StandIn answering = new Snapshotting(5);
-        answering.active = true;
-        final Path into = Files.createDirectory(dir.resolve("into"));
-
-        final var answer = Keep.backup(into, env, answering, Duration.ofSeconds(1), System.err);
-
-        assertThat(answer.path("backup").asLong()).as("the backup it names").isEqualTo(7);
-        assertThat(into.resolve("database/meta/7")).as("its mark").hasContent("snapshot");
-        assertThat(into.resolve("database/private/7/CURRENT"))
-                .as("the database")
-                .hasContent("database");
-        assertThat(into.resolve("homeserver.conf"))
-                .as("the settings")
-                .hasContent("PORELO_MATRIX_PORT=8008");
-    }
-
-    /** Harm guarded: another homeserver's data, whose name every account's id carries, is taken. */
-    @Test
-    void restoreRefusesAnotherServerName() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(
-                copy.resolve("homeserver.conf"),
-                "PORELO_MATRIX_PORT=8008\n" + LocalHomeserver.SERVER_NAME + "=there.example\n");
-        Files.createDirectories(conf().getParent());
-        Files.writeString(
-                conf(),
-                "PORELO_MATRIX_PORT=8008\n" + LocalHomeserver.SERVER_NAME + "=here.example\n");
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG))
-                .hasMessageContaining("server name")
-                .hasMessageContaining("there.example");
-        assertThat(unit.runs).as("runs of the homeserver's own").isZero();
-        assertNothingMade();
-    }
-
-    /**
-     * Harm guarded: settings the copy only links to, read from wherever the link points and written
-     * here as this account's; a link among the database would stop at its copying, this one not.
-     */
-    @Test
-    void restoreRefusesSettingsThatAreALink() throws Exception {
-        final Path copy = copy("8008");
-        final Path elsewhere =
-                Files.writeString(dir.resolve("elsewhere"), "PORELO_MATRIX_PORT=1\n");
-        Files.delete(copy.resolve("homeserver.conf"));
-        Files.createSymbolicLink(copy.resolve("homeserver.conf"), elsewhere);
-
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG))
-                .hasMessageContaining("neither a file nor a directory");
-        assertThat(conf()).as("no settings written").doesNotExist();
-        assertThat(unit.runs).as("runs of the homeserver's own").isZero();
-    }
-
-    /** Harm guarded: a failed restore leaves something behind, and nobody hears what. */
-    @Test
-    void whatAFailedRestoreCouldNotTakeAwayIsNamed() throws Exception {
-        final Path copy = copy("8008");
-        final Path stuck = Keep.backups(env).resolve("meta");
-        final StandIn failing =
-                new StandIn() {
-                    @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
-                        stuck.toFile().setWritable(false);
-                        return 1;
-                    }
-                };
-        try {
-            assertThatThrownBy(() -> Keep.restore(copy, env, failing, System.err))
-                    .isInstanceOfSatisfying(
-                            Failure.class,
-                            failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG))
-                    .hasMessageContaining("left")
-                    .hasMessageContaining(Keep.backups(env).toString());
-        } finally {
-            stuck.toFile().setWritable(true);
-        }
-    }
-
     /** A stand-in saying what was done to the homeserver, in order. */
     private static class Recording extends StandIn {
 
@@ -662,141 +352,6 @@ class KeepTest {
             done.add("start");
             super.start();
         }
-    }
-
-    /** As the homeserver does: each signal's snapshot in turn, its mark written last. */
-    private class Snapshotting extends StandIn {
-
-        private long last;
-
-        Snapshotting(final long last) {
-            this.last = last;
-            active = true;
-        }
-
-        @Override
-        public void signalBackup() throws Failure {
-            signals++;
-            last++;
-            try {
-                final Path backups = Keep.backups(env);
-                Files.createDirectories(backups.resolve("private/" + last));
-                Files.writeString(backups.resolve("private/" + last + "/CURRENT"), "database");
-                Files.writeString(backups.resolve("meta/" + last), "snapshot");
-            } catch (final IOException failure) {
-                throw new Failure(Exit.CONFIG, "cannot make the test snapshot", failure);
-            }
-        }
-    }
-
-    /**
-     * Harm guarded: a dead backup's snapshot, older than the positions, is taken for this one, so
-     * the restored relay never hands over what came between them.
-     */
-    @Test
-    void aSnapshotADeadBackupAskedForIsNotTakenForThisOne() throws Exception {
-        final Path state = Files.createDirectories(StateDirectory.of(env));
-        final Path position = state.resolve("abc.since");
-        Files.writeString(position, "before the dead backup's snapshot finished\n");
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        final Path meta = Files.createDirectories(Keep.backups(env).resolve("meta"));
-        // Each snapshot takes a moment; the dead backup's, number 6, finishes after the first
-        // signal.
-        final String moved = "moved on since the dead backup's snapshot began\n";
-        final StandIn late;
-        try (var timer = Executors.newSingleThreadScheduledExecutor()) {
-            late =
-                    new StandIn() {
-                        private long last = 5;
-
-                        @Override
-                        public void signalBackup() {
-                            signals++;
-                            final long snapshot = ++last;
-                            timer.schedule(
-                                    () -> {
-                                        Files.writeString(position, moved);
-                                        return Files.writeString(
-                                                meta.resolve(Long.toString(snapshot)), "snapshot");
-                                    },
-                                    100,
-                                    TimeUnit.MILLISECONDS);
-                        }
-                    };
-            late.active = true;
-
-            final var answer = Keep.backup(into, env, late, Duration.ofSeconds(5), System.err);
-
-            assertThat(answer.path("backup").asLong())
-                    .as("a snapshot asked for under this backup's locks, not number 6")
-                    .isEqualTo(7);
-        }
-        assertThat(late.signals).as("one to drain, one of its own").isEqualTo(2);
-        assertThat(into.resolve("positions/abc.since"))
-                .as("the positions, copied once the earlier snapshot is done")
-                .hasContent(moved.strip());
-    }
-
-    /**
-     * Harm guarded: a snapshot that finished during the copy has its mark there and not all its
-     * files, and a restore takes the newest mark.
-     */
-    @Test
-    void aMarkNewerThanTheOneReportedDoesNotStayInTheCopy() throws Exception {
-        final Path meta = Files.createDirectories(dir.resolve("backups/meta"));
-        Files.writeString(meta.resolve("7"), "reported");
-        Files.writeString(meta.resolve("8"), "finished during the copy");
-        Files.writeString(meta.resolve("6"), "older");
-        final Path copy = dir.resolve("copy");
-        Files.createDirectories(copy);
-
-        Keep.copySnapshot(dir.resolve("backups"), copy, 7);
-
-        assertThat(copy.resolve("meta/8")).as("a restore cannot take it").doesNotExist();
-        assertThat(copy.resolve("meta/7")).as("what was reported").exists();
-        assertThat(copy.resolve("meta/6")).as("an older one is whole").exists();
-    }
-
-    /** Harm guarded: a second backup empties the copy the first one reported as made. */
-    @Test
-    void aSecondBackupIntoTheSameDirectoryLeavesTheFirstOnesCopyWhole() throws Exception {
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        Files.createDirectories(Keep.backups(env).resolve("meta"));
-        final CountDownLatch checkedEmpty = new CountDownLatch(1);
-        final CountDownLatch firstDone = new CountDownLatch(1);
-        final Snapshotting second =
-                new Snapshotting(100) {
-                    @Override
-                    public boolean active() {
-                        checkedEmpty.countDown();
-                        try {
-                            firstDone.await();
-                        } catch (final InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return true;
-                    }
-                };
-        final CompletableFuture<Failure> refused =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            try {
-                                Keep.backup(into, env, second, Duration.ofSeconds(5), System.err);
-                                return null;
-                            } catch (final Failure failure) {
-                                return failure;
-                            }
-                        });
-        checkedEmpty.await();
-
-        Keep.backup(into, env, new Snapshotting(5), Duration.ofSeconds(5), System.err);
-        firstDone.countDown();
-
-        assertThat(refused.get(30, TimeUnit.SECONDS))
-                .as("the second is refused, as a directory no longer empty")
-                .isNotNull()
-                .hasMessageContaining("not empty");
-        assertThat(into.resolve("database/meta/7")).as("the first one's copy stays").exists();
     }
 
     /** Harm guarded: a password taken back from a run that failed leaves the homeserver down. */
@@ -844,71 +399,6 @@ class KeepTest {
         assertThat(failing.active).as("running again").isTrue();
     }
 
-    /** Harm guarded: a stale backup loses newer conversation data. */
-    @Test
-    void anUnchangedBackupIdDoesNotCountAsANewBackup() throws Exception {
-        final Path meta = Files.createDirectories(Keep.backups(env).resolve("meta"));
-        Files.writeString(meta.resolve("7"), "old snapshot");
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        unit.active = true;
-        assertThatThrownBy(() -> Keep.backup(into, env, unit, Duration.ZERO, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> {
-                            assertThat(failure.exitCode())
-                                    .as("a new snapshot can be retried")
-                                    .isEqualTo(Exit.TEMPORARY);
-                            assertThat(failure.getMessage())
-                                    .as("the unit did not publish a newer snapshot")
-                                    .contains("made no backup");
-                        });
-        assertThat(into).as("no stale copy can be mistaken for a fresh one").isEmptyDirectory();
-    }
-
-    /** Harm guarded: backup cancellation is ignored. */
-    @Test
-    void anInterruptedBackupWaitStopsAndRemovesItsPartialCopy() throws Exception {
-        Files.createDirectories(Keep.backups(env));
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        unit.active = true;
-        Thread.currentThread().interrupt();
-        try {
-            assertThatThrownBy(
-                            () -> Keep.backup(into, env, unit, Duration.ofMillis(300), System.err))
-                    .isInstanceOfSatisfying(
-                            Failure.class,
-                            failure -> {
-                                assertThat(failure.exitCode())
-                                        .as("interruption is retryable")
-                                        .isEqualTo(Exit.TEMPORARY);
-                                assertThat(failure.getMessage())
-                                        .as("cancellation stops the wait before its deadline")
-                                        .contains("interrupted while waiting");
-                            });
-            assertThat(Thread.currentThread().isInterrupted())
-                    .as("caller retains cancellation")
-                    .isTrue();
-            assertThat(into).as("no partial copy remains").isEmptyDirectory();
-        } finally {
-            Thread.interrupted();
-        }
-    }
-
-    /** Harm guarded: unrelated metadata crashes restoration. */
-    @Test
-    void restoreIgnoresNonNumericMetadataAndReportsTheRestoredId() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(copy.resolve("database/meta/not-a-backup"), "unrelated");
-        final var result = Keep.restore(copy, env, unit, System.err);
-        assertThat(result).as("restore returns the backup identity to its caller").isNotNull();
-        assertThat(result.path("restore").asLong())
-                .as("only numeric metadata identifies a backup")
-                .isEqualTo(3);
-        assertThat(StateDirectory.of(env).resolve(Keep.MARKER))
-                .as("next setup must retake the restored account")
-                .hasContent("3");
-    }
-
     /** Harm guarded: an unreleasable poll lock blocks backups. */
     @Test
     void closingTheReturnedSharedLockAllowsAnExclusiveWriter() throws Exception {
@@ -924,62 +414,5 @@ class KeepTest {
                         .isNotNull();
             }
         }
-    }
-
-    /** Harm guarded: cancellation is ignored while a poll blocks a backup. */
-    @Test
-    void anInterruptedLockWaitStopsBeforeSignallingABackup() throws Exception {
-        final Path state = Files.createDirectories(StateDirectory.of(env));
-        Files.createDirectories(Keep.backups(env));
-        final Path into = Files.createDirectory(dir.resolve("into"));
-        unit.active = true;
-        try (var channel = Keep.lockFile(state);
-                var held = channel.lock()) {
-            Thread.currentThread().interrupt();
-            try {
-                assertThatThrownBy(
-                                () ->
-                                        Keep.backup(
-                                                into,
-                                                env,
-                                                unit,
-                                                Duration.ZERO,
-                                                Duration.ofMillis(300),
-                                                System.err))
-                        .isInstanceOfSatisfying(
-                                Failure.class,
-                                failure -> {
-                                    assertThat(failure.exitCode())
-                                            .as("lock wait can be retried")
-                                            .isEqualTo(Exit.TEMPORARY);
-                                    assertThat(failure.getMessage())
-                                            .as("cancellation rather than deadline exhaustion")
-                                            .contains("interrupted while waiting");
-                                });
-                assertThat(unit.signals).as("no backup starts after cancellation").isZero();
-            } finally {
-                Thread.interrupted();
-            }
-        }
-    }
-
-    /** Harm guarded: invalid restored references lose message identities. */
-    @Test
-    void restoreRefusesAFileNamedRefs() throws Exception {
-        final Path copy = copy("8008");
-        Files.writeString(copy.resolve("positions/refs"), "not a directory");
-        assertThatThrownBy(() -> Keep.restore(copy, env, unit, System.err))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> {
-                            assertThat(failure.exitCode())
-                                    .as("invalid backup is configuration")
-                                    .isEqualTo(Exit.CONFIG);
-                            assertThat(failure.getMessage())
-                                    .as("references must be a directory")
-                                    .contains("neither a poll position nor the references");
-                        });
-        assertNothingMade();
-        assertThat(unit.runs).as("invalid references never reach the restore process").isZero();
     }
 }
