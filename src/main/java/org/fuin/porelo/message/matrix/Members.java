@@ -114,8 +114,8 @@ final class Members {
             return new Kind("other", null, null);
         }
         final String localpart = id.substring(1, colon);
-        if (Lifecycle.ADMIN.equals(localpart)
-                || localpart.startsWith(Lifecycle.ADMIN + ".")
+        if (Administrator.ADMIN.equals(localpart)
+                || localpart.startsWith(Administrator.ADMIN + ".")
                 || localpart.startsWith("porelo-relay-")) {
             return new Kind("helper", null, null);
         }
@@ -136,7 +136,7 @@ final class Members {
             return new Kind("task", localpart, null);
         }
         // join gives a person a name of the transport's, never one starting so.
-        return named(localpart) && !localpart.startsWith(Lifecycle.ADMIN)
+        return named(localpart) && !localpart.startsWith(Administrator.ADMIN)
                 ? new Kind("person", null, null)
                 : new Kind("other", null, null);
     }

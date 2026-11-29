@@ -32,9 +32,9 @@ class ForgetPositionTest {
         Files.writeString(state.resolve(KEY + ".since"), "s1");
         Files.createFile(state.resolve(KEY + ".lock"));
         final Process poll = holdLock(state.resolve(KEY + ".lock"));
-        final Lifecycle.Report report = new Lifecycle.Report();
+        final ClearReport report = new ClearReport();
         try {
-            Lifecycle.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
+            Provisioning.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
         } finally {
             poll.getOutputStream().close();
             poll.waitFor();
@@ -52,9 +52,9 @@ class ForgetPositionTest {
     void forgottenWhenNoPollHoldsIt() throws Exception {
         Files.writeString(state.resolve(KEY + ".since"), "s1");
         Files.createFile(state.resolve(KEY + ".lock"));
-        final Lifecycle.Report report = new Lifecycle.Report();
+        final ClearReport report = new ClearReport();
 
-        Lifecycle.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
+        Provisioning.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
 
         assertThat(state.resolve(KEY + ".since")).as("the position").doesNotExist();
         assertThat(state.resolve(KEY + ".lock")).as("its lock").doesNotExist();
@@ -63,13 +63,13 @@ class ForgetPositionTest {
                 .isEqualTo("the poll position of " + RELAY);
     }
 
-    private Lifecycle.Report forgetUnlessStillIn(final String... joined) {
+    private ClearReport forgetUnlessStillIn(final String... joined) {
         return forgetUnlessStillIn(Duration.ofSeconds(20), joined);
     }
 
-    private Lifecycle.Report forgetUnlessStillIn(final Duration wait, final String... joined) {
-        final Lifecycle.Report report = new Lifecycle.Report();
-        Lifecycle.forgetPosition(
+    private ClearReport forgetUnlessStillIn(final Duration wait, final String... joined) {
+        final ClearReport report = new ClearReport();
+        Provisioning.forgetPosition(
                 state,
                 KEY,
                 RELAY,
@@ -80,8 +80,7 @@ class ForgetPositionTest {
     }
 
     /** What setup's check reports while a poll of the relay holds its lock throughout. */
-    private Lifecycle.Report forgetUnlessStillInWhileAPollRuns(final String... joined)
-            throws Exception {
+    private ClearReport forgetUnlessStillInWhileAPollRuns(final String... joined) throws Exception {
         Files.createFile(state.resolve(KEY + ".lock"));
         final Process poll = holdLock(state.resolve(KEY + ".lock"));
         try {
@@ -100,7 +99,7 @@ class ForgetPositionTest {
     void aPositionInARoomTheRelayIsStillInIsKeptWithoutWaitingForAPoll() throws Exception {
         Files.writeString(state.resolve(KEY + ".since"), "s1\n!old:x\n");
 
-        final Lifecycle.Report report = forgetUnlessStillInWhileAPollRuns("!old:x");
+        final ClearReport report = forgetUnlessStillInWhileAPollRuns("!old:x");
 
         assertThat(report.answer().path("kept"))
                 .as("nothing kept, so setup does not wait for the poll and end 75")
@@ -115,7 +114,7 @@ class ForgetPositionTest {
      */
     @Test
     void noPositionYetWaitsForTheRunningPoll() throws Exception {
-        final Lifecycle.Report report = forgetUnlessStillInWhileAPollRuns("!new:x");
+        final ClearReport report = forgetUnlessStillInWhileAPollRuns("!new:x");
 
         assertThat(report.answer().path("kept").path(0).path("why").asText())
                 .as("why setup must run again")
@@ -127,7 +126,7 @@ class ForgetPositionTest {
     void aPositionThatCannotBeReadIsKeptAndSaidWhy() throws Exception {
         Files.createDirectory(state.resolve(KEY + ".since"));
 
-        final Lifecycle.Report report = forgetUnlessStillIn(Duration.ofSeconds(2), "!new:x");
+        final ClearReport report = forgetUnlessStillIn(Duration.ofSeconds(2), "!new:x");
 
         assertThat(report.answer().path("kept").path(0).path("what").asText())
                 .as("what was kept")

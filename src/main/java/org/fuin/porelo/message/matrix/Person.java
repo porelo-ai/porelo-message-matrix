@@ -144,7 +144,7 @@ final class Person {
                 }
                 to.addAll(MeantFor.head(body, names).users());
             }
-            final String administrator = "@" + Lifecycle.ADMIN + ":" + AdminRoom.server(self);
+            final String administrator = "@" + Administrator.ADMIN + ":" + AdminRoom.server(self);
             // The writer naming themselves names nobody else, so it neither marks nor hides a
             // helper.
             to.removeIf(id -> id.isEmpty() || id.equals(sender) || !id.startsWith("@"));

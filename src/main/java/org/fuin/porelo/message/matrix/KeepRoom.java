@@ -33,9 +33,9 @@ final class KeepRoom {
 
     private record Options(String project, List<String> persons) {}
 
-    private record Administrator(MatrixClient client, String id, String server) {
+    private record AdminSession(MatrixClient client, String id, String server) {
         String alias(final String project) {
-            return Lifecycle.alias(project, server);
+            return ProjectRoom.alias(project, server);
         }
 
         @Nullable String room(final String project) throws Failure {
@@ -45,7 +45,7 @@ final class KeepRoom {
                                     + MatrixClient.segment(alias(project)));
             return found == null
                     ? null
-                    : Lifecycle.ours(client, id, alias(project), found.path("room_id").asText());
+                    : ProjectRoom.ours(client, id, alias(project), found.path("room_id").asText());
         }
     }
 
@@ -82,7 +82,7 @@ final class KeepRoom {
                     verb
                             + " needs the homeserver administrator's token among the secrets on stdin");
         }
-        final Administrator admin = administrator(Expel.behindGate(env), env, err);
+        final AdminSession admin = administrator(Expel.behindGate(env), env, err);
         out.println(
                 "keep-room".equals(verb)
                         ? keep(
@@ -121,20 +121,25 @@ final class KeepRoom {
         return List.copyOf(persons);
     }
 
-    private static Administrator administrator(
+    private static AdminSession administrator(
             final MatrixClient nobody, final Map<String, String> env, final PrintStream err)
             throws Failure {
-        final Accounts.Session session = Lifecycle.admin(nobody, env, "", null, err);
+        final Accounts.Session session =
+                Administrator.session(
+                        nobody,
+                        env.get(Config.ADMIN_TOKEN),
+                        "",
+                        Keep.retaking(nobody, env, null, err));
         final String server = AdminRoom.server(session.userId());
-        if (!session.userId().equals("@" + Lifecycle.ADMIN + ":" + server)) {
+        if (!session.userId().equals("@" + Administrator.ADMIN + ":" + server)) {
             throw new Failure(
                     Exit.CONFIG, "the token on stdin is not the homeserver administrator's");
         }
-        return new Administrator(nobody.as(session.accessToken()), session.userId(), server);
+        return new AdminSession(nobody.as(session.accessToken()), session.userId(), server);
     }
 
     private static ObjectNode keep(
-            final Administrator admin,
+            final AdminSession admin,
             final String project,
             final List<String> persons,
             final Map<String, String> names,
@@ -144,7 +149,7 @@ final class KeepRoom {
         final String existing = admin.room(project);
         final String room =
                 existing == null
-                        ? Lifecycle.room(admin.client(), admin.id(), project, admin.server())
+                        ? ProjectRoom.room(admin.client(), admin.id(), project, admin.server())
                         : existing;
         final ObjectNode kept =
                 keepTo(admin.client(), room, alias, admin.server(), persons, names, home);
@@ -162,7 +167,7 @@ final class KeepRoom {
      * Everybody out, then the room with its alias and conversation. Nobody's account goes: a
      * deactivated name stays taken, and a person keeps their accounts for other projects.
      */
-    private static ObjectNode drop(final Administrator admin, final String project) throws Failure {
+    private static ObjectNode drop(final AdminSession admin, final String project) throws Failure {
         final String alias = admin.alias(project);
         final ObjectNode answer = MatrixClient.JSON.createObjectNode().put("room", alias);
         final String room = admin.room(project);
@@ -193,7 +198,7 @@ final class KeepRoom {
         members.forEach(
                 (id, membership) -> {
                     if (in(membership) && !id.equals(administrator)) {
-                        (id.startsWith("@" + Lifecycle.ADMIN + ".") ? first : then).add(id);
+                        (id.startsWith("@" + Administrator.ADMIN + ".") ? first : then).add(id);
                     }
                 });
         first.addAll(then);
@@ -401,6 +406,6 @@ final class KeepRoom {
     }
 
     private static String porelo(final String login, final String server) {
-        return "@" + Lifecycle.ADMIN + "." + login + ":" + server;
+        return "@" + Administrator.ADMIN + "." + login + ":" + server;
     }
 }

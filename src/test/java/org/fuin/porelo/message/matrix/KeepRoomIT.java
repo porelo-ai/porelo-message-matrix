@@ -111,7 +111,7 @@ class KeepRoomIT {
         final JsonNode found =
                 admin.find(
                         "/_matrix/client/v3/directory/room/"
-                                + MatrixClient.segment(Lifecycle.alias(project, SERVER)));
+                                + MatrixClient.segment(ProjectRoom.alias(project, SERVER)));
         return found == null
                 ? Map.of()
                 : KeepRoom.members(

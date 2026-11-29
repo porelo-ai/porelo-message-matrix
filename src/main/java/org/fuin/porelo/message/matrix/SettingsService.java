@@ -1,0 +1,152 @@
+package org.fuin.porelo.message.matrix;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * {@code settings}: a project's settings for this transport, checked as a draft before anybody
+ * commits them - what {@code setup} would refuse anywhere, and what only this machine lacks. It
+ * asks nothing of the network, so an editor can call it on every change.
+ */
+final class SettingsService {
+
+    /**
+     * The draft as it came, or why it could not be read, and whether the project may reach only
+     * this machine's loopback.
+     */
+    record Request(byte[] draft, @Nullable String unreadable, boolean loopbackOnly) {
+
+        Request {
+            draft = draft.clone();
+        }
+
+        Request(final byte[] draft, final boolean loopbackOnly) {
+            this(draft, null, loopbackOnly);
+        }
+
+        @Override
+        public byte[] draft() {
+            return draft.clone();
+        }
+    }
+
+    /** What setup would refuse, and what it would only warn of, each in the order of the keys. */
+    record Answer(List<String> refused, List<String> warnings) {
+
+        Answer {
+            refused = List.copyOf(refused);
+            warnings = List.copyOf(warnings);
+        }
+    }
+
+    Answer check(final Request request) {
+        final List<String> refused = new ArrayList<>();
+        final List<String> warnings = new ArrayList<>();
+        final JsonNode node;
+        if (request.unreadable() != null) {
+            refused.add("the settings are not JSON: " + request.unreadable());
+            node = MatrixClient.JSON.createObjectNode();
+        } else {
+            node = read(request.draft(), refused);
+        }
+        check(node, refused, warnings);
+        if (request.loopbackOnly()) {
+            offline(node, refused);
+        }
+        return new Answer(refused, warnings);
+    }
+
+    private static JsonNode read(final byte[] bytes, final List<String> refused) {
+        try {
+            final JsonNode node = bytes.length == 0 ? null : MatrixClient.JSON.readTree(bytes);
+            if (node == null || node.isNull()) {
+                return MatrixClient.JSON.createObjectNode();
+            }
+            if (!node.isObject()) {
+                refused.add("the settings are not a JSON object");
+                return MatrixClient.JSON.createObjectNode();
+            }
+            return node;
+        } catch (final IOException ex) {
+            refused.add("the settings are not JSON: " + ex.getMessage());
+            return MatrixClient.JSON.createObjectNode();
+        }
+    }
+
+    /** An offline project reaches this machine's loopback alone, as setup holds it to. */
+    private static void offline(final JsonNode node, final List<String> refused) {
+        try {
+            final @Nullable URI homeserver = Settings.homeserver(node.path("homeserver"));
+            if (homeserver != null && !Lifecycle.loopback(homeserver)) {
+                refused.add(
+                        "the project may reach only this machine's loopback, and its homeserver is "
+                                + homeserver);
+            }
+        } catch (final Failure failure) {
+            // Said already by the general check.
+        }
+    }
+
+    /**
+     * Every finding at once, in the order of the keys - an editor shows them all, not the first.
+     */
+    private static void check(
+            final JsonNode node, final List<String> refused, final List<String> warnings) {
+        final Map<String, JsonNode> keys = new TreeMap<>();
+        node.properties().forEach(entry -> keys.put(entry.getKey(), entry.getValue()));
+        for (final String key : keys.keySet()) {
+            if ("ca_certificate".equals(key)) {
+                refused.add(Settings.CA_CERTIFICATE_WENT);
+            } else if (!Settings.KEYS.contains(key)) {
+                refused.add("'" + key + "' is not a setting this transport knows");
+            }
+        }
+        try {
+            if (Settings.homeserver(node.path("homeserver")) != null
+                    && (node.path("room").isMissingNode() || node.path("room").isNull())) {
+                refused.add(Settings.HOMESERVER_WITHOUT_ROOM);
+            }
+        } catch (final Failure failure) {
+            refused.add(failure.getMessage());
+        }
+        try {
+            if (Settings.room(node.path("room")) != null
+                    && (node.path("homeserver").isMissingNode()
+                            || node.path("homeserver").isNull())) {
+                refused.add(Settings.ROOM_WITHOUT_HOMESERVER);
+            }
+        } catch (final Failure failure) {
+            refused.add(failure.getMessage());
+        }
+        try {
+            final Path caFile = Settings.caFile(node.path("ca_file"));
+            if (caFile != null && caFile.isAbsolute() && !Files.isReadable(caFile)) {
+                warnings.add(
+                        "the ca_file "
+                                + caFile
+                                + " is not there, or not readable, on this machine");
+            }
+        } catch (final Failure failure) {
+            refused.add(failure.getMessage());
+        }
+        try {
+            if (!Settings.verify(node.path("tls_verify"))) {
+                warnings.add(
+                        "tls_verify off checks no certificate: for development only, not recommended");
+                if (!node.path("ca_file").isMissingNode() && !node.path("ca_file").isNull()) {
+                    refused.add(Settings.CONTRADICTION);
+                }
+            }
+        } catch (final Failure failure) {
+            refused.add(failure.getMessage());
+        }
+    }
+}

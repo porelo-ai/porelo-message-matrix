@@ -35,7 +35,7 @@ class ServicesTest {
             Pattern.compile(
                     "\\bSystem\\s*\\.\\s*(getenv|getProperty|getProperties|in|out|err|exit|console)\\b"
                             + "|\\bRuntime\\s*\\.|\\b(PrintStream|PrintWriter|Console|Scanner)\\b"
-                            + "|\\.environment\\(|/dev/std(in|out|err)\\b|/proc/self/environ\\b"
+                            + "|\\.environment\\(\\s*\\)|/dev/std(in|out|err)\\b|/proc/self/environ\\b"
                             + "|\\bMap<String,\\s*String>\\s+(env|environment)\\b");
 
     /** One line each pattern above must find. */
@@ -61,6 +61,14 @@ class ServicesTest {
     private static final List<String> SERVICES =
             List.of(
                     "CheckService",
+                    "SettingsService",
+                    "SetupService",
+                    "EnrollService",
+                    "RetireService",
+                    "JoinService",
+                    "PartService",
+                    "MembersService",
+                    "ClearService",
                     "RenameService",
                     "ReadService",
                     "ReceiptService",

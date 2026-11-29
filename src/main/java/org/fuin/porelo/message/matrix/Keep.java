@@ -459,6 +459,21 @@ final class Keep {
     }
 
     /**
+     * How the administrator is taken back, should the homeserver be the account's own and just
+     * restored from a copy: never where {@code local} is none.
+     */
+    static Administrator.Retake retaking(
+            final MatrixClient nobody,
+            final Map<String, String> env,
+            final @Nullable Unit local,
+            final PrintStream err) {
+        return () ->
+                local != null && restored(env)
+                        ? retake(nobody, nobody.config().homeserver(), env, local, err)
+                        : null;
+    }
+
+    /**
      * The administrator of a restored homeserver taken back, since Porelo's vault came not with the
      * copy: its password set anew in a run of the homeserver's own while the unit is stopped, its
      * other sessions logged out, and the marker removed.
@@ -495,7 +510,7 @@ final class Keep {
                                 Map.of(
                                         "TUWUNEL_ADMIN_EXECUTE",
                                         "[\"users reset-password "
-                                                + Lifecycle.ADMIN
+                                                + Administrator.ADMIN
                                                 + " "
                                                 + password
                                                 + "\", \"server shutdown\"]"));
@@ -509,11 +524,11 @@ final class Keep {
             throw new Failure(
                     Exit.CONFIG,
                     "the restored homeserver's administrator '"
-                            + Lifecycle.ADMIN
+                            + Administrator.ADMIN
                             + "' could not be taken back: its run answered "
                             + exit);
         }
-        final Accounts.Session session = Accounts.alone(nobody, Lifecycle.ADMIN, password);
+        final Accounts.Session session = Accounts.alone(nobody, Administrator.ADMIN, password);
         try {
             Files.deleteIfExists(StateDirectory.of(env).resolve(MARKER));
         } catch (final IOException ex) {

@@ -613,8 +613,8 @@ final class LocalHomeserver {
         return runtime == null || runtime.isBlank() ? null : Path.of(runtime, UNIT + ".cid");
     }
 
-    static Lifecycle.Report clear(final Map<String, String> env) throws Failure {
-        final Lifecycle.Report report = new Lifecycle.Report();
+    static ClearReport clear(final Map<String, String> env) throws Failure {
+        final ClearReport report = new ClearReport();
         final boolean installed =
                 systemctl("show", UNIT, "-p", "LoadState", "--value")
                         .filter(state -> state.strip().equals("loaded"))
@@ -734,7 +734,7 @@ final class LocalHomeserver {
         return report;
     }
 
-    static void delete(final Path file, final Lifecycle.Report report, final String what) {
+    static void delete(final Path file, final ClearReport report, final String what) {
         try {
             if (Files.deleteIfExists(file)) {
                 report.removed(what);

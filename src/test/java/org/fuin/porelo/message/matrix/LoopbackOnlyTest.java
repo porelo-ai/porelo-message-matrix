@@ -110,7 +110,7 @@ class LoopbackOnlyTest {
     @ParameterizedTest(name = "{0}")
     @CsvSource({
         "'enroll --project p --task porelo-p-t'",
-        "'retire --project p --task t'",
+        "'retire --project p --task porelo-p-t'",
         "'join --project p --person n'"
     })
     @DisplayName(

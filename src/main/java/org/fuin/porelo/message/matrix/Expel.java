@@ -39,7 +39,12 @@ final class Expel {
                     "expel needs the homeserver administrator's token among the secrets on stdin");
         }
         final MatrixClient nobody = homeserver(env, unit, err);
-        final Accounts.Session admin = Lifecycle.admin(nobody, env, "", unit, err);
+        final Accounts.Session admin =
+                Administrator.session(
+                        nobody,
+                        env.get(Config.ADMIN_TOKEN),
+                        "",
+                        Keep.retaking(nobody, env, unit, err));
         final AdminRoom room = AdminRoom.of(nobody.as(token), admin.userId());
         out.println(expel(env, login, AdminRoom.server(admin.userId()), room));
     }

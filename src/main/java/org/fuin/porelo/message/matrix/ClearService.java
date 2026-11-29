@@ -1,0 +1,247 @@
+package org.fuin.porelo.message.matrix;
+
+import static org.fuin.porelo.message.matrix.Provisioning.centralLogin;
+import static org.fuin.porelo.message.matrix.Provisioning.client;
+import static org.fuin.porelo.message.matrix.Provisioning.forgetPosition;
+import static org.fuin.porelo.message.matrix.Provisioning.loginId;
+import static org.fuin.porelo.message.matrix.Provisioning.membersElsewhere;
+import static org.fuin.porelo.message.matrix.Provisioning.membersElsewhereCentral;
+import static org.fuin.porelo.message.matrix.Provisioning.place;
+import static org.fuin.porelo.message.matrix.Provisioning.pollWait;
+import static org.fuin.porelo.message.matrix.Provisioning.required;
+import static org.fuin.porelo.message.matrix.Provisioning.resolveCentralRoom;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Objects;
+import org.fuin.porelo.message.matrix.Provisioning.Place;
+
+/**
+ * {@code clear}: what a project's conversation made, taken away: its tasks' and people's accounts,
+ * its room and the poll position it kept, each said as removed or kept with why.
+ */
+final class ClearService {
+
+    private final Held held;
+
+    private final OwnHomeserver home;
+
+    ClearService(final Held held, final OwnHomeserver home) {
+        this.held = held;
+        this.home = home;
+    }
+
+    /** The answer Porelo keeps, for the project and the settings handed on stdin. */
+    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
+        return clear(options, settings, held, home);
+    }
+
+    /**
+     * The account's own homeserver taken away whole, with what the transport kept for it; its
+     * accounts carry no login, so none is asked for.
+     */
+    ObjectNode whole() throws Failure {
+        return home.clear().answer();
+    }
+
+    /**
+     * Everything the project's conversation had on the homeserver: each account in its room
+     * deactivated, the room deleted with its alias, and the relay's poll position forgotten. What
+     * could not go is said with why, and the rest still goes; run again, it finds less and says so.
+     */
+    private static ObjectNode clear(
+            final LifecycleRequest options,
+            final Settings settings,
+            final Held held,
+            final OwnHomeserver home)
+            throws Failure {
+        if (settings.homeserver() != null) {
+            return clearCentral(options, settings, held, home);
+        }
+        final String project = options.project();
+        final ClearReport report = new ClearReport();
+        if (held.homeserver() == null || held.adminToken() == null) {
+            report.kept(
+                    "the project's room and accounts",
+                    "Porelo passed no secrets from setup, so none were made");
+            return report.answer();
+        }
+        final Place place;
+        try {
+            place = place(settings, held, home);
+        } catch (final Failure failure) {
+            report.kept(
+                    "the project's room and accounts on " + held.homeserver(),
+                    failure.getMessage());
+            return report.answer();
+        }
+        final String server = AdminRoom.server(place.adminId());
+        final String relay = "@porelo-relay-" + project + ":" + server;
+        try {
+            final AdminRoom adminRoom = AdminRoom.of(place.admin(), place.adminId());
+            final JsonNode found =
+                    place.admin()
+                            .find(
+                                    "/_matrix/client/v3/directory/room/"
+                                            + MatrixClient.segment(
+                                                    ProjectRoom.alias(project, server)));
+            if (found != null) {
+                // Somebody else's room under the project's alias is not Porelo's to empty: refused,
+                // said in kept.
+                final String room =
+                        ProjectRoom.ours(
+                                place.admin(),
+                                place.adminId(),
+                                ProjectRoom.alias(project, server),
+                                found.path("room_id").asText());
+                final Map<String, String> elsewhere = membersElsewhere(place.admin(), server, room);
+                for (final JsonNode member :
+                        place.admin()
+                                .get(
+                                        "/_matrix/client/v3/rooms/"
+                                                + MatrixClient.segment(room)
+                                                + "/members")
+                                .path("chunk")) {
+                    final String id = member.path("state_key").asText("");
+                    final String membership = member.path("content").path("membership").asText("");
+                    if (id.isEmpty()
+                            || id.equals(place.adminId())
+                            || !id.endsWith(":" + server)
+                            || !("join".equals(membership) || "invite".equals(membership))) {
+                        continue;
+                    }
+                    // One account per person on the homeserver: deactivated, it would lose every
+                    // other project too.
+                    final String other = elsewhere.get(id);
+                    if (other != null) {
+                        report.kept("the account " + id, "a member of " + other + " too");
+                        continue;
+                    }
+                    try {
+                        adminRoom.deactivate(id);
+                        report.removed("the account " + id);
+                    } catch (final Failure failure) {
+                        report.kept("the account " + id, failure.getMessage());
+                    }
+                }
+                adminRoom.deleteRoom(room);
+                report.removed("the room " + ProjectRoom.alias(project, server));
+            }
+        } catch (final Failure failure) {
+            report.kept("the room " + ProjectRoom.alias(project, server), failure.getMessage());
+        }
+        final Path stateDir;
+        try {
+            stateDir = home.stateDirectory();
+        } catch (final Failure failure) {
+            report.kept("the poll position of " + relay, failure.getMessage());
+            return report.answer();
+        }
+        forgetPosition(
+                stateDir,
+                PollService.key(place.nobody().config(), relay),
+                relay,
+                report,
+                pollWait());
+        return report.answer();
+    }
+
+    /**
+     * Central {@code clear --project}: has this login's relay and tasks in the project's room that
+     * are in no other room this login's account is in leave the room and log out every session,
+     * each as itself with its derived password, and forgets the relay's poll position; leaves
+     * {@code @porelo.<login>}, the room, people and other logins' accounts alone.
+     */
+    private static ObjectNode clearCentral(
+            final LifecycleRequest options,
+            final Settings settings,
+            final Held held,
+            final OwnHomeserver home)
+            throws Failure {
+        final String project = options.project();
+        final String login = centralLogin(options, held, home);
+        final String secret =
+                required(
+                        held,
+                        Config.MACHINE_SECRET,
+                        "the account's secrets from setup are missing");
+        final String adminToken =
+                required(held, Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
+        final URI url = Objects.requireNonNull(settings.homeserver());
+        final String configuredRoom = Objects.requireNonNull(settings.room());
+        final MatrixClient nobody = client(url, "", settings);
+        final MatrixClient asLogin = nobody.as(adminToken);
+        final ClearReport report = new ClearReport();
+        final String loginId;
+        try {
+            loginId = loginId(nobody, asLogin, login);
+        } catch (final Failure failure) {
+            // A token the homeserver no longer knows: it let this login go, expelled or reset,
+            // and nothing of it is left there to clear.
+            if (!(failure.getCause() instanceof Failure refused
+                    && refused.exitCode() == Exit.NOT_PERMITTED)) {
+                throw failure;
+            }
+            report.kept(
+                    "this login's accounts on " + url,
+                    "the homeserver had let this login go already: " + refused.getMessage());
+            return report.answer();
+        }
+        final String server = AdminRoom.server(loginId);
+        final String relay = "@porelo-relay-" + project + "." + login + ":" + server;
+        final String suffix = ":" + server;
+        final String loginSuffix = "." + login + suffix;
+        try {
+            final String room = resolveCentralRoom(asLogin, configuredRoom);
+            final Map<String, String> elsewhere = membersElsewhereCentral(asLogin, room);
+            for (final JsonNode member :
+                    asLogin.get(
+                                    "/_matrix/client/v3/rooms/"
+                                            + MatrixClient.segment(room)
+                                            + "/members")
+                            .path("chunk")) {
+                final String id = member.path("state_key").asText("");
+                final String membership = member.path("content").path("membership").asText("");
+                // Task and relay prefixes distinguish them from the person's own account.
+                if (!id.startsWith("@porelo-")
+                        || !id.endsWith(loginSuffix)
+                        || !("join".equals(membership) || "invite".equals(membership))) {
+                    continue;
+                }
+                final String localpart = id.substring(1, id.length() - suffix.length());
+                final String other = elsewhere.get(id);
+                if (other != null) {
+                    report.kept("the account " + id, "a member of " + other + " too");
+                    continue;
+                }
+                try {
+                    Accounts.retire(nobody, localpart, Accounts.password(secret, localpart), room);
+                    report.removed("the account " + id);
+                } catch (final Failure failure) {
+                    if (failure.exitCode() == Exit.TEMPORARY) {
+                        throw failure;
+                    }
+                    report.kept("the account " + id, failure.getMessage());
+                }
+            }
+        } catch (final Failure failure) {
+            if (failure.exitCode() == Exit.TEMPORARY) {
+                throw failure;
+            }
+            report.kept("the room " + configuredRoom, failure.getMessage());
+        }
+        final Path stateDir;
+        try {
+            stateDir = home.stateDirectory();
+        } catch (final Failure failure) {
+            report.kept("the poll position of " + relay, failure.getMessage());
+            return report.answer();
+        }
+        forgetPosition(
+                stateDir, PollService.key(nobody.config(), relay), relay, report, pollWait());
+        return report.answer();
+    }
+}
