@@ -15,7 +15,7 @@ import jdk.net.ExtendedSocketOptions;
 import org.jspecify.annotations.Nullable;
 
 /** Only the homeserver account's private socket may receive the gate's credentials. */
-final class GateHomeserver implements Gate.Backend {
+final class GateHomeserver implements GateService.Backend {
     private final Map<String, String> env;
 
     GateHomeserver(final Map<String, String> env) {

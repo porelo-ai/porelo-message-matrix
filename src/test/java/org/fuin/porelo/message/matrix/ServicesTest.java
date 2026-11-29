@@ -57,6 +57,15 @@ class ServicesTest {
                     "final Map<String, String> env)",
                     "final Map<String,String> environment)");
 
+    /**
+     * The only members that may take an output stream: the gate's forward, which copies the
+     * homeserver's answer to the caller's socket as it comes.
+     */
+    private static final java.util.Set<String> SOCKET_WRITERS =
+            java.util.Set.of(
+                    Main.class.getPackageName() + ".GateService$Backend.forward",
+                    Main.class.getPackageName() + ".GateService$Forward.to");
+
     /** The verbs whose use case has moved into a service, each with its service. */
     private static final List<String> SERVICES =
             List.of(
@@ -74,7 +83,8 @@ class ServicesTest {
                     "ReceiptService",
                     "SendService",
                     "PollService",
-                    "RoomService");
+                    "RoomService",
+                    "GateService");
 
     @Test
     @DisplayName("Every verb moved so far has its service, and every service is found")
@@ -156,7 +166,17 @@ class ServicesTest {
             fields.addAll(List.of(each.getDeclaredFields()));
         }
         for (final Executable executable : executables) {
+            if (executable.isSynthetic()) {
+                continue;
+            }
             for (final Type parameter : executable.getGenericParameterTypes()) {
+                if (parameter == java.io.OutputStream.class
+                        && SOCKET_WRITERS.contains(
+                                executable.getDeclaringClass().getName()
+                                        + "."
+                                        + executable.getName())) {
+                    continue;
+                }
                 if (stream(parameter)
                         || executable instanceof java.lang.reflect.Constructor<?>
                                 && environment(parameter)) {
