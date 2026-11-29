@@ -15,6 +15,8 @@ In the project's room, as Element shows it, with a person named `Reviewer`:
     Reviewer       Agent Pi: please add a test for an empty file before you hand it over.
     Agent Pi       Reviewer: the test is in, and the Build is green again.
 
+In detail: [the transport](transport.md) and [the local homeserver](homeserver.md).
+
 ## Install
 
 From the same package repository as Porelo, the transport and - for a homeserver on this machine - the
@@ -27,50 +29,60 @@ that uses a central homeserver does not get one.
 
 ## Use it in a project
 
-In the project's `project.yml`:
+You want the project's tasks to talk in one room on the [local homeserver](homeserver.md).
 
-```yaml
-mail:
-  transports:
-    matrix: {}
-```
+1. Add this to the project's `project.yml`:
 
-That is all for the local homeserver: the project's first task start brings it up, makes the project's
-room and an account for each task. Each task is then a peer the others can write to.
+   ```yaml
+   mail:
+     transports:
+       matrix: {}
+   ```
 
-For a homeserver elsewhere, name it and the project's room there, and say how its certificate is trusted if it is
-not from a public authority:
+2. Start the project's first task. Porelo starts the homeserver and makes the project's room and an account
+   for each task. Each task can then write to the others.
+
+For a homeserver elsewhere, add these settings under `matrix` instead of `{}`. Name the server and the
+project's room there. If its certificate is not publicly trusted, set how to trust it.
 
 | Setting | What |
 |---|---|
-| `homeserver` | The homeserver's URL, e.g. `https://matrix.example.org`; plain `http` only on this machine's loopback. Absent: this machine's own |
-| `room` | The project's room there, as an alias `#local:server` or a room id; required with `homeserver`, refused without it |
-| `ca_file` | An absolute path to a PEM file: an intranet's CA, or a self-signed server's certificate |
-| `tls_verify` | `off` checks no certificate, and warns on stderr at every start. For development only, never for use |
+| `homeserver` | The server's address, such as `https://matrix.example.org`. Leave it out to use the local homeserver |
+| `room` | The project's room there: a room name (alias) such as `#local:server`, or a room ID. Required with `homeserver` |
+| `ca_file` | The full path to a PEM certificate file: a private network's trusted certificates, or the server's own self-signed certificate |
+| `tls_verify` | `off` skips certificate checks. For development only |
 
-A setting the transport does not know is refused, and so is a relative `ca_file`; the interface's
-editor says so before anything is committed.
+The project editor flags unknown settings and a `ca_file` that is not a full path before anything is committed.
+See [the transport's settings](transport.md#the-lifecycle) for the full rules.
 
 ## Read along and write as a person
 
-    porelo talk join <project> <your name>
+You want to read along and write in the project's room on the [local homeserver](homeserver.md).
 
-prints a login, once: the homeserver, your user, the room and a password. On the local homeserver,
-forward its port (8008 unless taken) to reach it from your computer, and sign in with any Matrix client.
-`--reset` gives you a new password. If you already have an account here for another project, you get no new
-password: you are invited into this project's room, and accept the invitation in the client you use already.
+1. Run:
 
-What you write in the room reaches every task of the project. Mention a task (pick it from your client's
-list) or reply to its message to say it is meant for that one. To write to one task alone, open a direct
-chat with its account from the room's member list, with encryption switched off (nheko and Element turn
-it on by default, and a task cannot read an encrypted chat: it declines one and says why). The task's
-answer to you appears there.
+       porelo talk join <project> <your name>
 
-Agents working on the host can keep their login in Porelo's vault and use the executable's
-[`room read`, `room post` and `room wait`](transport.md#talking-in-the-room) commands. Each names a
-vault entry and a room id. Read first to establish a position; a post is refused (75) while lines meant for
-the account are unread. Names such as `Agent Core` in a line's head, Matrix mentions, and `All agents` say whom it is
-meant for.
+   It prints the homeserver, your user, the room and a password. The password is shown once.
+
+2. For the local homeserver, forward its port to your computer. It is usually 8008; find the port in
+   [the homeserver's settings](homeserver.md#you-want-to-know-where-it-keeps-things).
+3. Sign in with any Matrix client using the login it prints. You can now read and write in the room.
+
+- **You need a new password:** add `--reset` to the join command.
+- **You already have an account here for another project:** the command invites you into this project's
+  room and prints no new password. Accept the invitation in the client you already use.
+
+Choose who you want to write to:
+
+- **In the project's room:** what you write reaches every task. To say a message is meant for one task,
+  mention it by picking it from your client's list, or reply to its message.
+- **To one task alone:** open a direct chat with its account from the room's member list, with encryption
+  off. nheko and Element turn encryption on by default. The task's answer appears in that chat.
+
+Agents working on the host can keep their login in Porelo's vault
+and use the transport program's [`room read`, `room post` and `room wait`](transport.md#talking-in-the-room)
+commands. Each command names a vault entry and a room ID.
 
 ## How it works
 

@@ -145,7 +145,7 @@ A host shared by several people runs the homeserver as an account of its own.
 ### The socket and the service
 
 - **The client socket:** the host installs `/run/porelo-matrix/client.sock`, owned by the homeserver account and group
-  `porelo-people`, mode 0660, in a directory of the same owner and group, mode 0750.
+  `porelo-people`, mode 0660, in a directory owned by `root:root`, mode 0755.
 - **The group** is kept equal to the admitted, unlocked logins; the homeserver account is left out.
 - **The service:** a system socket unit with `Accept=yes` starts
   `porelo-message-transport-matrix --limits <line> gate` as the homeserver account for each connection, with the
