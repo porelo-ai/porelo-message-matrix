@@ -20,7 +20,8 @@ jobs:
     check:
         name: Workflow check
         runs-on: ubuntu-26.04
-        timeout-minutes: 10
+        # The checks take a few; a fetch may take its 15 min deadline.
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -46,6 +47,10 @@ jobs:
                   key: maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
                   restore-keys: maven-
 
+            # mvnw finds its Maven in place and fetches nothing: its own download has no retry and no second source.
+            - name: The wrapper's Maven, pinned
+              run: bash .github/actions/porelo-fetch/wrapper-dist.sh maven
+
             # As the Shared rules check does: the runner's own Java runs the tools; check-actions needs no other JDK.
             - name: Every step pinned to a commit
               env:
@@ -56,6 +61,12 @@ jobs:
                       -Dmdep.outputFile="$RUNNER_TEMP/ci-tools.classpath"
                   "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
                       org.fuin.porelo.release.Main check-actions .github
+
+            # A workflow moved alone meets no Build, so its fetches are held to the shared scripts here.
+            - name: Every fetch through the shared scripts
+              run: |
+                  "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
+                      org.fuin.porelo.release.Main check-fetches .
 
             # A file that does not load, or names no trigger or no job, is a workflow GitHub would not run.
             - name: Every workflow loads, with its triggers and jobs

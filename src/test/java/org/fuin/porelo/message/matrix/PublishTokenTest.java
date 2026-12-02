@@ -23,6 +23,8 @@ class PublishTokenTest {
 
     private static final String TOKEN = "tok-3f9c1e7a-never-on-disk";
 
+    private static final String INDEX = "Filename: pool/main/p/porelo-message-matrix/a.deb\n";
+
     /** Records its arguments, and whether the config it was handed carries the token. */
     private static final String CURL =
             """
@@ -46,6 +48,15 @@ class PublishTokenTest {
             else
                 echo none >> "$HOME/auth"
             fi
+            if [ -f "$HOME/fail" ]; then
+                left=$(($(cat "$HOME/fail") - 1))
+                [ "$left" -gt 0 ] && echo "$left" > "$HOME/fail" || rm "$HOME/fail"
+                exit 7
+            fi
+            while [ $# -gt 0 ]; do
+                if [ "$1" = -o ] && [ -f "$HOME/serve" ]; then cp "$HOME/serve" "$2"; fi
+                shift
+            done
             """;
 
     @Test
@@ -101,6 +112,111 @@ class PublishTokenTest {
         assertThat(dir.resolve("calls")).as("curl calls without a token").doesNotExist();
     }
 
+    @Test
+    void anUploadThatFailsIsTriedAgainWithTheToken(@TempDir final Path dir) throws Exception {
+
+        Files.writeString(dir.resolve("package.deb"), "bytes");
+        Files.writeString(dir.resolve("fail"), "2\n");
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        art_login
+                        art_put package.deb porelo-dist-deb/pool/
+                        """,
+                        Map.of("JF_ACCESS_TOKEN", TOKEN));
+
+        assertThat(run.exit()).as("exit after two failures:%n%s", run.output()).isZero();
+        assertThat(Files.readAllLines(dir.resolve("auth")))
+                .as("every attempt carries the token on standard input")
+                .containsExactly("stdin-token", "stdin-token", "stdin-token");
+    }
+
+    @Test
+    void anIndexThatCannotBeReadRefusesTheRelease(@TempDir final Path dir) throws Exception {
+
+        Files.writeString(dir.resolve("fail"), "1000\n");
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        dpkg-deb() { echo porelo-message-matrix; }
+                        art_unreleased index target/package.deb
+                        echo reached
+                        """,
+                        Map.of());
+
+        assertThat(run.exit()).as("exit without an index:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).as("the step ends there").doesNotContain("reached");
+        assertThat(run.output()).as("what the step says").contains("the releases index failed");
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("every attempt made").hasSize(8);
+        assertThat(Files.readAllLines(dir.resolve("auth")))
+                .as("a public index is read without the token")
+                .containsOnly("none");
+    }
+
+    @Test
+    void aPackageTheIndexNamesIsRefused(@TempDir final Path dir) throws Exception {
+
+        Files.writeString(dir.resolve("serve"), INDEX);
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        dpkg-deb() { echo porelo-message-matrix; }
+                        art_unreleased index target/b.deb target/a.deb
+                        echo reached
+                        """,
+                        Map.of());
+
+        assertThat(run.exit()).as("exit for a released package:%n%s", run.output()).isNotZero();
+        assertThat(run.output())
+                .as("what the step says")
+                .contains("a.deb is released already")
+                .doesNotContain("reached");
+    }
+
+    @Test
+    void aPackageTheIndexDoesNotNamePasses(@TempDir final Path dir) throws Exception {
+
+        Files.writeString(dir.resolve("serve"), INDEX);
+        Files.writeString(dir.resolve("fail"), "1\n");
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        dpkg-deb() { echo porelo-message-matrix; }
+                        art_unreleased index target/b.deb
+                        """,
+                        Map.of());
+
+        assertThat(run.exit()).as("exit for a new package:%n%s", run.output()).isZero();
+        assertThat(Files.readString(dir.resolve("argv")))
+                .as("where the index is read")
+                .contains("/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages");
+    }
+
+    @Test
+    void anAnswerWithoutAnIndexRefusesTheRelease(@TempDir final Path dir) throws Exception {
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        dpkg-deb() { echo porelo-message-matrix; }
+                        art_unreleased index target/b.deb
+                        """,
+                        Map.of());
+
+        assertThat(run.exit()).as("exit for an empty answer:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).as("what the step says").contains("the releases index is empty");
+    }
+
     private record Result(int exit, String output) {}
 
     /** Runs the script with bash -e in a directory holding the helper and the stand-in curl. */
@@ -112,11 +228,22 @@ class PublishTokenTest {
         Files.setPosixFilePermissions(curl, PosixFilePermissions.fromString("rwx------"));
         final Path scripts = Files.createDirectories(dir.resolve(".github/scripts"));
         Files.copy(Path.of(".github/scripts/artifactory.sh"), scripts.resolve("artifactory.sh"));
+        final Path shared = Files.createDirectories(dir.resolve(".github/actions/porelo-fetch"));
+        Files.copy(Path.of(".github/actions/porelo-fetch/pinned.sh"), shared.resolve("pinned.sh"));
+        final Path sleep = bin.resolve("sleep");
+        Files.writeString(sleep, "#!/bin/bash\n");
+        Files.setPosixFilePermissions(sleep, PosixFilePermissions.fromString("rwx------"));
         final Path step = dir.resolve("step.sh");
         Files.writeString(step, script);
         final Path out = dir.resolve("step.out");
         final ProcessBuilder builder =
-                new ProcessBuilder("bash", "--noprofile", "--norc", "-e", step.toString())
+                new ProcessBuilder(
+                                "bash",
+                                "--noprofile",
+                                "--norc",
+                                "-euo",
+                                "pipefail",
+                                step.toString())
                         .directory(dir.toFile())
                         .redirectErrorStream(true)
                         .redirectOutput(out.toFile());
@@ -128,7 +255,11 @@ class PublishTokenTest {
         builder.environment().put("JF_URL", "https://artifactory.invalid");
         builder.environment().putAll(env);
         final Process process = builder.start();
-        assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the step ended within 30 s").isTrue();
+        final boolean ended = process.waitFor(30, TimeUnit.SECONDS);
+        if (!ended) {
+            process.destroyForcibly();
+        }
+        assertThat(ended).as("the step ended within 30 s").isTrue();
         final String output = Files.readString(out);
         Files.delete(out);
         Files.delete(step);

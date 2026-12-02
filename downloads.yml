@@ -1,0 +1,79 @@
+# Every outside host this repository's builds, tests and runners fetch from, how, and where its pins live.
+# porelo-release's pinned-mirror copies the pins; its check-fetches reads check and exempt.
+# Not named: the forge's own snapshot repository, which only vars.MAVEN_SNAPSHOTS_URL names.
+hosts:
+  # The runner's rpm and zlib1g-dev where it lacks them.
+  - host: archive.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+
+  # The task image's packages, in porelo.yml.
+  - host: archive.ubuntu.com
+    kind: package
+    mechanism: none
+    reason: Porelo's own image build installs them, without the checkout and so without the shared scripts.
+
+  # The homeserver the tests start.
+  - host: ghcr.io
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - file: homeserver/Dockerfile
+
+  # The task image's base, pulled by Porelo when it builds porelo.yml.
+  - host: docker.io
+    kind: image
+    mechanism: none
+    reason: Porelo's own image build pulls it, not a step of this repository.
+
+  # The Maven wrapper's distribution.
+  - host: repo.maven.apache.org
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: .mvn/wrapper/maven-wrapper.properties
+        url: distributionUrl
+        sha256: distributionSha256Sum
+
+  - host: repo.maven.apache.org
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  # Sonatype's snapshots of Porelo's own modules.
+  - host: central.sonatype.com
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  # GraalVM; porelo.yml names the same archive.
+  - host: github.com
+    kind: file
+    mechanism: pinned_fetch
+    reason: porelo-machines holds the pin and fetches it by the same rule.
+
+  # The actions a job runs, and the busy-room rehearsal's clone of main.
+  - host: github.com
+    kind: api
+    mechanism: none
+    reason: The forge itself; what is asked of it has no second source.
+
+  # Deleting old runs, started by hand.
+  - host: api.github.com
+    kind: api
+    mechanism: none
+    reason: The forge's own API; its answer has no second source.
+
+  # Where the packages are published and their index is read back.
+  - host: fuinorg.jfrog.io
+    kind: api
+    mechanism: pinned_retry
+
+check:
+  - .github/scripts
+
+exempt:
+  - file: .github/scripts/artifactory.sh
+    reason: art_curl is the body of the function its callers hand to pinned_retry.
+  - file: porelo.yml
+    reason: Porelo builds it without the checkout, so it cannot call the shared scripts.

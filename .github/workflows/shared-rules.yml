@@ -26,8 +26,9 @@ concurrency:
 jobs:
     check:
         runs-on: ubuntu-26.04
-        # GitHub's default is six hours, every minute of it paid; the checks and the tagged tests take a few.
-        timeout-minutes: 10
+        # GitHub's default is six hours, every minute of it paid; the checks and the tagged tests take a
+        # few, and a fetch may take its 15 min deadline.
+        timeout-minutes: 30
         steps:
             # Every commit, so the scheduled run reads main's last day without a second fetch.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +61,10 @@ jobs:
 
             # What changes status after this marker the job fetched itself, so maven-cache-save saves only a cache that grew.
             - run: touch "$RUNNER_TEMP/maven-cache-restored"
+
+            # mvnw finds its Maven in place and fetches nothing: its own download has no retry and no second source.
+            - name: The wrapper's Maven, pinned
+              run: bash .github/actions/porelo-fetch/wrapper-dist.sh maven
 
             # As in the build: the runner's own Java only runs the tools, which install the pinned GraalVM.
             - name: Resolve the build's tools
