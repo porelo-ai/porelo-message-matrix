@@ -470,6 +470,10 @@ For a host's playbook, so the account's own homeserver outlives the machine; Por
 
 - Reads nothing.
 - Prints:
+  - `adapter: "matrix"` and one service, `transport`, of contract `Transport` at version `1`, as Porelo's
+    transport contract gives it, with `credentialKinds: ["token"]` and no `git`.
+  - Its functions: `send`, `poll`, `receipt`, `read` and the lifecycle verbs, `settings` among them. The host
+    and room commands, `check` and `rename` are not functions.
   - Scheme `matrix`.
   - `waitsOn: "the room's homeserver"`: one line, at most 80 characters.
   - `poll`.

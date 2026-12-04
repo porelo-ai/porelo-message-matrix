@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.PrintStream;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * {@code describe}: what the transport is, as one JSON object. It reads nothing - no configuration,
@@ -21,6 +22,17 @@ final class Describe {
      */
     static final int MAX_BYTES = 10_240;
 
+    /** The delivery verbs Porelo may run, as functions of contract Transport 1. */
+    private static final List<String> DELIVERY = List.of("send", "poll", "receipt", "read");
+
+    /**
+     * The lifecycle verbs Porelo may run, both the {@code lifecycle} member and functions, so the
+     * two agree as the contract requires; {@code settings} lets a project file's draft be checked
+     * before it is committed. The host and room commands are not among them.
+     */
+    private static final List<String> LIFECYCLE =
+            Stream.concat(Lifecycle.VERBS.stream(), Stream.of("settings")).toList();
+
     private Describe() {}
 
     static void run(final List<String> args, final PrintStream out) throws Failure {
@@ -28,33 +40,44 @@ final class Describe {
             throw new Failure(Exit.USAGE, "usage: describe");
         }
         final ObjectNode description =
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("scheme", "matrix")
-                        .put("waitsOn", "the room's homeserver")
-                        .put("poll", true)
-                        // receipt answers from the room's read receipts.
-                        .put("confirms", "read")
-                        .put("max_bytes", MAX_BYTES)
-                        // send takes --shown, the line a person reads in the room; the message
-                        // itself travels beside it.
-                        .put("shown", true)
-                        // poll takes --persons: a person's words in the room, handed over as their
-                        // own kind of file.
-                        .put("persons", true)
-                        // poll takes --direct, with a task's token: its direct chats with people;
-                        // send --to @user writes there.
-                        .put("direct", true)
-                        // poll takes --wait <seconds>: the homeserver holds the sync open until
-                        // something arrives.
-                        .put("waits", true)
-                        // send takes --mention @user:server: a pill and m.mentions in the room, so
-                        // that client highlights it.
-                        .put("mention", true)
-                        // enroll takes --display <nickname>, and rename --display <nickname>
-                        // changes it with the task's
-                        // own token: the name the room and the direct chat show for the task.
-                        .put("display", true);
+                MatrixClient.JSON.createObjectNode().put("adapter", "matrix");
+        final ObjectNode service =
+                description
+                        .putArray("services")
+                        .addObject()
+                        .put("name", "transport")
+                        .put("contract", "Transport")
+                        .put("version", 1);
+        final var functions = service.putArray("functions");
+        DELIVERY.forEach(functions::add);
+        LIFECYCLE.forEach(functions::add);
+        service.putArray("credentialKinds").add("token");
+        description
+                .put("scheme", "matrix")
+                .put("waitsOn", "the room's homeserver")
+                .put("poll", true)
+                // receipt answers from the room's read receipts.
+                .put("confirms", "read")
+                .put("max_bytes", MAX_BYTES)
+                // send takes --shown, the line a person reads in the room; the message
+                // itself travels beside it.
+                .put("shown", true)
+                // poll takes --persons: a person's words in the room, handed over as their
+                // own kind of file.
+                .put("persons", true)
+                // poll takes --direct, with a task's token: its direct chats with people;
+                // send --to @user writes there.
+                .put("direct", true)
+                // poll takes --wait <seconds>: the homeserver holds the sync open until
+                // something arrives.
+                .put("waits", true)
+                // send takes --mention @user:server: a pill and m.mentions in the room, so
+                // that client highlights it.
+                .put("mention", true)
+                // enroll takes --display <nickname>, and rename --display <nickname>
+                // changes it with the task's
+                // own token: the name the room and the direct chat show for the task.
+                .put("display", true);
         // Porelo hands every secret on stdin, so none is in the environment, where /proc shows it
         // from the moment of exec; a Porelo that does not read this still hands them as below.
         description.put("secrets", "input");
@@ -77,10 +100,7 @@ final class Describe {
         // What Porelo runs to make a project's conversation: the homeserver, the room and the
         // accounts.
         final var lifecycle = description.putArray("lifecycle");
-        Lifecycle.VERBS.forEach(lifecycle::add);
-        // Offered so a project file's draft can be checked against this transport before it is
-        // committed.
-        lifecycle.add("settings");
+        LIFECYCLE.forEach(lifecycle::add);
         // --login scopes the accounts made on a central homeserver to one person.
         description.putArray("takes").add("login");
         try {

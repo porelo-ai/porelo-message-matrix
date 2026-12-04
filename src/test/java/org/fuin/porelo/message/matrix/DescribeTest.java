@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,24 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class DescribeTest {
+
+    /** Every function contract Transport 1 knows; a function outside it is refused. */
+    private static final List<String> CONTRACT_FUNCTIONS =
+            List.of(
+                    "send",
+                    "poll",
+                    "receipt",
+                    "read",
+                    "setup",
+                    "enroll",
+                    "retire",
+                    "join",
+                    "part",
+                    "members",
+                    "clear",
+                    "settings",
+                    "admit",
+                    "dismiss");
 
     private final ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
 
@@ -208,6 +228,101 @@ class DescribeTest {
         assertThat(description.path("attests").isArray()).isTrue();
         assertThat(description.path("attests")).isEmpty();
         assertThat(description.path("confirms").asText()).isEqualTo("read");
+    }
+
+    /**
+     * Harm guarded: Porelo refuses a transport whose description names no service, lacks {@code
+     * send} or names a function the contract does not know, and grants it nothing: no polling, no
+     * lent credential. A function listed but refused by the executable breaks the feature that
+     * needs it.
+     */
+    @Test
+    @DisplayName(
+            "It names one transport service of contract Transport 1 with the functions it runs")
+    void describesItsTransportService() throws IOException {
+        assertThat(describe()).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
+        final JsonNode description = MatrixClient.JSON.readTree(outBytes.toByteArray());
+
+        assertThat(description.path("adapter").asText())
+                .as("the suffix of porelo-message-transport-<name>")
+                .isEqualTo("matrix");
+        assertThat(description.has("git")).as("a transport hosts no git").isFalse();
+        assertThat(description.path("services")).as("exactly one service").hasSize(1);
+        final JsonNode service = description.path("services").path(0);
+        assertThat(service.path("name").asText()).isEqualTo("transport");
+        assertThat(service.path("contract").asText()).isEqualTo("Transport");
+        assertThat(service.path("version").isInt() && service.path("version").asInt() == 1)
+                .as("version is the number 1: %s", service.path("version"))
+                .isTrue();
+        assertThat(service.path("credentialKinds"))
+                .as("the only credential kind is token")
+                .extracting(JsonNode::asText)
+                .containsExactly("token");
+        final List<String> functions = texts(service.path("functions"));
+        assertThat(functions)
+                .as("the functions this transport runs")
+                .containsExactly(
+                        "send",
+                        "poll",
+                        "receipt",
+                        "read",
+                        "setup",
+                        "enroll",
+                        "retire",
+                        "join",
+                        "part",
+                        "clear",
+                        "members",
+                        "settings");
+        assertThat(CONTRACT_FUNCTIONS)
+                .as("every function is one the contract knows")
+                .containsAll(functions);
+    }
+
+    /**
+     * Harm guarded: the contract refuses a description whose {@code poll}, {@code confirms} or
+     * {@code lifecycle} disagree with its functions, and a host or room command listed as a
+     * function would be run by Porelo where it was never meant.
+     */
+    @Test
+    @DisplayName(
+            "Its poll, confirms and lifecycle agree with its functions, and no host command is one")
+    void itsFunctionsAgreeWithTheRestOfTheDescription() throws IOException {
+        describe();
+        final JsonNode description = MatrixClient.JSON.readTree(outBytes.toByteArray());
+        final List<String> functions =
+                texts(description.path("services").path(0).path("functions"));
+
+        assertThat(description.path("poll").asBoolean(false)).as("poll is announced").isTrue();
+        assertThat(functions).as("poll true needs poll").contains("poll");
+        assertThat(description.path("confirms").asText()).as("confirms read").isEqualTo("read");
+        assertThat(functions)
+                .as("confirms read needs receipt and read")
+                .contains("receipt", "read");
+        assertThat(functions)
+                .as("every lifecycle verb is a function")
+                .containsAll(texts(description.path("lifecycle")));
+        assertThat(functions)
+                .as("the host and room commands stay outside describe")
+                .doesNotContainAnyElementsOf(
+                        List.of(
+                                "describe",
+                                "check",
+                                "rename",
+                                "room",
+                                "homeserver-token",
+                                "gate",
+                                "expel",
+                                "keep-room",
+                                "drop-room",
+                                "backup",
+                                "restore"));
+    }
+
+    private static List<String> texts(final JsonNode array) {
+        final List<String> texts = new ArrayList<>();
+        array.forEach(node -> texts.add(node.asText()));
+        return texts;
     }
 
     @Test
