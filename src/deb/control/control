@@ -10,4 +10,5 @@ Homepage: https://github.com/porelo-ai/porelo-message-matrix
 Description: The Matrix transport for Porelo
  Carries messages Porelo's filter let through into a project's Matrix room,
  and brings the room's messages back into a task's mailbox. Porelo finds it
- by scanning /usr/libexec/porelo/transports/ and drives it over files.
+ as the adapter matrix, /usr/libexec/porelo/adapters/matrix/adapter, and
+ drives it over files.

@@ -194,6 +194,42 @@ class PackagesIT {
                         "/usr/share/licenses/porelo-message-transport-matrix/THIRD-PARTY-NOTICES");
     }
 
+    @Test
+    @DisplayName(
+            "Both packages install the transport where Porelo finds the adapter matrix, and the"
+                    + " homeserver's unit runs it from there")
+    void packagesInstallTheAdapterWherePoreloFindsIt() throws Exception {
+        assumeTrue(Transport.isNative(), "only a native build makes the packages");
+        final String adapter = "/usr/libexec/porelo/adapters/matrix/adapter";
+        final Path deb = newest(TARGET, "porelo-message-transport-matrix_", ".deb");
+        final Path rpm = newest(TARGET.resolve("rpm"), "porelo-message-transport-matrix-", ".rpm");
+        final Path unitDeb = newest(TARGET, "porelo-matrix-homeserver_", ".deb");
+
+        final String debFiles = run("dpkg-deb", "-c", deb.toString());
+        assertThat(debFiles)
+                .as("the .deb installs the executable as %s", adapter)
+                .containsPattern("(?m)^-rwxr-xr-x root/root .* \\." + adapter + "$")
+                .as("Porelo reads the old place no more")
+                .doesNotContain("/usr/libexec/porelo/transports");
+        final String rpmFiles =
+                run(
+                        "rpm",
+                        "-qp",
+                        "--queryformat",
+                        "[%{FILEMODES:perms} %{FILENAMES}\n]",
+                        rpm.toString());
+        assertThat(rpmFiles)
+                .as("the .rpm installs the executable as %s", adapter)
+                .containsPattern("(?m)^-rwxr-xr-x " + adapter + "$")
+                .doesNotContain("/usr/libexec/porelo/transports");
+
+        final String unit =
+                extract(unitDeb, "./usr/lib/systemd/user/porelo-matrix-homeserver.service");
+        assertThat(unit)
+                .as("a unit naming a path no package installs would never start the homeserver")
+                .containsPattern("(?m)^ExecStartPre=" + adapter + " homeserver-token$");
+    }
+
     /** One file's text out of a .deb, by its path in the data archive. */
     private static String extract(final Path deb, final String member)
             throws IOException, InterruptedException {

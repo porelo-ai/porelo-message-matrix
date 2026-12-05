@@ -18,7 +18,7 @@ EnvironmentFile=-%E/porelo/matrix/homeserver.conf
 Environment=PODMAN_SYSTEMD_UNIT=%n
 # Makes the registration token once, the backup and gate directories, which must exist before their mounts,
 # and the environment file before every start: empty, or in gate mode the homeserver's private socket.
-ExecStartPre=/usr/libexec/porelo/transports/porelo-message-transport-matrix homeserver-token
+ExecStartPre=/usr/libexec/porelo/adapters/matrix/adapter homeserver-token
 # The shape podman's own quadlet generator gives a container unit, so a stop is a clean one. The container
 # is named outside `porelo-`, which is Porelo's own: every container named so is a task to it. It is acted on
 # by the id podman gave this unit, never by its name: a container somebody else named so is neither

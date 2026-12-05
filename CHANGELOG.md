@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The packages install the transport as `/usr/libexec/porelo/adapters/matrix/adapter`, where Porelo finds an adapter
+  by the name its `describe` answers, instead of `/usr/libexec/porelo/transports/porelo-message-transport-matrix`,
+  which Porelo no longer reads; the homeserver's unit runs `homeserver-token` from the new path. The package names
+  stay.
 - `describe` answers Porelo's transport contract `Transport` 1: it prints `adapter: "matrix"` and one service,
   `transport`, with the functions it runs (`send`, `poll`, `receipt`, `read` and the lifecycle verbs) and the credential
   kind `token`, beside every member it printed before. A Porelo that reads the new describe refuses a transport whose

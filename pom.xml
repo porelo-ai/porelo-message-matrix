@@ -38,6 +38,8 @@
         <porelo-wire.version>0.5.1-SNAPSHOT</porelo-wire.version>
         <main.class>org.fuin.porelo.message.matrix.Main</main.class>
         <transport.name>porelo-message-transport-matrix</transport.name>
+        <!-- Porelo runs an adapter only as adapters/<name>/adapter, <name> being what describe answers. -->
+        <adapter.dir>/usr/libexec/porelo/adapters/matrix</adapter.dir>
         <!-- Named as porelo names its snapshots; CI sets the run and clears the local suffix. -->
         <porelo.snapshot.run>0</porelo.snapshot.run>
         <porelo.snapshot.suffix>+local.${maven.build.timestamp}</porelo.snapshot.suffix>
@@ -268,10 +270,11 @@
                                     <dataSet>
                                         <data>
                                             <src>${project.build.directory}/${transport.name}</src>
+                                            <dst>adapter</dst>
                                             <type>file</type>
                                             <mapper>
                                                 <type>perm</type>
-                                                <prefix>/usr/libexec/porelo/transports</prefix>
+                                                <prefix>${adapter.dir}</prefix>
                                                 <user>root</user>
                                                 <group>root</group>
                                                 <filemode>755</filemode>
@@ -390,12 +393,12 @@
                                 <defaultGroupname>root</defaultGroupname>
                                 <mappings>
                                     <mapping>
-                                        <directory>/usr/libexec/porelo/transports</directory>
-                                        <directoryIncluded>false</directoryIncluded>
+                                        <directory>${adapter.dir}</directory>
                                         <filemode>755</filemode>
                                         <sources>
                                             <source>
                                                 <location>${project.build.directory}/${transport.name}</location>
+                                                <destination>adapter</destination>
                                             </source>
                                         </sources>
                                     </mapping>

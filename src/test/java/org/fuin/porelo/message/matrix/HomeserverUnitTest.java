@@ -151,7 +151,7 @@ class HomeserverUnitTest {
 
         assertThat(template)
                 .contains(
-                        "ExecStartPre=/usr/libexec/porelo/transports/porelo-message-transport-matrix homeserver-token")
+                        "ExecStartPre=/usr/libexec/porelo/adapters/matrix/adapter homeserver-token")
                 .contains("--env-file=%E/porelo/matrix/tls.env")
                 .doesNotContain(":/tls")
                 .contains("-p 127.0.0.1:${PORELO_MATRIX_PORT}:${PORELO_MATRIX_INNER_PORT}")
