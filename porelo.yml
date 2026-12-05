@@ -1,5 +1,5 @@
 # What this repository's whole local build needs: the image a Porelo task on this repository is built from,
-# for `./mvnw -s settings.xml -Pnative,dist verify`, the shared checks and `-Pdocuments test`.
+# for `./mvnw -s settings.xml -Pnative,dist verify` and the shared checks.
 # Porelo reads it when it builds a task's image. Tools only, never a rule.
 #
 # The pins are those the Build takes: the Ubuntu image and the GraalVM from porelo-machines' own pins

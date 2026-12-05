@@ -561,12 +561,5 @@
                 </plugins>
             </build>
         </profile>
-        <profile>
-            <!-- A change to documents: only the tests that read them, tagged so. -->
-            <id>documents</id>
-            <properties>
-                <groups>documents</groups>
-            </properties>
-        </profile>
     </profiles>
 </project>

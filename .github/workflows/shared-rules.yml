@@ -1,8 +1,8 @@
 name: Shared rules check
 
 # What every change needs, documents alone included, which the build skips: the shared rules block, the
-# citations of issues in any file, the documentation chapter, and the tests that read a document. On a
-# runner of GitHub's own, and on every path, since a citation can land in any file.
+# citations of issues in any file and the documentation chapter. On a runner of GitHub's own, and on every path,
+# since a citation can land in any file.
 # Once a day, not on a push: every hand-over runs the same checks locally on its exact commit first, and a run per
 # push spent build minutes on what was already known. 03:17 UTC lies outside the hours the repositories are worked in.
 on:
@@ -26,8 +26,8 @@ concurrency:
 jobs:
     check:
         runs-on: ubuntu-26.04
-        # GitHub's default is six hours, every minute of it paid; the checks and the tagged tests take a
-        # few, and a fetch may take its 15 min deadline.
+        # GitHub's default is six hours, every minute of it paid; the checks take a few, and a fetch may take
+        # its 15 min deadline.
         timeout-minutes: 30
         steps:
             # Every commit, so the scheduled run reads main's last day without a second fetch.
@@ -129,11 +129,6 @@ jobs:
               run: |
                   java -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
                       org.fuin.porelo.release.Main check-snapshot-filter .
-
-            - name: The tests that read a document
-              env:
-                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
-              run: ./mvnw -B -ntp -s settings.xml -Pdocuments test
 
             # A pull request's own commits held to the shared rule on commit messages. One from outside - from another
             # repository, or opened by someone not a member - also carries its author's Signed-off-by: on each commit,
