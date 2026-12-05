@@ -106,9 +106,11 @@ then that start's `setup` takes the room back. Media are not in a backup.
   preset, whose invite power level is 0) with guests forbidden (`m.room.guest_access` set to `forbidden`), and set its
   alias or room id as `room` in the project's settings.
 - **On an external homeserver, issue each login a registration token** as the homeserver's administrator:
-  `POST /_synapse/admin/v1/registration_tokens/new` with an administrator Bearer token. The person keeps it in their
-  vault under `matrix-registration-token.<server>`, and Porelo lends it to `setup` and `enroll`. A host's gate needs
-  none of this client-held token setup.
+  `POST /_synapse/admin/v1/registration_tokens/new` with an administrator Bearer token. The person stores it as a
+  credential at the homeserver, the token on standard input: `porelo credentials declare --id <id> --instance
+  matrix@<homeserver>/ --holder PERSON --service chat:register --kind token`. The homeserver is `https://host[:port]`,
+  or `http://` only on loopback and with its port. Porelo lends it to `setup` and `enroll` alone, and a host's gate
+  needs none of this client-held token setup.
 - **Invite each person's `@porelo.<login>` into the room.** The first `setup` registers it and prints
   `"admitted": false` until invited; the next `setup` joins the room, admits `@porelo-relay-<project>.<login>`, and
   prints `"admitted": true`. Central `join` remains refused (77); the host's gate supplies the person's own sign-in.

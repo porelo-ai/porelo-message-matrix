@@ -71,8 +71,9 @@ a second machine of yours uses the same login.
          room: "#our-project:example.org"
    ```
 
-3. On a homeserver that needs one, get a registration token from its administrator and keep it in your vault under
-   `matrix-registration-token.<server>`.
+3. On a homeserver that needs one, get a registration token from its administrator and store it as a credential at
+   the homeserver, the token on standard input:
+   `porelo credentials declare --id <id> --instance matrix@https://matrix.example.org/ --holder PERSON --service chat:register --kind token`.
 4. Start a task. Porelo makes your helper account `@porelo.<login>` and says it is not admitted yet.
 5. Have `@porelo.<login>` invited into the room. The next task start joins the room, and your tasks follow.
 

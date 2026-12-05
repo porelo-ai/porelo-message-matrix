@@ -285,8 +285,9 @@ On a start timeout of the local homeserver, its last error is filtered:
   - A `unix:` or `*.localhost` homeserver is a host's gate: it registers by the dummy stage, a token lent for it
     is dropped and never sent, and a socket whose challenge offers no dummy stage alone stops `setup` and
     `enroll` with 78.
-  - Elsewhere the token is `PORELO_MATRIX_REGISTRATION_TOKEN` among the secrets on the input, which Porelo lends
-    `setup` and `enroll` from the person's vault as `describe`'s `credentials` ask (78 without it).
+  - Elsewhere the token is `PORELO_MATRIX_REGISTRATION_TOKEN` among the secrets on the input (78 without it).
+    Porelo lends it to `setup` and `enroll` alone, from the person's registration credential at the homeserver's
+    instance.
   - `PORELO_MATRIX_MACHINE_SECRET` keeps its existing key and derives passwords for the login's accounts.
 - **The project's room is checked:**
   - On the account's own homeserver:
