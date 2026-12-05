@@ -33,6 +33,7 @@
     <properties>
         <jspecify.version>1.0.1</jspecify.version>
         <assertj.version>3.27.7</assertj.version>
+        <archunit.version>1.4.2</archunit.version>
         <jackson.version>2.22.3</jackson.version>
         <!-- The limits line and its four time factors, read the same way by every Porelo program. -->
         <porelo-wire.version>0.5.1-SNAPSHOT</porelo-wire.version>
@@ -47,7 +48,9 @@
              PackagesIT checks the packages against the executable built. -->
         <matrix.glibc.floor>2.34</matrix.glibc.floor>
         <matrix.zlib.floor>1.2.2</matrix.zlib.floor>
-        <deb.version>0.5.1~snapshot.${porelo.snapshot.run}${porelo.snapshot.suffix}</deb.version>
+        <!-- The packages' version is the project's without -SNAPSHOT, parsed from it in validate. -->
+        <package.version>${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}</package.version>
+        <deb.version>${package.version}~snapshot.${porelo.snapshot.run}${porelo.snapshot.suffix}</deb.version>
         <rpm.release>snapshot.${porelo.snapshot.run}</rpm.release>
         <package.doc>/usr/share/doc/${transport.name}</package.doc>
         <homeserver.name>porelo-matrix-homeserver</homeserver.name>
@@ -83,10 +86,29 @@
             <version>${assertj.version}</version>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <version>${archunit.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>package-version</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>parse-version</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
@@ -370,7 +392,7 @@
                                 </goals>
                                 <configuration>
                                 <name>${transport.name}</name>
-                                <version>0.5.1</version>
+                                <version>${package.version}</version>
                                 <release>${rpm.release}</release>
                                 <license>GPL-3.0-or-later</license>
                                 <group>Applications/Communications</group>
@@ -450,7 +472,7 @@
                                 <configuration>
                                     <name>${homeserver.name}</name>
                                     <classifier>homeserver</classifier>
-                                    <version>0.5.1</version>
+                                    <version>${package.version}</version>
                                     <release>${rpm.release}</release>
                                     <license>GPL-3.0-or-later</license>
                                     <group>Applications/Communications</group>
@@ -557,6 +579,33 @@
                                 <param>XML</param>
                             </outputFormats>
                         </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- The room rehearsal of a host, run by build/rehearse-busy-room.sh: compiled with the tests only here,
+             since it uses the transport's package-private classes and ships in no package. -->
+        <profile>
+            <id>rehearsal</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>rehearsal-sources</id>
+                                <phase>generate-test-sources</phase>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>rehearsal/src/test/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
                     </plugin>
                 </plugins>
             </build>

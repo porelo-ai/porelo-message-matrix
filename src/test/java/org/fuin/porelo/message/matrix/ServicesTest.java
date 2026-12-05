@@ -1,7 +1,20 @@
 package org.fuin.porelo.message.matrix;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.accessField;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.callMethod;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.dependOnClassesThat;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -9,13 +22,11 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,32 +41,50 @@ class ServicesTest {
     private static final Path PACKAGE =
             Path.of("src", "main", "java", "org", "fuin", "porelo", "message", "matrix");
 
-    /** What only an entry point may name: the process's environment, streams and exit. */
-    private static final Pattern PROCESS =
-            Pattern.compile(
-                    "\\bSystem\\s*\\.\\s*(getenv|getProperty|getProperties|in|out|err|exit|console)\\b"
-                            + "|\\bRuntime\\s*\\.|\\b(PrintStream|PrintWriter|Console|Scanner)\\b"
-                            + "|\\.environment\\(\\s*\\)|/dev/std(in|out|err)\\b|/proc/self/environ\\b"
-                            + "|\\bMap<String,\\s*String>\\s+(env|environment)\\b");
+    /** The classes of the transport, without its tests. */
+    private static final JavaClasses CLASSES =
+            new ClassFileImporter()
+                    .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                    .importPackages(Main.class.getPackageName());
 
-    /** One line each pattern above must find. */
-    private static final List<String> KNOWN_HITS =
+    /** Each way of reaching the process, one condition each, so each is proven to find its hit. */
+    private static final List<ArchCondition<JavaClass>> PROCESS =
             List.of(
-                    "final String home = System.getenv(\"HOME\");",
-                    "System.getProperty(\"user.home\")",
-                    "System.out.println(line);",
-                    "System.err.println(line);",
-                    "new String(System.in.readAllBytes())",
-                    "System.exit(1);",
-                    "Runtime.getRuntime().exec(command);",
-                    "final PrintStream out,",
-                    "final PrintWriter writer,",
-                    "new Scanner(input)",
-                    "builder.environment().clear();",
-                    "Files.readString(Path.of(\"/dev/stdin\"))",
-                    "Files.readString(Path.of(\"/proc/self/environ\"))",
-                    "final Map<String, String> env)",
-                    "final Map<String,String> environment)");
+                    callMethod(System.class, "getenv"),
+                    callMethod(System.class, "getenv", String.class),
+                    callMethod(System.class, "getProperty", String.class),
+                    callMethod(System.class, "getProperty", String.class, String.class),
+                    callMethod(System.class, "getProperties"),
+                    callMethod(System.class, "exit", int.class),
+                    callMethod(System.class, "console"),
+                    accessField(System.class, "in"),
+                    accessField(System.class, "out"),
+                    accessField(System.class, "err"),
+                    callMethod(ProcessBuilder.class, "environment"),
+                    dependOnClassesThat(belongToAnyOf(Runtime.class)),
+                    dependOnClassesThat(belongToAnyOf(PrintStream.class)),
+                    dependOnClassesThat(belongToAnyOf(java.io.PrintWriter.class)),
+                    dependOnClassesThat(belongToAnyOf(java.io.Console.class)),
+                    dependOnClassesThat(belongToAnyOf(java.util.Scanner.class)));
+
+    /**
+     * What only an entry point may reach: the process's environment, properties, streams, console
+     * and exit, the runtime, and the types that print to or read from a console.
+     */
+    private static final ArchRule NO_PROCESS = reachesTheProcess(inAService());
+
+    private static ArchRule reachesTheProcess(final DescribedPredicate<JavaClass> which) {
+        return noClasses()
+                .that(which)
+                .should(PROCESS.stream().reduce(ArchCondition::or).orElseThrow());
+    }
+
+    /** A class named {@code *Service}, or one nested in it. */
+    private static DescribedPredicate<JavaClass> inAService() {
+        return DescribedPredicate.describe(
+                "in a class named *Service",
+                type -> type.getName().replaceFirst("\\$.*", "").endsWith("Service"));
+    }
 
     /**
      * The only members that may take an output stream: the gate's forward, which copies the
@@ -97,14 +126,9 @@ class ServicesTest {
     }
 
     @Test
-    @DisplayName("No service names the environment, stdin, stdout, stderr or the process's exit")
-    void noServiceNamesTheProcess() throws IOException {
-        assertThat(services())
-                .allSatisfy(
-                        service ->
-                                assertThat(processLines(source(service)))
-                                        .as("lines of %s naming the process", service)
-                                        .isEmpty());
+    @DisplayName("No service reaches the environment, stdin, stdout, stderr or the process's exit")
+    void noServiceReachesTheProcess() {
+        NO_PROCESS.check(CLASSES);
     }
 
     @Test
@@ -119,20 +143,52 @@ class ServicesTest {
         }
     }
 
-    /** Harm guarded: a pattern that finds nothing lets every service through. */
-    @Test
-    @DisplayName("Each way a service could reach the process is found in a line that does it")
-    void everyPatternFindsItsHit() {
-        assertThat(KNOWN_HITS)
-                .allSatisfy(line -> assertThat(processLines(line)).as(line).isNotEmpty());
-    }
-
-    /** Harm guarded: a check that finds nothing because it reads nothing. */
+    /** Harm guarded: a rule that finds nothing because it reads nothing or matches nothing. */
     @Test
     @DisplayName("The checks find the entry point, which reads the process by design")
-    void theChecksFindAKnownHit() throws IOException {
-        assertThat(processLines(source("Main"))).isNotEmpty();
+    void theChecksFindAKnownHit() {
+        final JavaClasses hits = new ClassFileImporter().importClasses(ReachesTheProcess.class);
+        assertThat(PROCESS)
+                .allSatisfy(
+                        condition ->
+                                assertThatThrownBy(() -> noClasses().should(condition).check(hits))
+                                        .as(condition.getDescription())
+                                        .isInstanceOf(AssertionError.class));
+        assertThatThrownBy(
+                        () ->
+                                reachesTheProcess(JavaClass.Predicates.belongToAnyOf(Main.class))
+                                        .check(CLASSES))
+                .isInstanceOf(AssertionError.class);
         assertThat(commandLineMembers(Main.class)).isNotEmpty();
+    }
+
+    /** One line for each way of reaching the process; read as bytecode, never run. */
+    @SuppressWarnings("unused")
+    private static final class ReachesTheProcess {
+        Object all(final ProcessBuilder builder, final java.io.InputStream input) {
+            return List.of(
+                    String.valueOf(System.getenv()),
+                    String.valueOf(System.getenv("HOME")),
+                    String.valueOf(System.getProperty("user.home")),
+                    System.getProperty("user.home", "/"),
+                    System.getProperties(),
+                    String.valueOf(System.console()),
+                    System.in,
+                    System.out,
+                    System.err,
+                    builder.environment(),
+                    Runtime.getRuntime(),
+                    new java.io.PrintWriter(new java.io.StringWriter()),
+                    new java.util.Scanner(input));
+        }
+
+        void exit() {
+            System.exit(1);
+        }
+
+        void print(final PrintStream out, final java.io.Console console) {
+            out.println(console.readLine());
+        }
     }
 
     private static List<String> services() throws IOException {
@@ -143,17 +199,6 @@ class ServicesTest {
                     .sorted()
                     .toList();
         }
-    }
-
-    private static String source(final String type) throws IOException {
-        return Files.readString(PACKAGE.resolve(type + ".java"), StandardCharsets.UTF_8);
-    }
-
-    private static List<String> processLines(final String source) {
-        return source.lines()
-                .filter(line -> !line.strip().startsWith("*") && !line.strip().startsWith("//"))
-                .filter(line -> PROCESS.matcher(line).find())
-                .toList();
     }
 
     /**

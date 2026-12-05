@@ -1,8 +1,8 @@
 #!/bin/sh
-# Rehearses a project's room on a host in one call, as the person <login>: the room rehearsal of this repository's
-# tests (RoomRehearsal), which ships in no package. It forwards the host's Matrix gate socket as <login>, finds the
-# project's room and its running tasks itself, runs the scenarios with each task's record read by `porelo talk log`
-# on the host, and closes the forward again.
+# Rehearses a project's room on a host in one call, as the person <login>: the room rehearsal under rehearsal/
+# (RoomRehearsal), compiled only under the Maven profile rehearsal, which ships in no package. It forwards the host's
+# Matrix gate socket as <login>, finds the project's room and its running tasks itself, runs the scenarios with each
+# task's record read by `porelo talk log` on the host, and closes the forward again.
 # Its exit is the rehearsal's: 0 every scenario held, 65 one did not or the room holds fewer than two running tasks,
 # 75 the host or its homeserver could not be reached (the forward too), 64 a wrong call; 70 the build failed.
 # ssh is the caller's: its config, its agent and its known hosts decide how <login>@<host> is reached.
@@ -54,7 +54,7 @@ trap 'exit 75' INT TERM HUP
 if [ -n "${REHEARSE_CLASSPATH:-}" ]; then
     classpath=$REHEARSE_CLASSPATH
 else
-    ./mvnw -B -q -ntp -s settings.xml test-compile dependency:build-classpath -Dmdep.includeScope=test \
+    ./mvnw -B -q -ntp -s settings.xml -Prehearsal test-compile dependency:build-classpath -Dmdep.includeScope=test \
         "-Dmdep.outputFile=$work/classpath" >&2 || exit 70
     classpath="target/test-classes:target/classes:$(cat "$work/classpath")"
 fi

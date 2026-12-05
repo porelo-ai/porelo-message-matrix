@@ -181,7 +181,7 @@ jobs:
                       case "$version" in *-SNAPSHOT) echo "a tag on a snapshot version: ${version}"; exit 1;; esac
                       echo "channel=releases" >> "$GITHUB_OUTPUT"
                       # In the pom itself, not as -D: the rpm plugin takes the pom's own value over one given there.
-                      sed -i -e "s|<deb.version>.*</deb.version>|<deb.version>${version}</deb.version>|" \
+                      sed -i -e "s|<deb.version>.*</deb.version>|<deb.version>\${package.version}</deb.version>|" \
                           -e "s|<rpm.release>.*</rpm.release>|<rpm.release>1</rpm.release>|" pom.xml
                       echo "args=" >> "$GITHUB_OUTPUT"
                   else
