@@ -44,7 +44,7 @@ final class HomeserverToken {
 
             @Override
             public Path home() throws Failure {
-                return LocalHomeserver.directory(env);
+                return HomeserverConf.directory(env);
             }
 
             @Override

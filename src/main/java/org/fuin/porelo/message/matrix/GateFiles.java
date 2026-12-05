@@ -21,7 +21,7 @@ final class GateFiles {
     private GateFiles() {}
 
     static Path directory(final Map<String, String> env) throws Failure {
-        return LocalHomeserver.directory(env).resolve("gate");
+        return HomeserverConf.directory(env).resolve("gate");
     }
 
     static Path runtime(final Map<String, String> env) throws Failure {
@@ -33,7 +33,7 @@ final class GateFiles {
     }
 
     static boolean enabled(final Map<String, String> env) throws IOException, Failure {
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         if (!Files.exists(conf)) {
             return false;
         }
@@ -129,7 +129,7 @@ final class GateFiles {
     }
 
     static void configure(final Map<String, String> env) throws IOException, Failure {
-        final Path parent = LocalHomeserver.directory(env);
+        final Path parent = HomeserverConf.directory(env);
         Files.createDirectories(parent);
         final Path file = parent.resolve("homeserver.conf");
         final List<String> lines = Files.exists(file) ? Files.readAllLines(file) : List.of();

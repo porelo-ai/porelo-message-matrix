@@ -436,7 +436,7 @@ class PodmanUnitTest {
                 unit.recentLog().forEach(System.out::println);
             } else if ("cause".equals(args[0])) {
                 try {
-                    LocalHomeserver.awaitUp(
+                    ReadinessProbe.awaitUp(
                             URI.create("http://127.0.0.1:1"),
                             Duration.ZERO,
                             System.getenv(),

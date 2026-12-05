@@ -103,7 +103,7 @@ class LimitsTest {
 
         final Duration sync = Duration.ofSeconds(PollService.MAX_WAIT_SECONDS);
         assertThat(Keep.lockWait()).as("a backup's wait for the locks").isGreaterThan(sync);
-        assertThat(Provisioning.pollWait()).as("clear's wait for the poll").isGreaterThan(sync);
+        assertThat(PollPositions.pollWait()).as("clear's wait for the poll").isGreaterThan(sync);
     }
 
     /** Harm guarded: the retries factor is not followed, so a busy room fails as early as ever. */

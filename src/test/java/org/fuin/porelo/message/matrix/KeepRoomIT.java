@@ -49,7 +49,7 @@ class KeepRoomIT {
                 "PORELO_MATRIX_GATE_GROUP_FILE",
                 Files.writeString(dir.resolve("group"), "porelo-people:x:101:" + login + "\n")
                         .toString());
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
         try (var port =
                 new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {

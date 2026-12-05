@@ -1,20 +1,20 @@
 package org.fuin.porelo.message.matrix;
 
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
+import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
+import static org.fuin.porelo.message.matrix.PollPositions.pollWait;
 import static org.fuin.porelo.message.matrix.Provisioning.account;
 import static org.fuin.porelo.message.matrix.Provisioning.central;
-import static org.fuin.porelo.message.matrix.Provisioning.centralLogin;
-import static org.fuin.porelo.message.matrix.Provisioning.checkCentralRoom;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
 import static org.fuin.porelo.message.matrix.Provisioning.displayName;
 import static org.fuin.porelo.message.matrix.Provisioning.elsewhereToken;
-import static org.fuin.porelo.message.matrix.Provisioning.forgetPosition;
-import static org.fuin.porelo.message.matrix.Provisioning.invited;
-import static org.fuin.porelo.message.matrix.Provisioning.joinRoom;
-import static org.fuin.porelo.message.matrix.Provisioning.joined;
-import static org.fuin.porelo.message.matrix.Provisioning.pollWait;
 import static org.fuin.porelo.message.matrix.Provisioning.put;
 import static org.fuin.porelo.message.matrix.Provisioning.roomId;
+import static org.fuin.porelo.message.matrix.RoomMembership.invited;
+import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
+import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -254,7 +254,7 @@ final class SetupService {
         final ClearReport report = new ClearReport();
         forgetPosition(
                 home.stateDirectory(),
-                PollService.key(nobody.config(), relay.userId()),
+                PositionStore.key(nobody.config(), relay.userId()),
                 relay.userId(),
                 report,
                 pollWait(),

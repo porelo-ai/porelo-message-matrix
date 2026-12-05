@@ -352,8 +352,8 @@ final class PodmanUnit implements Unit {
     public int runOnce(final List<String> args, final Map<String, String> secrets) throws Failure {
         return podman(
                 command(
-                        LocalHomeserver.serverName(
-                                LocalHomeserver.directory(env).resolve("homeserver.conf")),
+                        HomeserverConf.serverName(
+                                HomeserverConf.directory(env).resolve("homeserver.conf")),
                         Keep.backups(env),
                         image(),
                         args,

@@ -61,7 +61,7 @@ final class KeepRoom {
                 new KeepRoomService(
                         nobody,
                         Keep.retaking(nobody, env, null, err),
-                        LocalHomeserver.directory(env));
+                        HomeserverConf.directory(env));
         out.println(
                 "keep-room".equals(verb)
                         ? json(

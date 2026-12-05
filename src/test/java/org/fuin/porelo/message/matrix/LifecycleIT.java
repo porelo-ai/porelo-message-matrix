@@ -121,8 +121,8 @@ class LifecycleIT {
 
     private String url() throws Failure {
         return "http://127.0.0.1:"
-                + LocalHomeserver.port(
-                        LocalHomeserver.directory(firstRun()).resolve("homeserver.conf"));
+                + HomeserverConf.port(
+                        HomeserverConf.directory(firstRun()).resolve("homeserver.conf"));
     }
 
     /**
@@ -601,7 +601,7 @@ class LifecycleIT {
         unit.stop();
         unit.removeDatabase();
         unit.start();
-        LocalHomeserver.awaitUp(URI.create(url()), System.err);
+        ReadinessProbe.awaitUp(URI.create(url()), System.err);
 
         for (final String[] args :
                 new String[][] {

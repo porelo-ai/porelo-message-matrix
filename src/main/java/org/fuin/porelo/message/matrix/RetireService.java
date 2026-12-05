@@ -1,14 +1,14 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Provisioning.centralLogin;
-import static org.fuin.porelo.message.matrix.Provisioning.centralTask;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralTask;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.refuseAnotherProjectsCentral;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
 import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjects;
-import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjectsCentral;
 import static org.fuin.porelo.message.matrix.Provisioning.required;
-import static org.fuin.porelo.message.matrix.Provisioning.resolveCentralRoom;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;

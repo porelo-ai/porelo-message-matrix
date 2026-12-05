@@ -196,8 +196,8 @@ final class ProcessUnit implements Unit, AutoCloseable {
     private ProcessBuilder builder(
             final List<String> args, final Map<String, String> secrets, final boolean serving)
             throws Failure {
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
-        final int accountPort = LocalHomeserver.port(conf);
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        final int accountPort = HomeserverConf.port(conf);
         final int port = gated() ? unusedPortBut(accountPort) : accountPort;
         final List<String> command = new java.util.ArrayList<>(List.of(binary.toString()));
         command.addAll(args);
@@ -206,7 +206,7 @@ final class ProcessUnit implements Unit, AutoCloseable {
         environment.clear();
         final Map<String, String> settings = new HashMap<>();
         settings.putAll(HomeserverBounds.SETTINGS);
-        settings.put("TUWUNEL_SERVER_NAME", LocalHomeserver.serverName(conf));
+        settings.put("TUWUNEL_SERVER_NAME", HomeserverConf.serverName(conf));
         settings.put("TUWUNEL_ADDRESS", "127.0.0.1");
         settings.put("TUWUNEL_PORT", Integer.toString(port));
         settings.put("TUWUNEL_DATABASE_PATH", data.toString());
@@ -253,7 +253,7 @@ final class ProcessUnit implements Unit, AutoCloseable {
 
     /** As podman's {@code --env-file} gives them. */
     private Map<String, String> envFile() throws Failure {
-        final Path dir = LocalHomeserver.directory(env);
+        final Path dir = HomeserverConf.directory(env);
         final Map<String, String> settings = new HashMap<>();
         try {
             for (final String line :

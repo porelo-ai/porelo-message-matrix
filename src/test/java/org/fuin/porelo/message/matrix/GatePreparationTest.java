@@ -25,7 +25,7 @@ class GatePreparationTest {
                         dir.resolve("config").toString(),
                         "XDG_RUNTIME_DIR",
                         dir.resolve("runtime").toString());
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
         Files.writeString(conf, "# a setting to keep\nPORELO_MATRIX_PORT=18008\n");
         final var bytes = new ByteArrayOutputStream();

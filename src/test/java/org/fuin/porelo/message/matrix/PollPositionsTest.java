@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
  * on its own schedule, and clears without stopping it; a poll in its long sync while the position
  * is deleted writes it back afterwards, and the project set up again then ends every poll with 78.
  */
-class ForgetPositionTest {
+class PollPositionsTest {
 
     private static final String KEY = "k";
 
@@ -34,7 +34,7 @@ class ForgetPositionTest {
         final Process poll = holdLock(state.resolve(KEY + ".lock"));
         final ClearReport report = new ClearReport();
         try {
-            Provisioning.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
+            PollPositions.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
         } finally {
             poll.getOutputStream().close();
             poll.waitFor();
@@ -54,7 +54,7 @@ class ForgetPositionTest {
         Files.createFile(state.resolve(KEY + ".lock"));
         final ClearReport report = new ClearReport();
 
-        Provisioning.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
+        PollPositions.forgetPosition(state, KEY, RELAY, report, Duration.ofSeconds(2));
 
         assertThat(state.resolve(KEY + ".since")).as("the position").doesNotExist();
         assertThat(state.resolve(KEY + ".lock")).as("its lock").doesNotExist();
@@ -69,7 +69,7 @@ class ForgetPositionTest {
 
     private ClearReport forgetUnlessStillIn(final Duration wait, final String... joined) {
         final ClearReport report = new ClearReport();
-        Provisioning.forgetPosition(
+        PollPositions.forgetPosition(
                 state,
                 KEY,
                 RELAY,

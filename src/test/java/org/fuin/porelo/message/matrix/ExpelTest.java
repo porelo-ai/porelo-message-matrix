@@ -23,7 +23,7 @@ class ExpelTest {
     void expelDoesNotUseTheGateWithoutItsConfigurationLine() throws Exception {
         final var env =
                 Map.of("XDG_CONFIG_HOME", dir.toString(), Config.ADMIN_TOKEN, "fixture-token");
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
         Files.writeString(conf, "PORELO_MATRIX_PORT=8123\n");
         final List<String> calls = new java.util.ArrayList<>();
@@ -123,7 +123,7 @@ class ExpelTest {
                         dir.resolve("runtime").toString(),
                         Config.ADMIN_TOKEN,
                         "admin-token");
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
         Files.writeString(conf, "PORELO_MATRIX_GATE=1\n");
         final Path runtime = GateFiles.runtime(env);

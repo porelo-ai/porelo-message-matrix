@@ -366,10 +366,10 @@ class RoomTest {
                         "XDG_STATE_HOME",
                         dir.resolve("state").toString());
         final Path config =
-                Files.createDirectories(LocalHomeserver.directory(env)).resolve("homeserver.conf");
+                Files.createDirectories(HomeserverConf.directory(env)).resolve("homeserver.conf");
         Files.writeString(
                 config,
-                LocalHomeserver.PORT + "=" + java.net.URI.create(server.url()).getPort() + "\n");
+                HomeserverConf.PORT + "=" + java.net.URI.create(server.url()).getPort() + "\n");
         script("cat >/dev/null\nprintf 'password=fixture-value\\n'\n");
         return env;
     }
@@ -528,9 +528,9 @@ class RoomTest {
     void localPortBoundariesAreCheckedBeforeCredentials(final int port, final boolean accepted)
             throws Exception {
         final Map<String, String> env = Map.of("XDG_CONFIG_HOME", dir.toString());
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
-        Files.writeString(conf, LocalHomeserver.PORT + "=" + port + "\n");
+        Files.writeString(conf, HomeserverConf.PORT + "=" + port + "\n");
         final Path helper =
                 script("cat >/dev/null\nprintf 'fixture helper reached\\n' >&2\nexit 4\n");
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
@@ -644,9 +644,9 @@ class RoomTest {
     void aRoomIdAtItsUtf8LimitReachesTheCredentialCheck() throws Exception {
         final String id = "!" + "é".repeat(127);
         final Map<String, String> env = Map.of("XDG_CONFIG_HOME", dir.toString());
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
-        Files.writeString(conf, LocalHomeserver.PORT + "=8123\n");
+        Files.writeString(conf, HomeserverConf.PORT + "=8123\n");
         final Path helper = script("cat >/dev/null\nexit 4\n");
         assertThat(id.getBytes(StandardCharsets.UTF_8))
                 .as("fixture occupies the complete byte limit")

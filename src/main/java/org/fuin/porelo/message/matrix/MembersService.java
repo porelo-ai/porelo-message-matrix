@@ -1,13 +1,13 @@
 package org.fuin.porelo.message.matrix;
 
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
 import static org.fuin.porelo.message.matrix.Provisioning.central;
-import static org.fuin.porelo.message.matrix.Provisioning.centralLogin;
-import static org.fuin.porelo.message.matrix.Provisioning.checkCentralRoom;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.joined;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
 import static org.fuin.porelo.message.matrix.Provisioning.roomId;
+import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;

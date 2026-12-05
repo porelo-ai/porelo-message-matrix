@@ -41,7 +41,7 @@ final class Expel {
                 new ExpelService(
                                 nobody,
                                 Keep.retaking(nobody, env, unit, err),
-                                LocalHomeserver.directory(env))
+                                HomeserverConf.directory(env))
                         .expel(new ExpelService.Request(login, token));
         out.println(json(answer));
     }

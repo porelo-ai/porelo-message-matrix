@@ -34,7 +34,7 @@ final class OwnHomeserver {
 
     /** The whole homeserver taken away, with what the transport kept for it. */
     ClearReport clear() throws Failure {
-        return LocalHomeserver.clear(env);
+        return HomeserverClear.clear(env);
     }
 
     /** How its administrator is taken back after a restore; never on a homeserver elsewhere. */

@@ -36,7 +36,7 @@ final class Gate {
             throws Failure {
         this.login = login;
         this.err = err;
-        final Path home = LocalHomeserver.directory(env);
+        final Path home = HomeserverConf.directory(env);
         service =
                 new GateService(
                         login,

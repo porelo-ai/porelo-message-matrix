@@ -135,7 +135,7 @@ final class Keep {
                 new KeepService.Places() {
                     @Override
                     public Path home() throws Failure {
-                        return LocalHomeserver.directory(env);
+                        return HomeserverConf.directory(env);
                     }
 
                     @Override
@@ -186,7 +186,7 @@ final class Keep {
             final Unit unit,
             final PrintStream err)
             throws Failure {
-        return retake(nobody, url, env, unit, Limits.machines(LocalHomeserver.START_TIMEOUT), err);
+        return retake(nobody, url, env, unit, Limits.machines(ReadinessProbe.START_TIMEOUT), err);
     }
 
     /** Retakes with a bounded restart wait, including when the unit never answers. */
@@ -220,7 +220,7 @@ final class Keep {
                 unit.start();
             }
         }
-        LocalHomeserver.awaitUp(url, within, env, unit, err, password);
+        ReadinessProbe.awaitUp(url, within, env, unit, err, password);
         if (exit != 0) {
             throw new Failure(
                     Exit.CONFIG,

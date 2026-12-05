@@ -68,7 +68,7 @@ class GateServiceTest {
         service =
                 new GateService(
                         "alice",
-                        LocalHomeserver.directory(env),
+                        HomeserverConf.directory(env),
                         group,
                         new GateService.Backend() {
                             @Override
@@ -350,7 +350,7 @@ class GateServiceTest {
         assertThat(request("GET", "/_matrix/client/versions", "", "")).as("locked").isEqualTo(403);
         Files.writeString(group, "porelo-people:x:101:alice\n");
         final Path expelled =
-                Files.createDirectories(LocalHomeserver.directory(env).resolve(Expel.DIRECTORY));
+                Files.createDirectories(HomeserverConf.directory(env).resolve(Expel.DIRECTORY));
         Files.createFile(expelled.resolve("alice"));
         assertThat(request("GET", "/_matrix/client/versions", "", ""))
                 .as("expelled")

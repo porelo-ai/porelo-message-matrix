@@ -1,5 +1,12 @@
 package org.fuin.porelo.message.matrix;
 
+import static org.fuin.porelo.message.matrix.FileTrees.copyContents;
+import static org.fuin.porelo.message.matrix.FileTrees.copyTree;
+import static org.fuin.porelo.message.matrix.FileTrees.deleteTree;
+import static org.fuin.porelo.message.matrix.FileTrees.empty;
+import static org.fuin.porelo.message.matrix.FileTrees.emptyAgain;
+import static org.fuin.porelo.message.matrix.FileTrees.onlyFilesAndDirectories;
+
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -12,7 +19,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -309,8 +315,8 @@ final class KeepService {
                 throw new Failure(Exit.CONFIG, dir + " holds no " + CONF);
             }
             if (Files.exists(confHere)) {
-                same(confHere, confThere, LocalHomeserver.PORT, "port");
-                same(confHere, confThere, LocalHomeserver.SERVER_NAME, "server name");
+                same(confHere, confThere, HomeserverConf.PORT, "port");
+                same(confHere, confThere, HomeserverConf.SERVER_NAME, "server name");
             }
             if (Files.exists(backups) && !empty(backups)) {
                 throw new Failure(
@@ -391,8 +397,8 @@ final class KeepService {
 
     private static void same(final Path here, final Path there, final String key, final String what)
             throws Failure, IOException {
-        final String mine = LocalHomeserver.setting(here, key);
-        final String theirs = LocalHomeserver.setting(there, key);
+        final String mine = HomeserverConf.setting(here, key);
+        final String theirs = HomeserverConf.setting(there, key);
         if (!java.util.Objects.equals(mine, theirs)) {
             throw new Failure(
                     Exit.CONFIG,
@@ -473,53 +479,6 @@ final class KeepService {
         }
     }
 
-    /** A tree copied file by file; the directory it goes into is the account's alone. */
-    private static void copyTree(final Path from, final Path into) throws IOException {
-        Files.createDirectories(
-                into,
-                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        copyContents(from, into);
-    }
-
-    /** What is in {@code from}, copied into {@code into}; answers what it made at the top. */
-    private static List<Path> copyContents(final Path from, final Path into) throws IOException {
-        final List<Path> top = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(from)) {
-            for (final Path source : walk.toList()) {
-                if (source.equals(from)) {
-                    continue;
-                }
-                final Path target = into.resolve(from.relativize(source).toString());
-                if (Files.isSymbolicLink(source)) {
-                    throw new IOException(source + " is a link, which a copy never holds");
-                }
-                if (Files.isDirectory(source)) {
-                    Files.createDirectories(target);
-                } else {
-                    Files.copy(source, target, LinkOption.NOFOLLOW_LINKS);
-                }
-                if (from.equals(source.getParent())) {
-                    top.add(target);
-                }
-            }
-        }
-        return top;
-    }
-
-    /** Input from another machine: plain files and directories only, so no copy reaches past it. */
-    private static void onlyFilesAndDirectories(final Path dir) throws IOException, Failure {
-        try (Stream<Path> walk = Files.walk(dir)) {
-            for (final Path path : walk.toList()) {
-                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-                        && !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new Failure(
-                            Exit.CONFIG,
-                            path + " is neither a file nor a directory; the copy is refused");
-                }
-            }
-        }
-    }
-
     /** What goes into the state directory: positions and references, never a lock or a mark. */
     private static void onlyPositions(final Path positions) throws IOException, Failure {
         if (!Files.isDirectory(positions)) {
@@ -537,41 +496,6 @@ final class KeepService {
                                     + " is neither a poll position nor the references; the copy is"
                                     + " refused");
                 }
-            }
-        }
-    }
-
-    private static boolean empty(final Path dir) throws Failure {
-        try (Stream<Path> files = Files.list(dir)) {
-            return files.findAny().isEmpty();
-        } catch (final IOException ex) {
-            throw new Failure(Exit.CONFIG, "cannot read " + dir + ": " + ex.getMessage(), ex);
-        }
-    }
-
-    private static void emptyAgain(final Path dir) throws Failure {
-        try (Stream<Path> files = Files.list(dir)) {
-            for (final Path path : files.toList()) {
-                deleteTree(path);
-            }
-        } catch (final IOException ex) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "the backup failed and left a part of its copy in "
-                            + dir
-                            + ": "
-                            + ex.getMessage(),
-                    ex);
-        }
-    }
-
-    private static void deleteTree(final Path tree) throws IOException {
-        if (!Files.exists(tree, LinkOption.NOFOLLOW_LINKS)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(tree)) {
-            for (final Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.delete(path);
             }
         }
     }

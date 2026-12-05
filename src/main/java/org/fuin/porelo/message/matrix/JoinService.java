@@ -3,11 +3,11 @@ package org.fuin.porelo.message.matrix;
 import static org.fuin.porelo.message.matrix.Lifecycle.loopback;
 import static org.fuin.porelo.message.matrix.Provisioning.account;
 import static org.fuin.porelo.message.matrix.Provisioning.displayName;
-import static org.fuin.porelo.message.matrix.Provisioning.invited;
-import static org.fuin.porelo.message.matrix.Provisioning.joinRoom;
 import static org.fuin.porelo.message.matrix.Provisioning.localPerson;
-import static org.fuin.porelo.message.matrix.Provisioning.membersElsewhere;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
+import static org.fuin.porelo.message.matrix.RoomMembership.invited;
+import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
+import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;

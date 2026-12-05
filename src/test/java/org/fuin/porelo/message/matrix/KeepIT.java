@@ -242,7 +242,7 @@ class KeepIT {
         assertThat(Keep.restored(first.env())).as("a marker").isFalse();
 
         first.unit().start();
-        LocalHomeserver.awaitUp(
+        ReadinessProbe.awaitUp(
                 URI.create(first.setup().path("secrets").path(Config.HOMESERVER).asText()),
                 System.err);
         assertThat(poll(with(first.env(), first.setup().path("secrets")), "again"))

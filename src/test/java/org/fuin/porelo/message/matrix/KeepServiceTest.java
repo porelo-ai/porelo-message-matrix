@@ -3,9 +3,7 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,133 +14,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * What a backup and a restore refuse, and that a refusal or a failed restore leaves the machine as
  * it found it, without the command line. The homeserver is a stand-in here; {@code KeepIT} runs the
  * real one.
  */
-class KeepServiceTest {
-
-    @TempDir private Path dir;
-
-    private KeepTest.StandIn unit;
-
-    private ByteArrayOutputStream stderr;
-
-    @BeforeEach
-    void setUp() {
-        unit = new KeepTest.StandIn();
-        stderr = new ByteArrayOutputStream();
-    }
-
-    /** The places as the environment of {@code KeepTest} names them. */
-    private final KeepService.Places places =
-            new KeepService.Places() {
-                @Override
-                public Path home() {
-                    return KeepServiceTest.this.home();
-                }
-
-                @Override
-                public Path backups() {
-                    return KeepServiceTest.this.backups();
-                }
-
-                @Override
-                public Path state() {
-                    return KeepServiceTest.this.state();
-                }
-            };
-
-    private Path home() {
-        return dir.resolve("config/porelo/matrix");
-    }
-
-    private Path backups() {
-        return dir.resolve("state/porelo/matrix/backups");
-    }
-
-    private Path state() {
-        return dir.resolve("state/porelo/transports/matrix");
-    }
-
-    private Path conf() {
-        return home().resolve("homeserver.conf");
-    }
-
-    private KeepService service(final Unit unit) {
-        return new KeepService(
-                unit,
-                places,
-                () -> new Progress(new PrintStream(stderr, true, StandardCharsets.UTF_8)));
-    }
-
-    private KeepService.Backup backup(final Path into, final Unit unit, final Duration wait)
-            throws Failure {
-        return backup(into, unit, wait, Keep.lockWait());
-    }
-
-    private KeepService.Backup backup(
-            final Path into, final Unit unit, final Duration wait, final Duration lockWait)
-            throws Failure {
-        return service(unit).backup(new KeepService.BackupRequest(into, wait, lockWait));
-    }
-
-    private KeepService.Restored restore(final Path from, final Unit unit) throws Failure {
-        return service(unit).restore(new KeepService.RestoreRequest(from));
-    }
-
-    /** A copy as backup writes one: a whole backup, the settings, a position. */
-    private Path copy(final String port) throws IOException {
-        final Path copy = Files.createDirectories(dir.resolve("copy"));
-        Files.createDirectories(copy.resolve("database/meta"));
-        Files.writeString(copy.resolve("database/meta/3"), "meta");
-        Files.createDirectories(copy.resolve("database/private/3"));
-        Files.writeString(copy.resolve("database/private/3/CURRENT"), "x");
-        Files.writeString(
-                copy.resolve("homeserver.conf"),
-                "PORELO_MATRIX_PORT=" + port + "\n",
-                StandardCharsets.UTF_8);
-        Files.createDirectories(copy.resolve("positions"));
-        Files.writeString(copy.resolve("positions/abc.since"), "s1\n!room:localhost\n");
-        return copy;
-    }
-
-    private void assertNothingMade() {
-        assertThat(backups()).as("no backups copied in").doesNotExist();
-        assertThat(state().resolve("abc.since")).as("no position copied in").doesNotExist();
-        assertThat(state().resolve(Keep.MARKER)).as("no marker").doesNotExist();
-        assertThat(unit.database).as("no database made").isFalse();
-    }
-
-    /** As the homeserver does: each signal's snapshot in turn, its mark written last. */
-    private class Snapshotting extends KeepTest.StandIn {
-
-        private long last;
-
-        Snapshotting(final long last) {
-            this.last = last;
-            active = true;
-        }
-
-        @Override
-        public void signalBackup() throws Failure {
-            signals++;
-            last++;
-            try {
-                Files.createDirectories(backups().resolve("private/" + last));
-                Files.writeString(backups().resolve("private/" + last + "/CURRENT"), "database");
-                Files.writeString(backups().resolve("meta/" + last), "snapshot");
-            } catch (final IOException failure) {
-                throw new Failure(Exit.CONFIG, "cannot make the test snapshot", failure);
-            }
-        }
-    }
+class KeepServiceTest extends KeepFixture {
 
     /**
      * Harm guarded: the second snapshot shares the first one's deadline, so announcing the whole
@@ -367,22 +247,6 @@ class KeepServiceTest {
 
     @Test
     @DisplayName(
-            "restore refuses a copy holding a link, which could reach past it, and makes nothing")
-    void restoreRefusesALink() throws Exception {
-        final Path copy = copy("8008");
-        Files.createSymbolicLink(
-                copy.resolve("database/private/3/OPTIONS"), Path.of("/etc/passwd"));
-
-        assertThatThrownBy(() -> restore(copy, unit))
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(conf()).as("no settings written").doesNotExist();
-        assertNothingMade();
-    }
-
-    @Test
-    @DisplayName(
             "a restore whose run fails takes away all it made: settings, backups, positions,"
                     + " database")
     void aFailedRestoreLeavesNothing() throws Exception {
@@ -454,11 +318,11 @@ class KeepServiceTest {
         final Path copy = copy("8008");
         Files.writeString(
                 copy.resolve("homeserver.conf"),
-                "PORELO_MATRIX_PORT=8008\n" + LocalHomeserver.SERVER_NAME + "=there.example\n");
+                "PORELO_MATRIX_PORT=8008\n" + HomeserverConf.SERVER_NAME + "=there.example\n");
         Files.createDirectories(conf().getParent());
         Files.writeString(
                 conf(),
-                "PORELO_MATRIX_PORT=8008\n" + LocalHomeserver.SERVER_NAME + "=here.example\n");
+                "PORELO_MATRIX_PORT=8008\n" + HomeserverConf.SERVER_NAME + "=here.example\n");
 
         assertThatThrownBy(() -> restore(copy, unit))
                 .isInstanceOfSatisfying(

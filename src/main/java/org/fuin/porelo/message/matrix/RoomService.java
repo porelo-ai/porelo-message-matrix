@@ -95,10 +95,10 @@ final class RoomService {
         }
         final Path stateDir = stateDirectory.path();
         final Path dir = stateDir.resolve("room");
-        final String key = PollService.key(client.config(), self + "\n" + request.room());
+        final String key = PositionStore.key(client.config(), self + "\n" + request.room());
         final Path state = dir.resolve(key + ".since");
         if (request.verb() == Verb.WAIT) {
-            final PollService.Position position = PollService.readPosition(state);
+            final PositionStore.Position position = PositionStore.readPosition(state);
             final String since = requirePosition(position);
             membership(client, request.room(), position);
             waitFor(client, request.room(), self, since, lines);
@@ -112,7 +112,7 @@ final class RoomService {
                                     StandardOpenOption.CREATE,
                                     StandardOpenOption.WRITE);
                     FileLock held = lock(channel)) {
-                final PollService.Position position = PollService.readPosition(state);
+                final PositionStore.Position position = PositionStore.readPosition(state);
                 membership(client, request.room(), position);
                 if (request.verb() == Verb.READ) {
                     read(client, request, self, position, state, lines);
@@ -127,7 +127,7 @@ final class RoomService {
 
     /** A missing or stale position must not silently skip the person's conversation. */
     private static void membership(
-            final MatrixClient client, final String room, final PollService.Position position)
+            final MatrixClient client, final String room, final PositionStore.Position position)
             throws Failure {
         final Set<String> joined = new HashSet<>();
         get(client, "/_matrix/client/v3/joined_rooms")
@@ -228,7 +228,7 @@ final class RoomService {
             final MatrixClient client,
             final Request request,
             final String self,
-            final PollService.Position position,
+            final PositionStore.Position position,
             final Path state,
             final Lines lines)
             throws Failure {
@@ -248,7 +248,7 @@ final class RoomService {
         if (lines.failed()) {
             throw new Failure(Exit.TEMPORARY, "cannot write the room lines; position was kept");
         }
-        PollService.writeAtomically(
+        PositionStore.writeAtomically(
                 state,
                 (batch.next() + "\n" + request.room() + "\n").getBytes(StandardCharsets.UTF_8),
                 java.util.Objects.requireNonNull(state.getParent()));
@@ -352,7 +352,7 @@ final class RoomService {
     }
 
     /** A first read must establish a position before a post or wait. */
-    private static String requirePosition(final PollService.Position position) throws Failure {
+    private static String requirePosition(final PositionStore.Position position) throws Failure {
         final String since = position.since();
         if (since == null) {
             throw new Failure(Exit.CONFIG, "no room position; run room read first");

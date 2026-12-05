@@ -1,15 +1,15 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Provisioning.centralLogin;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.membersElsewhereCentral;
+import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
+import static org.fuin.porelo.message.matrix.PollPositions.pollWait;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.forgetPosition;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
-import static org.fuin.porelo.message.matrix.Provisioning.membersElsewhere;
-import static org.fuin.porelo.message.matrix.Provisioning.membersElsewhereCentral;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
-import static org.fuin.porelo.message.matrix.Provisioning.pollWait;
 import static org.fuin.porelo.message.matrix.Provisioning.required;
-import static org.fuin.porelo.message.matrix.Provisioning.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -142,7 +142,7 @@ final class ClearService {
         }
         forgetPosition(
                 stateDir,
-                PollService.key(place.nobody().config(), relay),
+                PositionStore.key(place.nobody().config(), relay),
                 relay,
                 report,
                 pollWait());
@@ -241,7 +241,7 @@ final class ClearService {
             return report.answer();
         }
         forgetPosition(
-                stateDir, PollService.key(nobody.config(), relay), relay, report, pollWait());
+                stateDir, PositionStore.key(nobody.config(), relay), relay, report, pollWait());
         return report.answer();
     }
 }

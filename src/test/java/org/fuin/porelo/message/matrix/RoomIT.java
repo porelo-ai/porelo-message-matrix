@@ -214,10 +214,10 @@ class RoomIT {
     @ParameterizedTest
     @ValueSource(strings = {"head", "pill", "everybody"})
     void waitIgnoresOtherLinesAndWakesOnlyForAnAddressedLine(final String kind) throws Exception {
-        final Path conf = LocalHomeserver.directory(env).resolve("homeserver.conf");
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         final String configuration = Files.readString(conf);
         try (SyncGate gate = new SyncGate(matrix.config().homeserver())) {
-            Files.writeString(conf, LocalHomeserver.PORT + "=" + gate.port() + "\n");
+            Files.writeString(conf, HomeserverConf.PORT + "=" + gate.port() + "\n");
             waitsForTheExpectedSender(kind, gate);
         } finally {
             Files.writeString(conf, configuration);

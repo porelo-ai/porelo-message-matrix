@@ -116,7 +116,7 @@ final class Progress implements AutoCloseable {
                         + " s"
                         + (bounded ? " of " + within.toSeconds() : "")
                         + ")";
-        err.println(LocalHomeserver.progressLine(line, secrets));
+        err.println(LogRedactor.progressLine(line, secrets));
         err.flush();
         reported = elapsed;
     }

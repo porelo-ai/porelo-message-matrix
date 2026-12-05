@@ -103,9 +103,9 @@ final class Room {
     private static int port(final Map<String, String> env) throws Failure {
         try {
             final String value =
-                    LocalHomeserver.setting(
-                            LocalHomeserver.directory(env).resolve("homeserver.conf"),
-                            LocalHomeserver.PORT);
+                    HomeserverConf.setting(
+                            HomeserverConf.directory(env).resolve("homeserver.conf"),
+                            HomeserverConf.PORT);
             if (value != null && value.matches("[0-9]{1,5}")) {
                 final int port = Integer.parseInt(value);
                 if (port > 0 && port <= 65_535) {

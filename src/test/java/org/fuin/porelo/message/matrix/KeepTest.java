@@ -333,7 +333,7 @@ class KeepTest {
     }
 
     private Path conf() throws Failure {
-        return LocalHomeserver.directory(env).resolve("homeserver.conf");
+        return HomeserverConf.directory(env).resolve("homeserver.conf");
     }
 
     /** A stand-in saying what was done to the homeserver, in order. */
