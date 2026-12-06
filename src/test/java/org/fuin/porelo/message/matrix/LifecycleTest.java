@@ -354,7 +354,7 @@ class LifecycleTest {
             final Settings settings =
                     new Settings(URI.create(homeserver), null, true, "#p:example.org");
             assertThat(
-                            Provisioning.elsewhereToken(
+                            Place.elsewhereToken(
                                     settings,
                                     Held.from(Map.of(Config.REGISTRATION_TOKEN, "lent-token"))))
                     .as("nothing lent goes on to %s", homeserver)

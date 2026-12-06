@@ -11,7 +11,6 @@ import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.fuin.porelo.message.matrix.Provisioning.Place;
 
 /** {@code join}: a person in the project's room, with an account of their own to sign in with. */
 final class JoinService {

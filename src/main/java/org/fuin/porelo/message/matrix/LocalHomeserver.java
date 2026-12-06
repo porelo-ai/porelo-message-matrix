@@ -58,29 +58,7 @@ final class LocalHomeserver {
         unit.start();
         final URI url = URI.create("http://127.0.0.1:" + port);
         awaitUp(url, env, unit, err);
-        return new Running(url, port, registrationToken(env));
-    }
-
-    /** The token the unit made before its first start, which only this account can read. */
-    static String registrationToken(final Map<String, String> env) throws Failure {
-        final Path file = HomeserverToken.file(env);
-        try {
-            final String token =
-                    RegistrationTokenFile.firstToken(
-                            Files.readString(file, StandardCharsets.US_ASCII));
-            if (token.isEmpty()) {
-                throw new Failure(Exit.CONFIG, file + " is empty");
-            }
-            return token;
-        } catch (final IOException ex) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "cannot read the homeserver's registration token "
-                            + file
-                            + ": "
-                            + ex.getMessage(),
-                    ex);
-        }
+        return new Running(url, port, HomeserverToken.registrationToken(env));
     }
 
     /**

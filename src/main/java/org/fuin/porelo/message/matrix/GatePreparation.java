@@ -74,7 +74,7 @@ final class GatePreparation {
                         nobody,
                         "porelo",
                         Accounts.secret(),
-                        LocalHomeserver.registrationToken(env));
+                        HomeserverToken.registrationToken(env));
         // Publish immediately: a later permission check failing must not lose the only token.
         GateFiles.write(file, admin.accessToken(), Files.exists(file, LinkOption.NOFOLLOW_LINKS));
         verifyAdministrator(nobody.as(admin.accessToken()));

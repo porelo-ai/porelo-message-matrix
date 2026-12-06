@@ -1,15 +1,17 @@
 package org.fuin.porelo.message.matrix;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 /**
  * {@code homeserver-token}: makes the local homeserver's registration token once, before its first
- * start, and writes its environment file before every start. Not a verb of Porelo's transport
- * contract - the homeserver's unit runs it. The places come from the account's environment; what is
- * made there is {@link HomeserverTokenService}'s.
+ * start, writes its environment file before every start, and reads the token back for its callers.
+ * Not a verb of Porelo's transport contract - the homeserver's unit runs it. The places come from
+ * the account's environment; what is made there is {@link HomeserverTokenService}'s.
  */
 final class HomeserverToken {
 
@@ -62,6 +64,28 @@ final class HomeserverToken {
                 return GateFiles.runtime(env);
             }
         };
+    }
+
+    /** The token the unit made before its first start, which only this account can read. */
+    static String registrationToken(final Map<String, String> env) throws Failure {
+        final Path file = file(env);
+        try {
+            final String token =
+                    RegistrationTokenFile.firstToken(
+                            Files.readString(file, StandardCharsets.US_ASCII));
+            if (token.isEmpty()) {
+                throw new Failure(Exit.CONFIG, file + " is empty");
+            }
+            return token;
+        } catch (final IOException ex) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "cannot read the homeserver's registration token "
+                            + file
+                            + ": "
+                            + ex.getMessage(),
+                    ex);
+        }
     }
 
     /**

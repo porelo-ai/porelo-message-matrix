@@ -6,7 +6,6 @@ import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.fuin.porelo.message.matrix.Provisioning.Place;
 
 /** {@code part}: a person taken out of the project's room, their sign-in ended. */
 final class PartService {

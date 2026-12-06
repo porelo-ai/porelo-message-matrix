@@ -40,6 +40,15 @@ record Held(
         };
     }
 
+    /** The value kept under {@code key}; refused when it is absent or blank, saying {@code why}. */
+    String required(final String key, final String why) throws Failure {
+        final String value = get(key);
+        if (value == null || value.isBlank()) {
+            throw new Failure(Exit.CONFIG, key + " is not set: " + why);
+        }
+        return value;
+    }
+
     @Override
     public String toString() {
         return "Held[homeserver="

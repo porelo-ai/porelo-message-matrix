@@ -296,7 +296,7 @@ class KeepRoomIT {
     void aRoomTheAdministratorDidNotMakeIsLeftAlone() throws Exception {
         final Accounts.Session bob =
                 Accounts.register(
-                        nobody, "bob", Accounts.secret(), LocalHomeserver.registrationToken(env));
+                        nobody, "bob", Accounts.secret(), HomeserverToken.registrationToken(env));
         final MatrixClient asBob = nobody.as(bob.accessToken());
         final ObjectNode create =
                 MatrixClient.JSON

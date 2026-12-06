@@ -1,6 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.LocalHomeserver.registrationToken;
+import static org.fuin.porelo.message.matrix.HomeserverToken.registrationToken;
 import static org.fuin.porelo.message.matrix.LogRedactor.diagnosticLine;
 import static org.fuin.porelo.message.matrix.LogRedactor.stripControls;
 

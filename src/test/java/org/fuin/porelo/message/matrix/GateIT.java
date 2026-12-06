@@ -427,7 +427,7 @@ class GateIT {
                             nobody,
                             "bob",
                             Accounts.secret(),
-                            LocalHomeserver.registrationToken(env));
+                            HomeserverToken.registrationToken(env));
             final ObjectNode input = MatrixClient.JSON.createObjectNode();
             input.putObject("secrets")
                     .put(

@@ -15,7 +15,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import org.fuin.porelo.message.matrix.Provisioning.Place;
 
 /** {@code members}: who is in the project's room, read only. */
 final class MembersService {

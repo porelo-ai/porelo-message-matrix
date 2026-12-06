@@ -1,7 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.fuin.porelo.message.matrix.Lifecycle.loopback;
-import static org.fuin.porelo.message.matrix.Provisioning.Place;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;

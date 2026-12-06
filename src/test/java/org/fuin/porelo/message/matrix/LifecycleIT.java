@@ -436,7 +436,7 @@ class LifecycleIT {
                         nobody,
                         "mallory",
                         Accounts.password(),
-                        LocalHomeserver.registrationToken(firstRun()));
+                        HomeserverToken.registrationToken(firstRun()));
         final String theirs =
                 nobody.as(mallory.accessToken())
                         .post(
@@ -1344,7 +1344,7 @@ class LifecycleIT {
                         nobody,
                         "dave",
                         Accounts.password(),
-                        LocalHomeserver.registrationToken(firstRun()));
+                        HomeserverToken.registrationToken(firstRun()));
         assertThat(status(url(), unused.accessToken()))
                 .as("the account with no room starts valid")
                 .isEqualTo(200);

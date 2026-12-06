@@ -13,7 +13,6 @@ import static org.fuin.porelo.message.matrix.Provisioning.required;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.Objects;
-import org.fuin.porelo.message.matrix.Provisioning.Place;
 
 /** {@code retire}: a task's account taken out of the project's room and deactivated. */
 final class RetireService {
@@ -76,12 +75,10 @@ final class RetireService {
         final String task = centralTask(options);
         final String login = centralLogin(options, held, home);
         final String secret =
-                required(
-                        held,
-                        Config.MACHINE_SECRET,
-                        "the account's secrets from setup are missing");
+                held.required(
+                        Config.MACHINE_SECRET, "the account's secrets from setup are missing");
         final String adminToken =
-                required(held, Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
+                held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
         final URI url = Objects.requireNonNull(settings.homeserver());
         final String configuredRoom = Objects.requireNonNull(settings.room());
         final MatrixClient nobody = client(url, "", settings);

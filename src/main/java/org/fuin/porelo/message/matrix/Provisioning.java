@@ -166,64 +166,15 @@ final class Provisioning {
         return person;
     }
 
-    /**
-     * Where the verbs after {@code setup} act: the homeserver and the provisioning account Porelo
-     * holds.
-     */
-    record Place(URI url, MatrixClient nobody, MatrixClient admin, String adminId) {
-
-        String room(final String project) throws Failure {
-            final JsonNode found =
-                    admin.find(
-                            "/_matrix/client/v3/directory/room/"
-                                    + MatrixClient.segment(
-                                            ProjectRoom.alias(project, AdminRoom.server(adminId))));
-            if (found == null) {
-                throw new Failure(
-                        Exit.CONFIG,
-                        "the project's room "
-                                + ProjectRoom.alias(project, AdminRoom.server(adminId))
-                                + " does not exist: setup has not run for it");
-            }
-            return ProjectRoom.ours(
-                    admin,
-                    adminId,
-                    ProjectRoom.alias(project, AdminRoom.server(adminId)),
-                    found.path("room_id").asText());
-        }
-
-        String registrationToken(final Settings settings, final Held held, final OwnHomeserver home)
-                throws Failure {
-            return settings.homeserver() == null
-                    ? home.registrationToken()
-                    : elsewhereToken(settings, held);
-        }
-    }
-
-    /**
-     * A homeserver elsewhere's registration token: lent from the person's vault among the secrets
-     * on the input, for the verbs {@code describe} names.
-     */
-    static String elsewhereToken(final Settings settings, final Held held) throws Failure {
-        return settings.hosted()
-                ? ""
-                : required(
-                        held,
-                        Config.REGISTRATION_TOKEN,
-                        "the project's homeserver is not this account's own; put its token in the"
-                                + " person's vault, and Porelo lends it");
-    }
-
     static Place place(final Settings settings, final Held held, final OwnHomeserver home)
             throws Failure {
         final String homeserver =
-                required(held, Config.HOMESERVER, "the project's secrets from setup are missing");
+                held.required(Config.HOMESERVER, "the project's secrets from setup are missing");
         final URI url = Config.homeserver(homeserver);
         final MatrixClient nobody = client(url, "", settings);
         final MatrixClient admin =
                 nobody.as(
-                        required(
-                                held,
+                        held.required(
                                 Config.ADMIN_TOKEN,
                                 "the account's secrets from setup are missing"));
         return new Place(url, nobody, admin, Administrator.id(nobody, admin));
@@ -271,14 +222,6 @@ final class Provisioning {
     static String required(@Nullable final String value, final String option) throws Failure {
         if (value == null) {
             throw new Failure(Exit.USAGE, option + " is missing");
-        }
-        return value;
-    }
-
-    static String required(final Held held, final String key, final String why) throws Failure {
-        final String value = held.get(key);
-        if (value == null || value.isBlank()) {
-            throw new Failure(Exit.CONFIG, key + " is not set: " + why);
         }
         return value;
     }

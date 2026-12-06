@@ -101,8 +101,7 @@ final class CentralRoomPolicy {
         return Login.name(
                 options.login() != null
                         ? options.login()
-                        : required(
-                                held,
+                        : held.required(
                                 Config.LOGIN,
                                 "a central homeserver needs --login to name this person"));
     }

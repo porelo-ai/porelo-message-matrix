@@ -5,11 +5,11 @@ import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralTask;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.refuseAnotherProjectsCentral;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.Place.elsewhereToken;
 import static org.fuin.porelo.message.matrix.Provisioning.account;
 import static org.fuin.porelo.message.matrix.Provisioning.central;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
-import static org.fuin.porelo.message.matrix.Provisioning.elsewhereToken;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
 import static org.fuin.porelo.message.matrix.Provisioning.put;
@@ -20,7 +20,6 @@ import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.Objects;
-import org.fuin.porelo.message.matrix.Provisioning.Place;
 
 /**
  * {@code enroll}: a task's account in the project's room, made or taken back with a fresh token.
@@ -98,12 +97,10 @@ final class EnrollService {
         final String task = centralTask(options);
         final String login = centralLogin(options, held, home);
         final String secret =
-                required(
-                        held,
-                        Config.MACHINE_SECRET,
-                        "the account's secrets from setup are missing");
+                held.required(
+                        Config.MACHINE_SECRET, "the account's secrets from setup are missing");
         final String adminToken =
-                required(held, Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
+                held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
         final String registrationToken = elsewhereToken(settings, held);
         final URI url = Objects.requireNonNull(settings.homeserver());
         final String configuredRoom = Objects.requireNonNull(settings.room());

@@ -29,7 +29,7 @@ final class OwnHomeserver {
     }
 
     String registrationToken() throws Failure {
-        return LocalHomeserver.registrationToken(env);
+        return HomeserverToken.registrationToken(env);
     }
 
     /** The whole homeserver taken away, with what the transport kept for it. */
