@@ -118,9 +118,25 @@ final class LocalHomeserver {
             final Map<String, String> secrets,
             final List<String> withheld)
             throws Failure {
+        return podman(session, args, secrets, withheld, Limits.machines(RUN_TIMEOUT));
+    }
+
+    /** As {@link #podman(UserSession, List, Map, List)}, ended after {@code limit}. */
+    static Ran podman(
+            final UserSession session,
+            final List<String> args,
+            final Map<String, String> secrets,
+            final List<String> withheld,
+            final Duration limit)
+            throws Failure {
         final List<String> command = new ArrayList<>(List.of("podman"));
         command.addAll(args);
-        return session.run(command, secrets, Limits.machines(RUN_TIMEOUT), withheld);
+        return session.run(command, secrets, limit, withheld);
+    }
+
+    /** How long the homeserver's own run may take, by the factor of the machines' limits. */
+    static Duration runLimit() {
+        return Limits.machines(RUN_TIMEOUT);
     }
 
     /**

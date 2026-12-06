@@ -2,6 +2,7 @@ package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -372,6 +373,87 @@ class UserSessionTest {
                 .isEqualTo(
                         "unknown: the account's own homeserver needs the account's user session:"
                                 + " XDG_RUNTIME_DIR is not set to an absolute path");
+    }
+
+    @Test
+    @DisplayName("A homeserver run that does not end has its container removed before going on")
+    void aRunThatDoesNotEndHasItsContainerRemoved() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo loaded ;; \"--user cat\"*) echo"
+                        + " 'Image=ghcr.io/example/tuwunel@sha256:"
+                        + "0".repeat(64)
+                        + "' ;;");
+        standIn(dir.resolve("bin").resolve("podman"), "podman", "run*) while :; do :; done ;;");
+        final PodmanUnit unit = new PodmanUnit(session());
+
+        assertThatThrownBy(
+                        () ->
+                                unit.runOnce(
+                                        List.of("--execute", "server shutdown"),
+                                        Map.of(),
+                                        List.of(),
+                                        java.time.Duration.ofSeconds(1)))
+                .as("the run given up")
+                .hasMessageContaining("did not end")
+                .hasMessageContaining("its container is gone");
+        try (var left = Files.list(dir.resolve("runtime"))) {
+            assertThat(left.map(Path::toString))
+                    .as("the run's id file, removed")
+                    .noneMatch(name -> name.endsWith(".cid"));
+        }
+        final String cid =
+                launched().stream()
+                        .filter(line -> line.startsWith("podman run "))
+                        .findFirst()
+                        .orElseThrow()
+                        .replaceAll(".*(--cidfile=\\S+).*", "$1");
+        assertThat(launched())
+                .as("the commands launched, the run's container by the id file it was given")
+                .contains("podman rm -f -i --time 0 " + cid + " runtime=" + dir.resolve("runtime"));
+    }
+
+    @Test
+    @DisplayName("An interrupted homeserver run still has its container removed")
+    void anInterruptedRunHasItsContainerRemoved() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo loaded ;; \"--user cat\"*) echo"
+                        + " 'Image=ghcr.io/example/tuwunel@sha256:"
+                        + "0".repeat(64)
+                        + "' ;;");
+        standIn(dir.resolve("bin").resolve("podman"), "podman", "run*) while :; do :; done ;;");
+        final PodmanUnit unit = new PodmanUnit(session());
+
+        final Thread running = Thread.currentThread();
+        // While the run loops: an interrupt before it would end the unit's own questions first.
+        Thread.ofVirtual()
+                .start(
+                        () -> {
+                            try {
+                                Thread.sleep(2000);
+                            } catch (final InterruptedException ex) {
+                                return;
+                            }
+                            running.interrupt();
+                        });
+        final Throwable thrown =
+                catchThrowable(
+                        () ->
+                                unit.runOnce(
+                                        List.of("--execute", "server shutdown"),
+                                        Map.of(),
+                                        List.of(),
+                                        java.time.Duration.ofSeconds(30)));
+        final boolean stillInterrupted = Thread.interrupted();
+
+        assertThat(thrown)
+                .as("the interrupted run")
+                .hasMessageContaining("interrupted")
+                .hasMessageContaining("its container is gone");
+        assertThat(stillInterrupted).as("the interrupt kept for the caller").isTrue();
     }
 
     @Test

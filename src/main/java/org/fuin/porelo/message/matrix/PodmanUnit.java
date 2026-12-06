@@ -11,9 +11,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -31,6 +33,9 @@ final class PodmanUnit implements Unit {
 
     /** The image as the unit names it: by digest, so a run of its own is the same version. */
     private static final Pattern IMAGE = Pattern.compile("\\S+@sha256:[0-9a-f]{64}");
+
+    /** A container stopped at once and removed takes seconds. */
+    private static final Duration REMOVAL_TIMEOUT = Duration.ofSeconds(30);
 
     private static final Duration DIAGNOSTIC_TIMEOUT = Duration.ofSeconds(3);
 
@@ -407,19 +412,72 @@ final class PodmanUnit implements Unit {
     public Ran runOnce(
             final List<String> args, final Map<String, String> secrets, final List<String> withheld)
             throws Failure {
+        return runOnce(args, secrets, withheld, LocalHomeserver.runLimit());
+    }
+
+    /** As {@link #runOnce(List, Map, List)}, ended after {@code limit}. */
+    Ran runOnce(
+            final List<String> args,
+            final Map<String, String> secrets,
+            final List<String> withheld,
+            final Duration limit)
+            throws Failure {
         final List<String> secret = new ArrayList<>(withheld);
         secret.addAll(secrets.values());
-        return LocalHomeserver.podman(
-                session(),
-                command(
-                        HomeserverConf.serverName(
-                                HomeserverConf.directory(env).resolve("homeserver.conf")),
-                        Keep.backups(env),
-                        image(),
-                        args,
-                        secrets.keySet()),
-                secrets,
-                withheld(secret));
+        final UserSession session = session();
+        final List<String> run =
+                new ArrayList<>(
+                        command(
+                                HomeserverConf.serverName(
+                                        HomeserverConf.directory(env).resolve("homeserver.conf")),
+                                Keep.backups(env),
+                                image(),
+                                args,
+                                secrets.keySet()));
+        // The session's own runtime folder: podman writes the id there, and nobody else can.
+        final Path cid =
+                Path.of(
+                        Objects.requireNonNull(env.get("XDG_RUNTIME_DIR")),
+                        "porelo-matrix-run-" + UUID.randomUUID() + ".cid");
+        run.add(1, "--cidfile=" + cid);
+        try {
+            return LocalHomeserver.podman(session, run, secrets, withheld(secret), limit);
+        } catch (final Failure failure) {
+            if (failure.exitCode() != Exit.TEMPORARY) {
+                throw failure;
+            }
+            // Ending the podman client leaves the container running on the database the unit
+            // starts on next.
+            // An interrupt would end the removal too: it waits until the container is gone.
+            final boolean interrupted = Thread.interrupted();
+            String outcome;
+            try {
+                final Ran removed =
+                        LocalHomeserver.podman(
+                                session,
+                                List.of("rm", "-f", "-i", "--time", "0", "--cidfile=" + cid),
+                                Map.of(),
+                                withheld(secret),
+                                Limits.machines(REMOVAL_TIMEOUT));
+                outcome =
+                        removed.ok()
+                                ? "its container is gone"
+                                : "its container could not be removed: podman " + removed.failure();
+            } catch (final Failure removal) {
+                outcome = "its container could not be removed: " + removal.getMessage();
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            throw new Failure(Exit.TEMPORARY, failure.getMessage() + "; " + outcome, failure);
+        } finally {
+            try {
+                Files.deleteIfExists(cid);
+            } catch (final IOException ex) {
+                // Only an id in the session's runtime folder, which goes with the session.
+            }
+        }
     }
 
     /**

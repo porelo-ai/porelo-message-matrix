@@ -209,6 +209,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A run of the homeserver's own program (the restore, the administrator reset) that does not end within its limit
+  has its container removed before the transport goes on, and the failure says whether it went. Before, only the
+  podman client was ended, and the container could keep running on the database the unit was started on again.
 - When the homeserver's state cannot be read because the verb has no user session or `systemctl` is not on its
   `PATH`, the startup diagnostic says why after `unknown:` instead of a bare `unknown`.
 - When `systemctl --user show` cannot tell whether the homeserver's unit is installed (no user bus, for one), setup,
