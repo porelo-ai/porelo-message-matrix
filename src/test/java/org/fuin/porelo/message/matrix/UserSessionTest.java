@@ -328,6 +328,52 @@ class UserSessionTest {
                         List.of(password));
     }
 
+    @Test
+    @DisplayName("A clear whose systemctl cannot answer ends 78 with its words, disabling nothing")
+    void aClearWhoseSystemctlFailsEndsLoudly() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo 'Failed to connect to bus: No such file or directory' >&2;"
+                        + " exit 1 ;;");
+
+        final int exit = clear(session());
+
+        assertThat(exit).as("refused, said: %s", said()).isEqualTo(Exit.CONFIG);
+        assertThat(said()).as("why").contains("exited 1", "Failed to connect to bus");
+        assertThat(launched())
+                .as("commands launched")
+                .noneMatch(line -> line.contains("disable") || line.contains("volume rm"));
+    }
+
+    @Test
+    @DisplayName("Whether the unit is installed is never answered by a systemctl that failed")
+    void installedFailsWhenSystemctlFails() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo 'Failed to connect to bus: No such file or directory' >&2;"
+                        + " exit 1 ;;");
+        final PodmanUnit unit = new PodmanUnit(session());
+
+        assertThatThrownBy(unit::installed)
+                .as("the question that could not be asked")
+                .hasMessageContaining("exited 1")
+                .hasMessageContaining("Failed to connect to bus");
+    }
+
+    @Test
+    @DisplayName("A unit systemctl does not know reads as not installed, and a clear goes on")
+    void aUnitNotFoundIsNotInstalled() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo not-found ;;");
+
+        assertThat(new PodmanUnit(session()).installed()).as("installed").isFalse();
+        assertThat(clear(session())).as("the clear, said: %s", said()).isZero();
+    }
+
     /** The test's environment with a user session of its own. */
     private Map<String, String> session() throws IOException {
         final Map<String, String> env = environment();

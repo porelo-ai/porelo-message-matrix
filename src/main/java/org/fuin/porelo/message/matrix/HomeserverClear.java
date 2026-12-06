@@ -8,6 +8,7 @@ import static org.fuin.porelo.message.matrix.LocalHomeserver.VOLUME;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.cidFile;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.systemctl;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.systemctlChange;
+import static org.fuin.porelo.message.matrix.LocalHomeserver.systemctlRead;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -35,9 +36,9 @@ final class HomeserverClear {
         final ClearReport report = new ClearReport();
         final List<String> withheld = UserSession.withheld(env, List.of());
         final boolean installed =
-                systemctl(session, "show", UNIT, "-p", "LoadState", "--value")
-                        .filter(state -> state.strip().equals("loaded"))
-                        .isPresent();
+                systemctlRead(session, withheld, "show", UNIT, "-p", "LoadState", "--value")
+                        .strip()
+                        .equals("loaded");
         if (installed) {
             final boolean enabled = systemctl(session, "is-enabled", "-q", UNIT).isPresent();
             final boolean active = systemctl(session, "is-active", "-q", UNIT).isPresent();

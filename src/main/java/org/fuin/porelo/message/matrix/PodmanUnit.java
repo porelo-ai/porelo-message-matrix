@@ -67,10 +67,18 @@ final class PodmanUnit implements Unit {
 
     @Override
     public boolean installed() throws Failure {
-        return LocalHomeserver.systemctl(
-                        session(), "show", LocalHomeserver.UNIT, "-p", "LoadState", "--value")
-                .filter(state -> state.strip().equals("loaded"))
-                .isPresent();
+        // systemctl answers "not-found" with 0 for a unit not installed: any other exit is a
+        // failure.
+        return LocalHomeserver.systemctlRead(
+                        session(),
+                        withheld(List.of()),
+                        "show",
+                        LocalHomeserver.UNIT,
+                        "-p",
+                        "LoadState",
+                        "--value")
+                .strip()
+                .equals("loaded");
     }
 
     @Override

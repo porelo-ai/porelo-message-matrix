@@ -209,6 +209,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- When `systemctl --user show` cannot tell whether the homeserver's unit is installed (no user bus, for one), setup,
+  restore, backup and a bare `clear` end 78 with systemctl's exit code and words. Before, the unit counted as not
+  installed: setup advised installing the package, and `clear` skipped the unit and went on to remove the database.
 - `poll --direct` hands over the line a person said in a direct chat they opened before the task joined it, as every
   client opens one: the chat's newest 100 lines before the join are read, by the poll that joins it or, when that poll
   fails, by the next. Before, a chat was read only from after the join, and that first line never reached the task.
