@@ -209,6 +209,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- When `systemctl` or `journalctl` cannot give the homeserver's state or log for the startup diagnostic, the
+  diagnostic names the tool and why: its exit code, no answer within its limit, more than 1 MiB of output, or a
+  start that failed; the startup cause adds why the log could not be read. Before, it said a bare `unknown`.
 - A run of the homeserver's own program (the restore, the administrator reset) that does not end within its limit
   has its container removed before the transport goes on, and the failure says whether it went. Before, only the
   podman client was ended, and the container could keep running on the database the unit was started on again.

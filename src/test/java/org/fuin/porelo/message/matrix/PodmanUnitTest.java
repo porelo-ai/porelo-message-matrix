@@ -176,8 +176,11 @@ class PodmanUnitTest {
 
         assertThat(result.exit()).as("the bounded diagnostic read succeeds").isZero();
         assertThat(result.out())
-                .as("a hung command gives no diagnostic content")
-                .isEqualTo("log".equals(operation) ? "" : "unknown\n");
+                .as("a hung command gives no diagnostic content, only why")
+                .isEqualTo(
+                        "log".equals(operation)
+                                ? ""
+                                : "unknown: systemctl did not answer within 3 s\n");
     }
 
     /** Harm guarded: waiting for a stdout reader must not outlive a diagnostic timeout. */
@@ -190,8 +193,11 @@ class PodmanUnitTest {
 
         assertThat(result.exit()).as("the bounded read with inherited stdout succeeds").isZero();
         assertThat(result.out())
-                .as("a child holding stdout gives no diagnostic content")
-                .isEqualTo("log".equals(operation) ? "" : "unknown\n");
+                .as("a child holding stdout gives no diagnostic content, only why")
+                .isEqualTo(
+                        "log".equals(operation)
+                                ? ""
+                                : "unknown: systemctl did not answer within 3 s\n");
     }
 
     /** Harm guarded: a failed journal read must leave a useful and safe unit-state fallback. */
@@ -206,8 +212,35 @@ class PodmanUnitTest {
 
         assertThat(result.exit()).as("the fallback probe succeeds").isZero();
         assertThat(result.err().lines().toList().getLast())
-                .as("a failed log read falls back to the unit state")
-                .isEqualTo("the homeserver's unit is failed");
+                .as("a failed log read falls back to the unit state, and says why")
+                .isEqualTo(
+                        "the homeserver's unit is failed; its log could not be read: journalctl"
+                                + " exited 1");
+    }
+
+    /** Harm guarded: a log read that failed once is still named after a later one succeeded. */
+    @Test
+    void aLogReadAfterAFailedOneSaysNothingOld() throws Exception {
+        command(
+                "journalctl",
+                "if [ -e \"$XDG_CONFIG_HOME/once\" ]; then echo '{\"MESSAGE\":\"ok\"}'; else"
+                        + " : > \"$XDG_CONFIG_HOME/once\"; exit 1; fi\n");
+
+        final Transport.Result result = probe("log-again");
+
+        assertThat(result.out()).as("why the last log read gave nothing").isEqualTo("readable\n");
+    }
+
+    /** Harm guarded: a state systemctl refused to give reads as a bare unknown. */
+    @Test
+    void aStateSystemctlRefusesSaysItsExitAndNoOutput() throws Exception {
+        command("systemctl", "echo 'state-output-marker'\nexit 3\n");
+
+        final Transport.Result result = probe("state");
+
+        assertThat(result.out())
+                .as("the state, with why it is unknown in the transport's own words")
+                .isEqualTo("unknown: systemctl exited 3\n");
     }
 
     static Stream<Arguments> realCauses() {
@@ -252,9 +285,12 @@ class PodmanUnitTest {
                 "log".equals(operation) ? "journalctl" : "systemctl",
                 "/bin/cat \"$XDG_CONFIG_HOME/output\"\n");
         final Transport.Result result = probe(operation, 7);
-        assertThat(result.out().equals("log".equals(operation) ? "" : "unknown\n"))
+        assertThat(result.out())
                 .as("an oversized %s read discards even its safe prefix", operation)
-                .isTrue();
+                .isEqualTo(
+                        "log".equals(operation)
+                                ? ""
+                                : "unknown: systemctl wrote more than 1 MiB\n");
     }
 
     /** Harm guarded: the output cap must not discard reads at its exact maximum. */
@@ -437,6 +473,10 @@ class PodmanUnitTest {
             final PodmanUnit unit = new PodmanUnit(System.getenv(), path -> {});
             if ("log".equals(args[0])) {
                 unit.recentLog().forEach(System.out::println);
+            } else if ("log-again".equals(args[0])) {
+                unit.recentLog();
+                unit.recentLog();
+                System.out.println(unit.unreadableLog().orElse("readable"));
             } else if ("cause".equals(args[0])) {
                 try {
                     ReadinessProbe.awaitUp(

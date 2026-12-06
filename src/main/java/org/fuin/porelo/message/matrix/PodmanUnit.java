@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +43,9 @@ final class PodmanUnit implements Unit {
     private static final Duration CLEANUP_RESERVE = Duration.ofMillis(100);
 
     private static final int OUTPUT_LIMIT = 1024 * 1024;
+
+    /** Why the last log read gave nothing, in the transport's own words; null while none failed. */
+    private volatile @Nullable String unreadableLog;
 
     static final int MESSAGE_LIMIT = 4096;
 
@@ -94,11 +98,9 @@ final class PodmanUnit implements Unit {
 
     @Override
     public String state() {
-        final @Nullable String unreadable = unreadable();
-        if (unreadable != null) {
-            return "unknown: " + unreadable;
-        }
-        return diagnostic(
+        final String[] why = {""};
+        final Optional<String> read =
+                diagnostic(
                         List.of(
                                 "systemctl",
                                 "--user",
@@ -107,8 +109,9 @@ final class PodmanUnit implements Unit {
                                 "-p",
                                 "ActiveState",
                                 "--value"),
-                        String::strip)
-                .filter(
+                        String::strip,
+                        reason -> why[0] = reason);
+        return read.filter(
                         state ->
                                 Set.of(
                                                 "active",
@@ -120,22 +123,22 @@ final class PodmanUnit implements Unit {
                                                 "maintenance",
                                                 "refreshing")
                                         .contains(state))
-                .orElse("unknown");
+                .orElseGet(
+                        () ->
+                                "unknown: "
+                                        + (read.isPresent()
+                                                ? "systemctl answered no state it has"
+                                                : why[0]));
     }
 
-    /** Why systemctl cannot be asked in this verb's session, or null when it can. */
-    private @Nullable String unreadable() {
-        try {
-            session().command(List.of("systemctl"));
-            return null;
-        } catch (final Failure failure) {
-            // Names XDG_RUNTIME_DIR or the program not on the PATH: no secret.
-            return failure.getMessage();
-        }
+    @Override
+    public Optional<String> unreadableLog() {
+        return Optional.ofNullable(unreadableLog);
     }
 
     @Override
     public List<String> recentLog() {
+        unreadableLog = null;
         // The detached container is removed on exit; its journal survives it.
         return diagnostic(
                         List.of(
@@ -147,7 +150,8 @@ final class PodmanUnit implements Unit {
                                 "200",
                                 "-o",
                                 "json"),
-                        PodmanUnit::journalMessages)
+                        PodmanUnit::journalMessages,
+                        reason -> unreadableLog = reason)
                 .orElse(List.of());
     }
 
@@ -197,19 +201,51 @@ final class PodmanUnit implements Unit {
         }
     }
 
+    private String notAnswered(final String tool) {
+        return tool
+                + " did not answer within "
+                + Limits.machines(DIAGNOSTIC_TIMEOUT).toSeconds()
+                + " s";
+    }
+
+    /** A diagnostic's output over its limit: the whole read is dropped, and that is said. */
+    private static final class Oversized extends IOException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /**
+     * What {@code command} answered, parsed, or nothing; then {@code unread} is told why in the
+     * transport's own words, never the tool's, which may repeat a secret.
+     */
     private <T> Optional<T> diagnostic(
-            final List<String> command, final Function<String, T> parse) {
+            final List<String> command,
+            final Function<String, T> parse,
+            final Consumer<String> unread) {
+        final String tool = command.getFirst();
         final Process process;
         final List<String> invocation;
         try {
-            invocation = diagnosticCommand(command, Path.of("/usr/bin/setsid"), rootControl);
+            // Found on the session's PATH here, so a missing tool is said, not setsid's failure.
+            final List<String> resolved = session().command(command).command();
+            try {
+                invocation = diagnosticCommand(resolved, Path.of("/usr/bin/setsid"), rootControl);
+            } catch (final IOException ex) {
+                unread.accept(
+                        "the session launcher /usr/bin/setsid is refused: not root's, or not executable");
+                return Optional.empty();
+            }
             process =
                     session()
                             .command(invocation)
                             .redirectError(ProcessBuilder.Redirect.DISCARD)
                             .start();
-        } catch (final IOException | Failure ex) {
-            // A diagnostic only adds to a report: without the session there is nothing to add.
+        } catch (final Failure ex) {
+            // Names XDG_RUNTIME_DIR or the program not on the PATH: no secret.
+            unread.accept(ex.getMessage());
+            return Optional.empty();
+        } catch (final IOException ex) {
+            // The JDK's text names the path the session's PATH gave: the transport's words only.
+            unread.accept(tool + " could not be started");
             return Optional.empty();
         }
         final long deadline = System.nanoTime() + Limits.machines(DIAGNOSTIC_TIMEOUT).toNanos();
@@ -222,7 +258,7 @@ final class PodmanUnit implements Unit {
                                 // One overflow byte distinguishes an exact-limit read from excess.
                                 final byte[] bytes = input.readNBytes(OUTPUT_LIMIT + 1);
                                 if (bytes.length > OUTPUT_LIMIT) {
-                                    throw new IOException("diagnostic output exceeds 1 MiB");
+                                    throw new Oversized();
                                 }
                                 return parse.apply(new String(bytes, StandardCharsets.UTF_8));
                             }
@@ -235,6 +271,7 @@ final class PodmanUnit implements Unit {
                 descendants.addAll(process.descendants().toList());
                 final long remaining = workDeadline - System.nanoTime();
                 if (remaining <= 0) {
+                    unread.accept(notAnswered(tool));
                     return Optional.empty();
                 }
                 process.waitFor(
@@ -242,6 +279,7 @@ final class PodmanUnit implements Unit {
                         TimeUnit.NANOSECONDS);
             }
             if (process.exitValue() != 0) {
+                unread.accept(tool + " exited " + process.exitValue());
                 return Optional.empty();
             }
             return Optional.of(
@@ -249,8 +287,16 @@ final class PodmanUnit implements Unit {
                             Math.max(0, workDeadline - System.nanoTime()), TimeUnit.NANOSECONDS));
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();
+            unread.accept(tool + " was interrupted");
             return Optional.empty();
-        } catch (final IOException | ExecutionException | TimeoutException ex) {
+        } catch (final TimeoutException ex) {
+            unread.accept(notAnswered(tool));
+            return Optional.empty();
+        } catch (final IOException | ExecutionException ex) {
+            unread.accept(
+                    ex.getCause() instanceof Oversized
+                            ? tool + " wrote more than 1 MiB"
+                            : tool + "'s output could not be read");
             return Optional.empty();
         } finally {
             if (invocation.size() > command.size()) {

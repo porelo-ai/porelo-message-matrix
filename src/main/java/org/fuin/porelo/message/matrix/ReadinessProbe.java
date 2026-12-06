@@ -255,7 +255,11 @@ final class ReadinessProbe {
                                                                 .find())
                                         .findFirst());
         if (chosen.isEmpty()) {
-            return "the homeserver's unit is " + unit.state();
+            return "the homeserver's unit is "
+                    + unit.state()
+                    + unit.unreadableLog()
+                            .map(why -> "; its log could not be read: " + why)
+                            .orElse("");
         }
         final String raw = chosen.orElseThrow();
         return diagnosticLine(raw, secrets);

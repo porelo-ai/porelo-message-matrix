@@ -17,11 +17,16 @@ interface Unit {
     /** Whether it runs now. */
     boolean active() throws Failure;
 
-    /** The unit's current state within a few seconds, or unknown when it cannot be read. */
+    /** The unit's current state within a few seconds, or unknown and why when it cannot be read. */
     String state();
 
     /** Up to 200 whole journal messages within a few seconds; an unavailable log answers none. */
     List<String> recentLog();
+
+    /** Why the last {@link #recentLog()} answered none because the log could not be read. */
+    default java.util.Optional<String> unreadableLog() {
+        return java.util.Optional.empty();
+    }
 
     /** Started, and enabled so it comes back after a boot; it may still be starting on return. */
     void start() throws Failure;
