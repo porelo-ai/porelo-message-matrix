@@ -18,6 +18,15 @@ import com.tngtech.archunit.lang.ArchRule;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.attribute.CodeAttribute;
+import java.lang.classfile.constantpool.StringEntry;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.reflect.AccessFlag;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
@@ -27,6 +36,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -90,8 +102,8 @@ class ServicesTest {
      * The only members that may take an output stream: the gate's forward, which copies the
      * homeserver's answer to the caller's socket as it comes.
      */
-    private static final java.util.Set<String> SOCKET_WRITERS =
-            java.util.Set.of(
+    private static final Set<String> SOCKET_WRITERS =
+            Set.of(
                     Main.class.getPackageName() + ".GateService$Backend.forward",
                     Main.class.getPackageName() + ".GateService$Forward.to");
 
@@ -119,6 +131,20 @@ class ServicesTest {
                     "KeepRoomService",
                     "KeepService");
 
+    /**
+     * The files of the process a literal could name; ArchUnit keeps no string constants, so the
+     * class files are read for them.
+     */
+    private static final Pattern PROCESS_FILE =
+            Pattern.compile("/dev/std(in|out|err)\\b|/proc/self/environ\\b");
+
+    /** The generic signature of a {@code Map<String, String>}, as a class file writes it. */
+    private static final String STRING_MAP =
+            "Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;";
+
+    /** The names the environment map goes by, which only an entry point may hand around. */
+    private static final Set<String> ENVIRONMENT_NAMES = Set.of("env", "environment");
+
     @Test
     @DisplayName("Every verb moved so far has its service, and every service is found")
     void everyMovedVerbHasItsService() throws IOException {
@@ -135,11 +161,80 @@ class ServicesTest {
     @DisplayName("No service takes or keeps arguments, an environment, a stream or a print stream")
     void noServiceTakesTheCommandLine() throws IOException, ClassNotFoundException {
         for (final String service : services()) {
-            assertThat(
-                            commandLineMembers(
-                                    Class.forName(Main.class.getPackageName() + "." + service)))
+            assertThat(commandLineMembers(serviceClass(service)))
                     .as("members of %s taking the command line", service)
                     .isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("No service names stdin, stdout, stderr or the process's environment by a literal")
+    void noServiceNamesAProcessFile() throws Exception {
+        for (final String service : services()) {
+            assertThat(processFiles(serviceClass(service)))
+                    .as("literals of %s naming a file of the process", service)
+                    .isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("No method of a service takes the environment map, which only a constructor may")
+    void noServiceMethodTakesTheEnvironment() throws Exception {
+        for (final String service : services()) {
+            assertThat(environmentParameters(serviceClass(service)))
+                    .as("methods of %s taking the environment", service)
+                    .isEmpty();
+        }
+    }
+
+    /** Harm guarded: a class-file check that finds nothing lets every service through. */
+    @Test
+    @DisplayName("The class-file checks find each hit of a class that names the process")
+    void theClassFileChecksFindTheirHits() throws Exception {
+        assertThat(processFiles(NamesTheProcess.class))
+                .as("the literals naming a file of the process")
+                .containsExactlyInAnyOrder("/dev/stdin", "/dev/stderr", "/proc/self/environ");
+        assertThat(environmentParameters(NamesTheProcess.class))
+                .as("the methods taking the environment map by its name")
+                .containsExactlyInAnyOrder(
+                        "read(env)", "lambda$reader$0(env)", "Nested.write(environment)");
+    }
+
+    /** One hit for each class-file check, and a string map by another name; read, never run. */
+    @SuppressWarnings("unused")
+    private static final class NamesTheProcess {
+        Object files() throws IOException {
+            return List.of(
+                    Files.readString(Path.of("/dev/stdin")),
+                    Path.of("/dev/stderr"),
+                    Files.readString(Path.of("/proc/self/environ")));
+        }
+
+        String read(final Map<String, String> env) {
+            return env.toString();
+        }
+
+        String members(final Map<String, String> members) {
+            return members.toString();
+        }
+
+        @SuppressWarnings("rawtypes")
+        String raw(final Map table) {
+            return table.toString();
+        }
+
+        java.util.function.Function<Map<String, String>, String> reader() {
+            return (final Map<String, String> env) -> env.toString();
+        }
+
+        interface Lookup {
+            String find(Map<String, Object> values);
+        }
+
+        private static final class Nested {
+            String write(final long position, final Map<String, String> environment) {
+                return position + environment.toString();
+            }
         }
     }
 
@@ -189,6 +284,155 @@ class ServicesTest {
         void print(final PrintStream out, final java.io.Console console) {
             out.println(console.readLine());
         }
+    }
+
+    private static Class<?> serviceClass(final String service) throws ClassNotFoundException {
+        return Class.forName(Main.class.getPackageName() + "." + service);
+    }
+
+    /** The string constants of the class and of every class compiled from inside it. */
+    private static List<String> processFiles(final Class<?> type) throws Exception {
+        final List<String> found = new ArrayList<>();
+        for (final ClassModel model : classFiles(type)) {
+            model.constantPool()
+                    .forEach(
+                            entry -> {
+                                if (entry instanceof StringEntry string
+                                        && PROCESS_FILE.matcher(string.stringValue()).find()) {
+                                    found.add(string.stringValue());
+                                }
+                            });
+        }
+        return found;
+    }
+
+    /**
+     * Methods and lambdas, not constructors, of the class and every class compiled from inside it
+     * with a {@code Map<String, String>} parameter named as the environment, as {@code
+     * Nested.m(name)}.
+     */
+    private static List<String> environmentParameters(final Class<?> type) throws Exception {
+        final List<String> found = new ArrayList<>();
+        for (final ClassModel model : classFiles(type)) {
+            final String owner =
+                    model.thisClass().asInternalName().equals(internalName(type))
+                            ? ""
+                            : model.thisClass()
+                                            .asInternalName()
+                                            .substring(internalName(type).length() + 1)
+                                    + ".";
+            for (final MethodModel method : model.methods()) {
+                if (method.methodName().equalsString(ConstantDescs.INIT_NAME)
+                        || method.flags().has(AccessFlag.SYNTHETIC)
+                                && !method.methodName().stringValue().startsWith("lambda$")) {
+                    continue;
+                }
+                for (final String name : environmentNames(model, method)) {
+                    found.add(owner + method.methodName().stringValue() + "(" + name + ")");
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The names of the method's string-map parameters that the environment goes by, read from its
+     * local variable tables; a method whose names the class file does not keep is refused.
+     */
+    private static List<String> environmentNames(final ClassModel model, final MethodModel method) {
+        final List<ClassDesc> parameters = method.methodTypeSymbol().parameterList();
+        if (parameters.stream().noneMatch(parameter -> parameter.equals(ConstantDescs.CD_Map))) {
+            return List.of();
+        }
+        final String where =
+                model.thisClass().asInternalName() + "." + method.methodName().stringValue();
+        final Optional<CodeAttribute> code = method.findAttribute(Attributes.code());
+        if (code.isEmpty()) {
+            if (method.findAttribute(Attributes.signature())
+                    .map(signature -> signature.signature().stringValue().contains(STRING_MAP))
+                    .orElse(false)) {
+                throw new AssertionError(
+                        where + " takes a string map but has no code, so its names cannot be read");
+            }
+            return List.of();
+        }
+        final int first = method.flags().has(AccessFlag.STATIC) ? 0 : 1;
+        int slots = 0;
+        for (final ClassDesc parameter : parameters) {
+            slots +=
+                    parameter.equals(ConstantDescs.CD_long)
+                                    || parameter.equals(ConstantDescs.CD_double)
+                            ? 2
+                            : 1;
+        }
+        final int end = first + slots;
+        final var variables =
+                code.get()
+                        .findAttribute(Attributes.localVariableTable())
+                        .orElseThrow(
+                                () ->
+                                        new AssertionError(
+                                                where
+                                                        + " keeps no local variables: compile with"
+                                                        + " debug information"))
+                        .localVariables();
+        if (method.methodName().stringValue().startsWith("lambda$")) {
+            // javac keeps no generic types for a lambda's parameters, so any map is taken.
+            return variables.stream()
+                    .filter(variable -> variable.startPc() == 0)
+                    .filter(variable -> variable.slot() >= first && variable.slot() < end)
+                    .filter(
+                            variable ->
+                                    variable.type()
+                                            .equalsString(ConstantDescs.CD_Map.descriptorString()))
+                    .map(variable -> variable.name().stringValue())
+                    .filter(ENVIRONMENT_NAMES::contains)
+                    .toList();
+        }
+        // Without generic locals javac writes no type table, and then no parameter is a string map.
+        return code
+                .get()
+                .findAttribute(Attributes.localVariableTypeTable())
+                .map(table -> table.localVariableTypes())
+                .orElse(List.of())
+                .stream()
+                .filter(variable -> variable.startPc() == 0)
+                .filter(variable -> variable.slot() >= first && variable.slot() < end)
+                .filter(variable -> variable.signature().equalsString(STRING_MAP))
+                .map(variable -> variable.name().stringValue())
+                .filter(ENVIRONMENT_NAMES::contains)
+                .toList();
+    }
+
+    /**
+     * The class file of the type and of every class compiled from inside it, anonymous ones too.
+     */
+    private static List<ClassModel> classFiles(final Class<?> type) throws Exception {
+        final Path directory =
+                Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI())
+                        .resolve(type.getPackageName().replace('.', '/'));
+        final String top = internalName(type).substring(internalName(type).lastIndexOf('/') + 1);
+        final List<ClassModel> models = new ArrayList<>();
+        try (Stream<Path> files = Files.list(directory)) {
+            for (final Path file :
+                    files.filter(
+                                    file -> {
+                                        final String name = file.getFileName().toString();
+                                        return name.equals(top + ".class")
+                                                || (name.startsWith(top + "$")
+                                                        && name.endsWith(".class"));
+                                    })
+                            .sorted()
+                            .toList()) {
+                models.add(ClassFile.of().parse(file));
+            }
+        }
+        assertThat(models).as("class files of %s", type.getName()).isNotEmpty();
+        return models;
+    }
+
+    private static String internalName(final Class<?> type) {
+        return type.getName().replace('.', '/');
     }
 
     private static List<String> services() throws IOException {
