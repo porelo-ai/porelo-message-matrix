@@ -188,12 +188,51 @@ class KeepTest {
         }
 
         @Override
-        public int runOnce(final List<String> args, final Map<String, String> secrets) {
+        public Ran runOnce(
+                final List<String> args,
+                final Map<String, String> secrets,
+                final List<String> withheld) {
             runs++;
             // As podman does with a volume it is given: made by the run.
             database = true;
-            return runExit;
+            return new Ran(runExit, "");
         }
+    }
+
+    /** Harm guarded: the reset run repeats the password it was given, and its words are shown. */
+    @Test
+    void theResetRunIsToldToWithholdItsPassword() throws Exception {
+        final List<String> told = new java.util.ArrayList<>();
+        final String[] given = {""};
+        final Unit retaking =
+                new StandIn() {
+                    @Override
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
+                        final String execute = secrets.get("TUWUNEL_ADMIN_EXECUTE");
+                        given[0] =
+                                execute.substring(
+                                        execute.indexOf("porelo ") + 7, execute.indexOf("\", "));
+                        told.addAll(withheld);
+                        return new Ran(1, "");
+                    }
+                };
+        Files.createDirectories(HomeserverToken.directory(env));
+        Files.writeString(HomeserverToken.file(env), "Q7\n");
+        try {
+            Keep.retake(
+                    new MatrixClient(new Config(URI.create("http://127.0.0.1:1"), "", null, true)),
+                    URI.create("http://127.0.0.1:1"),
+                    env,
+                    retaking,
+                    Duration.ZERO,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        } catch (final Failure failure) {
+            // The stand-in's homeserver never answers; only what the run was told matters here.
+        }
+        assertThat(told).as("what the reset run withholds").contains(given[0]);
     }
 
     /** Harm guarded: the actual retake call must protect the password generated for its run. */
@@ -203,12 +242,15 @@ class KeepTest {
         final Unit retaking =
                 new StandIn() {
                     @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
                         final String execute = secrets.get("TUWUNEL_ADMIN_EXECUTE");
                         captured[0] =
                                 execute.substring(
                                         execute.indexOf("porelo ") + 7, execute.indexOf("\", "));
-                        return 0;
+                        return new Ran(0, "");
                     }
 
                     @Override
@@ -274,11 +316,14 @@ class KeepTest {
         final StandIn restoring =
                 new StandIn() {
                     @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
                         assertThat(stderr.toString(StandardCharsets.UTF_8).lines().toList())
                                 .as("the phase is visible before the blocking restore begins")
                                 .containsExactly("waiting for the homeserver restore run (0 s)");
-                        return super.runOnce(args, secrets);
+                        return super.runOnce(args, secrets, withheld);
                     }
                 };
         Keep.run(
@@ -360,7 +405,10 @@ class KeepTest {
         final Recording failing =
                 new Recording() {
                     @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
                         done.add("run");
                         throw new IllegalStateException("the run fell over");
                     }

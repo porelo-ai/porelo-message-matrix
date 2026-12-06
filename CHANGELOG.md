@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `podman` start from the verb's environment, never the transport's inherited one, and without an absolute
   `XDG_RUNTIME_DIR` a bare `clear` or any other verb that reaches the unit ends 78 before it touches anything. Porelo
   already hands that variable to a transport, so nothing changes for it.
+- When `podman` or `systemctl --user` fails while the transport starts, stops, backs up, restores or clears the
+  homeserver, the error and the clear's report carry the program's exit code and the last lines it wrote, at most
+  8 lines and 2 KiB with the cut said, each secret it could repeat (the registration token, the administrator's
+  new password, the run's own values) replaced by `<withheld>`. Before, they said only that it failed.
 - The packages install the transport as `/usr/libexec/porelo/adapters/matrix/adapter`, where Porelo finds an adapter
   by the name its `describe` answers, instead of `/usr/libexec/porelo/transports/porelo-message-transport-matrix`,
   which Porelo no longer reads; the homeserver's unit runs `homeserver-token` from the new path. The package names

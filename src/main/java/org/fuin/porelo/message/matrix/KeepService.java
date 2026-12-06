@@ -347,19 +347,20 @@ final class KeepService {
                 Files.createDirectories(state);
                 made.addAll(copyContents(positions, state));
             }
-            final int exit;
+            final Ran ran;
             try (Progress progress = this.progress.get()) {
                 progress.phase("waiting for the homeserver restore run");
-                exit =
+                ran =
                         unit.runOnce(
                                 List.of("--restore-backup", "--execute", "server shutdown"),
-                                Map.of());
+                                Map.of(),
+                                List.of());
             }
-            if (exit != 0) {
+            if (!ran.ok()) {
                 throw new Failure(
                         Exit.CONFIG,
-                        "the homeserver's restore run answered "
-                                + exit
+                        "the homeserver's restore run "
+                                + ran.failure()
                                 + "; nothing is kept of it");
             }
             final Path marker = state.resolve(Keep.MARKER);

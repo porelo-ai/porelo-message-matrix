@@ -32,9 +32,6 @@ final class PodmanUnit implements Unit {
     /** The image as the unit names it: by digest, so a run of its own is the same version. */
     private static final Pattern IMAGE = Pattern.compile("\\S+@sha256:[0-9a-f]{64}");
 
-    /** A restore of a database of some weeks, with the image pulled already, takes seconds. */
-    private static final Duration RUN_TIMEOUT = Duration.ofSeconds(300);
-
     private static final Duration DIAGNOSTIC_TIMEOUT = Duration.ofSeconds(3);
 
     private static final Duration CLEANUP_RESERVE = Duration.ofMillis(100);
@@ -306,41 +303,56 @@ final class PodmanUnit implements Unit {
     @Override
     public void start() throws Failure {
         // Enabled, not only started: it then comes back after a boot without anybody logging in.
-        LocalHomeserver.systemctl(session(), "enable", "--now", LocalHomeserver.UNIT)
-                .orElseThrow(
-                        () ->
-                                new Failure(
-                                        Exit.CONFIG,
-                                        "systemctl --user enable --now "
-                                                + LocalHomeserver.UNIT
-                                                + " failed"));
+        final Ran ran =
+                LocalHomeserver.systemctlChange(
+                        session(), withheld(List.of()), "enable", "--now", LocalHomeserver.UNIT);
+        if (!ran.ok()) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "systemctl --user enable --now "
+                            + LocalHomeserver.UNIT
+                            + " failed, "
+                            + ran.failure());
+        }
     }
 
     @Override
     public void stop() throws Failure {
-        LocalHomeserver.systemctl(session(), "stop", LocalHomeserver.UNIT)
-                .orElseThrow(
-                        () ->
-                                new Failure(
-                                        Exit.CONFIG,
-                                        "systemctl --user stop "
-                                                + LocalHomeserver.UNIT
-                                                + " failed"));
+        final Ran ran =
+                LocalHomeserver.systemctlChange(
+                        session(), withheld(List.of()), "stop", LocalHomeserver.UNIT);
+        if (!ran.ok()) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "systemctl --user stop " + LocalHomeserver.UNIT + " failed, " + ran.failure());
+        }
     }
 
     @Override
     public boolean hasDatabase() throws Failure {
-        return podman(session(), List.of("volume", "exists", LocalHomeserver.VOLUME), Map.of())
-                == 0;
+        return LocalHomeserver.podman(
+                        session(),
+                        List.of("volume", "exists", LocalHomeserver.VOLUME),
+                        Map.of(),
+                        withheld(List.of()))
+                .ok();
     }
 
     @Override
     public void removeDatabase() throws Failure {
-        if (podman(session(), List.of("volume", "rm", "-f", LocalHomeserver.VOLUME), Map.of())
-                != 0) {
+        final Ran ran =
+                LocalHomeserver.podman(
+                        session(),
+                        List.of("volume", "rm", "-f", LocalHomeserver.VOLUME),
+                        Map.of(),
+                        withheld(List.of()));
+        if (!ran.ok()) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the podman volume " + LocalHomeserver.VOLUME + " could not be removed");
+                    "the podman volume "
+                            + LocalHomeserver.VOLUME
+                            + " could not be removed: podman "
+                            + ran.failure());
         }
     }
 
@@ -352,17 +364,29 @@ final class PodmanUnit implements Unit {
             throw new Failure(
                     Exit.TEMPORARY, "the homeserver " + LocalHomeserver.UNIT + " is not running");
         }
-        if (podman(session(), List.of("kill", "--signal", "USR2", "--cidfile=" + cid), Map.of())
-                != 0) {
+        final Ran ran =
+                LocalHomeserver.podman(
+                        session(),
+                        List.of("kill", "--signal", "USR2", "--cidfile=" + cid),
+                        Map.of(),
+                        withheld(List.of()));
+        if (!ran.ok()) {
             throw new Failure(
                     Exit.TEMPORARY,
-                    "the homeserver " + LocalHomeserver.UNIT + " could not be asked for a backup");
+                    "the homeserver "
+                            + LocalHomeserver.UNIT
+                            + " could not be asked for a backup: podman "
+                            + ran.failure());
         }
     }
 
     @Override
-    public int runOnce(final List<String> args, final Map<String, String> secrets) throws Failure {
-        return podman(
+    public Ran runOnce(
+            final List<String> args, final Map<String, String> secrets, final List<String> withheld)
+            throws Failure {
+        final List<String> secret = new ArrayList<>(withheld);
+        secret.addAll(secrets.values());
+        return LocalHomeserver.podman(
                 session(),
                 command(
                         HomeserverConf.serverName(
@@ -371,7 +395,8 @@ final class PodmanUnit implements Unit {
                         image(),
                         args,
                         secrets.keySet()),
-                secrets);
+                secrets,
+                withheld(secret));
     }
 
     /**
@@ -425,14 +450,8 @@ final class PodmanUnit implements Unit {
     /** The image the installed unit runs, read from the unit itself. */
     private String image() throws Failure {
         final String unit =
-                LocalHomeserver.systemctl(session(), "cat", LocalHomeserver.UNIT)
-                        .orElseThrow(
-                                () ->
-                                        new Failure(
-                                                Exit.CONFIG,
-                                                "systemctl --user cat "
-                                                        + LocalHomeserver.UNIT
-                                                        + " failed"));
+                LocalHomeserver.systemctlRead(
+                        session(), withheld(List.of()), "cat", LocalHomeserver.UNIT);
         final Set<String> images = new TreeSet<>();
         final Matcher m = IMAGE.matcher(unit);
         while (m.find()) {
@@ -451,38 +470,7 @@ final class PodmanUnit implements Unit {
         return images.iterator().next();
     }
 
-    /**
-     * Runs podman with what it is given in its environment beside the account's, output dropped.
-     */
-    private static int podman(
-            final UserSession session, final List<String> args, final Map<String, String> secrets)
-            throws Failure {
-        final List<String> command = new ArrayList<>(List.of("podman"));
-        command.addAll(args);
-        final ProcessBuilder builder =
-                session.command(command)
-                        .redirectErrorStream(true)
-                        .redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        builder.environment().putAll(secrets);
-        try {
-            final Duration runTimeout = Limits.machines(RUN_TIMEOUT);
-            final Process process = builder.start();
-            if (!process.waitFor(runTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-                throw new Failure(
-                        Exit.TEMPORARY,
-                        "podman "
-                                + args.getFirst()
-                                + " did not end within "
-                                + runTimeout.toSeconds()
-                                + " s");
-            }
-            return process.exitValue();
-        } catch (final IOException ex) {
-            throw new Failure(Exit.CONFIG, "cannot run podman: " + ex.getMessage(), ex);
-        } catch (final InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new Failure(Exit.TEMPORARY, "interrupted while running podman", ex);
-        }
+    private List<String> withheld(final java.util.Collection<String> more) throws Failure {
+        return UserSession.withheld(env, more);
     }
 }

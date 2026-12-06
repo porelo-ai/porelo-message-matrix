@@ -119,7 +119,7 @@ final class LogRedactor {
         return false;
     }
 
-    private static boolean containsSecretWindow(final String form, final String secret) {
+    static boolean containsSecretWindow(final String form, final String secret) {
         if (secret.isEmpty()) {
             return false;
         }

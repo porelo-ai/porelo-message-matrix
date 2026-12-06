@@ -199,13 +199,13 @@ final class Keep {
             final PrintStream err)
             throws Failure {
         final String password = Accounts.password();
-        final int exit;
+        final Ran ran;
         try (Progress progress = new Progress(err)) {
             progress.phase("stopping the restored homeserver");
             unit.stop();
             try {
                 progress.phase("waiting for the homeserver administrator reset run");
-                exit =
+                ran =
                         unit.runOnce(
                                 List.of(),
                                 Map.of(
@@ -214,20 +214,21 @@ final class Keep {
                                                 + Administrator.ADMIN
                                                 + " "
                                                 + password
-                                                + "\", \"server shutdown\"]"));
+                                                + "\", \"server shutdown\"]"),
+                                List.of(password));
             } finally {
                 progress.phase("starting the restored homeserver");
                 unit.start();
             }
         }
         ReadinessProbe.awaitUp(url, within, env, unit, err, password);
-        if (exit != 0) {
+        if (!ran.ok()) {
             throw new Failure(
                     Exit.CONFIG,
                     "the restored homeserver's administrator '"
                             + Administrator.ADMIN
-                            + "' could not be taken back: its run answered "
-                            + exit);
+                            + "' could not be taken back: its run "
+                            + ran.failure());
         }
         final Accounts.Session session = Accounts.alone(nobody, Administrator.ADMIN, password);
         try {

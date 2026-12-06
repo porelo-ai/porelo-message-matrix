@@ -87,7 +87,10 @@ class LocalHomeserverTest {
                     }
 
                     @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
                         throw new AssertionError("setup must not run the homeserver directly");
                     }
                 };

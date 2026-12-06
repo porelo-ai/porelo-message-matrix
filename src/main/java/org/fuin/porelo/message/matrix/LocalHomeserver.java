@@ -11,6 +11,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -99,5 +100,50 @@ final class LocalHomeserver {
             Thread.currentThread().interrupt();
             throw new Failure(Exit.TEMPORARY, "interrupted while running systemctl", ex);
         }
+    }
+
+    /** A restore of a database of some weeks, with the image pulled already, takes seconds. */
+    private static final Duration RUN_TIMEOUT = Duration.ofSeconds(300);
+
+    /** Past the unit's own start limit of 300 s, so systemd's words for a slow start come first. */
+    private static final Duration SYSTEMCTL_TIMEOUT = Duration.ofSeconds(360);
+
+    /**
+     * Runs podman in {@code session} with {@code secrets} beside the session's environment,
+     * answering how it ended in its own words, with {@code withheld} replaced.
+     */
+    static Ran podman(
+            final UserSession session,
+            final List<String> args,
+            final Map<String, String> secrets,
+            final List<String> withheld)
+            throws Failure {
+        final List<String> command = new ArrayList<>(List.of("podman"));
+        command.addAll(args);
+        return session.run(command, secrets, Limits.machines(RUN_TIMEOUT), withheld);
+    }
+
+    /**
+     * {@code systemctl --user} changing the unit, answering how it ended in its own words, with
+     * {@code withheld} replaced.
+     */
+    static Ran systemctlChange(
+            final UserSession session, final List<String> withheld, final String... args)
+            throws Failure {
+        final List<String> command = new ArrayList<>(List.of("systemctl", "--user"));
+        command.addAll(List.of(args));
+        return session.run(command, Map.of(), Limits.machines(SYSTEMCTL_TIMEOUT), withheld);
+    }
+
+    /**
+     * What {@code systemctl --user} answers to a question about the unit; a failure carries its
+     * exit code and its own words, with {@code withheld} replaced.
+     */
+    static String systemctlRead(
+            final UserSession session, final List<String> withheld, final String... args)
+            throws Failure {
+        final List<String> command = new ArrayList<>(List.of("systemctl", "--user"));
+        command.addAll(List.of(args));
+        return session.read(command, Limits.machines(RUN_TIMEOUT), withheld);
     }
 }

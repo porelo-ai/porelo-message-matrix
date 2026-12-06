@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -129,6 +130,209 @@ class UserSessionTest {
         assertThat(found.command().getFirst())
                 .as("the stand-in, found past the empty and relative entries")
                 .isEqualTo(dir.resolve("bin").resolve("podman").toString());
+    }
+
+    @Test
+    @DisplayName("A clear that podman refuses reports podman's exit code and its own words")
+    void aClearReportsWhatPodmanSaid() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "\"volume rm\"*) echo 'Error: volume porelo-homeserver is being used by the"
+                        + " following container: 1a2b' >&2; exit 2 ;;");
+
+        clear(session());
+
+        assertThat(said())
+                .as("the clear's report")
+                .contains("exited 2")
+                .contains("is being used by the following container: 1a2b");
+    }
+
+    @Test
+    @DisplayName("A clear that systemctl refuses reports systemctl's exit code and its own words")
+    void aClearReportsWhatSystemctlSaid() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) echo loaded ;; \"--user disable\"*) echo 'Failed to disable"
+                        + " unit: Access denied' >&2; exit 1 ;;");
+
+        clear(session());
+
+        assertThat(said())
+                .as("the clear's report")
+                .contains("exited 1")
+                .contains("Failed to disable unit: Access denied");
+    }
+
+    @Test
+    @DisplayName("A registration token podman repeats is withheld from the report")
+    void aTokenRepeatedByPodmanIsWithheld() throws Exception {
+        final Map<String, String> env = session();
+        final Path token = HomeserverToken.file(env);
+        Files.createDirectories(token.getParent());
+        Files.writeString(token, "token-marker-9c2d\n");
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "\"volume rm\"*) read -r t < '"
+                        + token
+                        + "'; echo \"cannot remove, token $t\" >&2; exit 2 ;;");
+
+        clear(env);
+
+        assertThat(said())
+                .as("the clear's report")
+                .contains("exited 2", "cannot remove, token <withheld>")
+                .doesNotContain("token-marker-9c2d");
+    }
+
+    @Test
+    @DisplayName("Output past the bound is cut from its start, and the cut is said")
+    void longOutputIsCutAndTheCutSaid() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "\"volume rm\"*) i=0; while [ $i -lt 40 ]; do echo \"line $i\" >&2;"
+                        + " i=$((i+1)); done; exit 2 ;;");
+
+        clear(session());
+
+        assertThat(said())
+                .as("the clear's report")
+                .contains("(earlier output cut)", "line 39")
+                .doesNotContain("line 0 ");
+    }
+
+    @Test
+    @DisplayName("A database podman will not remove fails with podman's exit code and words")
+    void aRemovalPodmanRefusesSaysWhy() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "\"volume rm\"*) echo 'Error: volume porelo-homeserver is being used by the"
+                        + " following container: 1a2b' >&2; exit 2 ;;");
+        final PodmanUnit unit = new PodmanUnit(session());
+
+        assertThatThrownBy(unit::removeDatabase)
+                .as("the removal's failure")
+                .hasMessageContaining("exited 2")
+                .hasMessageContaining("is being used by the following container: 1a2b");
+    }
+
+    @Test
+    @DisplayName("A secret a run was given and repeats is withheld from what it said")
+    void aSecretARunRepeatsIsWithheld() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "run*) echo \"reset failed for password $RESET_PASSWORD\" >&2; exit 3 ;;");
+
+        final Ran ran =
+                UserSession.of(session())
+                        .run(
+                                List.of("podman", "run"),
+                                Map.of("RESET_PASSWORD", "q9-marker-71aa"),
+                                java.time.Duration.ofSeconds(30),
+                                List.of("q9-marker-71aa"));
+
+        assertThat(ran.failure())
+                .as("what the run said")
+                .isEqualTo("exited 3: reset failed for password <withheld>");
+    }
+
+    @Test
+    @DisplayName("Output with no line end, cut through a secret, shows no piece of it")
+    void aLongLineCutThroughASecretShowsNoPiece() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "run*) y=; i=0; while [ $i -lt 2040 ]; do y=\"${y}y\"; i=$((i+1)); done;"
+                        + " printf 'x%s%s' \"$RESET_PASSWORD\" \"$y\" >&2; exit 3 ;;");
+
+        final Ran ran = run("password-marker-0123456789");
+
+        assertThat(ran.failure())
+                .as("what the run said")
+                .startsWith("exited 3: (earlier output cut)")
+                .doesNotContain("3456789");
+    }
+
+    @Test
+    @DisplayName("A secret with a control character inside it is withheld all the same")
+    void aSecretBrokenByAControlIsWithheld() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "run*) printf 'reset with %s\\033[0m%s\\n' \"${RESET_PASSWORD%%-*}\""
+                        + " \"-${RESET_PASSWORD#*-}\" >&2; exit 3 ;;");
+
+        final Ran ran = run("password-marker71aa");
+
+        assertThat(ran.failure()).as("what the run said").doesNotContain("marker71aa");
+    }
+
+    @Test
+    @DisplayName("A line holding a piece of a secret is withheld whole")
+    void aPieceOfASecretIsWithheld() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "run*) echo \"reset with ${RESET_PASSWORD%????}...\" >&2; exit 3 ;;");
+
+        final Ran ran = run("password-marker-71aa");
+
+        assertThat(ran.failure()).as("what the run said").doesNotContain("password-marker");
+    }
+
+    @Test
+    @DisplayName("A run that does not end says what it wrote before it was stopped")
+    void aRunThatDoesNotEndSaysWhatItWrote() throws Exception {
+        standIn(
+                dir.resolve("bin").resolve("podman"),
+                "podman",
+                "run*) echo 'stuck in step 3' >&2; while :; do :; done ;;");
+
+        assertThatThrownBy(
+                        () ->
+                                UserSession.of(session())
+                                        .run(
+                                                List.of("podman", "run"),
+                                                Map.of(),
+                                                java.time.Duration.ofSeconds(1),
+                                                List.of()))
+                .as("the run given up")
+                .hasMessageContaining("did not end")
+                .hasMessageContaining("stuck in step 3");
+    }
+
+    @Test
+    @DisplayName("A registration token that cannot be read fails loudly, never unwithheld")
+    void anUnreadableTokenFails() throws Exception {
+        final Map<String, String> env = session();
+        Files.createDirectories(HomeserverToken.file(env));
+
+        assertThatThrownBy(() -> UserSession.withheld(env, List.of()))
+                .as("a token that is there but cannot be read")
+                .isInstanceOf(Failure.class);
+    }
+
+    /** One {@code podman run} of the stand-in, given {@code password} and told to withhold it. */
+    private Ran run(final String password) throws Exception {
+        return UserSession.of(session())
+                .run(
+                        List.of("podman", "run"),
+                        Map.of("RESET_PASSWORD", password),
+                        java.time.Duration.ofSeconds(30),
+                        List.of(password));
+    }
+
+    /** The test's environment with a user session of its own. */
+    private Map<String, String> session() throws IOException {
+        final Map<String, String> env = environment();
+        env.put("XDG_RUNTIME_DIR", Files.createDirectories(dir.resolve("runtime")).toString());
+        return env;
     }
 
     /**

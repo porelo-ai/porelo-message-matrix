@@ -363,9 +363,12 @@ class KeepServiceTest extends KeepFixture {
         final KeepTest.StandIn failing =
                 new KeepTest.StandIn() {
                     @Override
-                    public int runOnce(final List<String> args, final Map<String, String> secrets) {
+                    public Ran runOnce(
+                            final List<String> args,
+                            final Map<String, String> secrets,
+                            final List<String> withheld) {
                         stuck.toFile().setWritable(false);
-                        return 1;
+                        return new Ran(1, "");
                     }
                 };
         try {

@@ -41,8 +41,13 @@ interface Unit {
     /**
      * One run of the homeserver's program on its database and backup directory, with registration
      * off and no port published, while the unit is stopped. The arguments end it; the values in
-     * {@code secrets} reach it through the environment only, and its output, which may repeat them,
-     * is discarded. Answers its exit code.
+     * {@code secrets} reach it through the environment only. Answers how it ended in its own words,
+     * with the values of {@code secrets} and every one of {@code withheld} replaced, since its
+     * output may repeat them.
      */
-    int runOnce(java.util.List<String> args, Map<String, String> secrets) throws Failure;
+    Ran runOnce(
+            java.util.List<String> args,
+            Map<String, String> secrets,
+            java.util.List<String> withheld)
+            throws Failure;
 }

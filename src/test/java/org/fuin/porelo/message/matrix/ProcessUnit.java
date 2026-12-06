@@ -169,7 +169,9 @@ final class ProcessUnit implements Unit, AutoCloseable {
     }
 
     @Override
-    public int runOnce(final List<String> args, final Map<String, String> secrets) throws Failure {
+    public Ran runOnce(
+            final List<String> args, final Map<String, String> secrets, final List<String> withheld)
+            throws Failure {
         runs++;
         if (active()) {
             throw new IllegalStateException("a run of its own while the homeserver runs");
@@ -183,7 +185,7 @@ final class ProcessUnit implements Unit, AutoCloseable {
                 run.destroyForcibly().waitFor();
                 throw new Failure(Exit.TEMPORARY, "the run did not end");
             }
-            return run.exitValue();
+            return new Ran(run.exitValue(), "");
         } catch (final IOException ex) {
             throw new Failure(Exit.CONFIG, "cannot run " + binary + ": " + ex.getMessage(), ex);
         } catch (final InterruptedException ex) {

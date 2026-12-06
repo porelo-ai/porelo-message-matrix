@@ -7,6 +7,7 @@ import static org.fuin.porelo.message.matrix.LocalHomeserver.UNIT;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.VOLUME;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.cidFile;
 import static org.fuin.porelo.message.matrix.LocalHomeserver.systemctl;
+import static org.fuin.porelo.message.matrix.LocalHomeserver.systemctlChange;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,6 +33,7 @@ final class HomeserverClear {
         // Before anything is asked or deleted: without the account's session nothing is touched.
         final UserSession session = UserSession.of(env);
         final ClearReport report = new ClearReport();
+        final List<String> withheld = UserSession.withheld(env, List.of());
         final boolean installed =
                 systemctl(session, "show", UNIT, "-p", "LoadState", "--value")
                         .filter(state -> state.strip().equals("loaded"))
@@ -40,38 +42,41 @@ final class HomeserverClear {
             final boolean enabled = systemctl(session, "is-enabled", "-q", UNIT).isPresent();
             final boolean active = systemctl(session, "is-active", "-q", UNIT).isPresent();
             if (enabled || active) {
-                if (systemctl(session, "disable", "--now", UNIT).isPresent()) {
+                final Ran disabled = systemctlChange(session, withheld, "disable", "--now", UNIT);
+                if (disabled.ok()) {
                     report.removed("the homeserver: " + UNIT + " stopped and disabled");
                 } else {
                     report.kept(
                             "the homeserver " + UNIT,
-                            "systemctl --user disable --now " + UNIT + " failed");
+                            "systemctl --user disable --now "
+                                    + UNIT
+                                    + " failed, "
+                                    + disabled.failure());
                 }
             }
         }
-        try {
-            // Only the unit's own container, by the id podman gave it: one somebody else named so
-            // is not ours.
-            // The unit's stop removes it already; this catches one a crash left behind.
-            final @Nullable Path cid = cidFile(env);
-            if (cid != null && Files.isRegularFile(cid)) {
-                if (podman(session, "rm", "-f", "-v", "-i", "--cidfile=" + cid) == 0) {
-                    report.removed("the container " + CONTAINER);
-                } else {
-                    report.kept("the container " + CONTAINER, "podman rm failed");
-                }
+        // Only the unit's own container, by the id podman gave it: one somebody else named so
+        // is not ours.
+        // The unit's stop removes it already; this catches one a crash left behind.
+        final @Nullable Path cid = cidFile(env);
+        if (cid != null && Files.isRegularFile(cid)) {
+            final Ran removed =
+                    podman(session, withheld, "rm", "-f", "-v", "-i", "--cidfile=" + cid);
+            if (removed.ok()) {
+                report.removed("the container " + CONTAINER);
+            } else {
+                report.kept("the container " + CONTAINER, "podman rm failed, " + removed.failure());
             }
-            if (podman(session, "volume", "exists", VOLUME) == 0) {
-                if (podman(session, "volume", "rm", "-f", VOLUME) == 0) {
-                    report.removed("the homeserver's database, the podman volume " + VOLUME);
-                } else {
-                    report.kept("the podman volume " + VOLUME, "podman volume rm failed");
-                }
+        }
+        if (podman(session, withheld, "volume", "exists", VOLUME).ok()) {
+            final Ran removed = podman(session, withheld, "volume", "rm", "-f", VOLUME);
+            if (removed.ok()) {
+                report.removed("the homeserver's database, the podman volume " + VOLUME);
+            } else {
+                report.kept(
+                        "the podman volume " + VOLUME,
+                        "podman volume rm failed, " + removed.failure());
             }
-        } catch (final IOException ex) {
-            report.kept(
-                    "the homeserver's container and database",
-                    "cannot run podman: " + ex.getMessage());
         }
         final Path backups = Keep.backups(env);
         if (Files.isDirectory(backups)) {
@@ -161,21 +166,10 @@ final class HomeserverClear {
         }
     }
 
-    /** Runs podman, answering its exit code. */
-    private static int podman(final UserSession session, final String... args)
-            throws IOException, Failure {
-        final List<String> command = new ArrayList<>(List.of("podman"));
-        command.addAll(List.of(args));
-        try {
-            final Process process =
-                    session.command(command)
-                            .redirectErrorStream(true)
-                            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                            .start();
-            return process.waitFor();
-        } catch (final InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new Failure(Exit.TEMPORARY, "interrupted while running podman", ex);
-        }
+    /** Runs podman with nothing beside the session's environment. */
+    private static Ran podman(
+            final UserSession session, final List<String> withheld, final String... args)
+            throws Failure {
+        return LocalHomeserver.podman(session, List.of(args), Map.of(), withheld);
     }
 }
