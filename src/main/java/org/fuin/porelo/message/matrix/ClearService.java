@@ -182,7 +182,7 @@ final class ClearService {
                 throw failure;
             }
             report.kept(
-                    "this login's accounts on " + url,
+                    "this login's accounts on " + Config.shown(url),
                     "the homeserver had let this login go already: " + refused.getMessage());
             return report.answer();
         }

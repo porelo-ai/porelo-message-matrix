@@ -154,6 +154,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- A homeserver URL, in `PORELO_MATRIX_HOMESERVER` or a project's `homeserver` setting, with user-info, a query or a
+  fragment is refused with 78, since a credential written there would travel along, and no refusal or error shows
+  the URL with them or quotes text that is not a URL; before, such a URL was accepted and every message printed it
+  whole. The two settings are checked by one rule.
+
 - No text of the transport's own values shows a credential any more, so a log line or a failed test report never
   carries one: the local homeserver's start result names its registration token only as set or blank, a verb's
   input names its variables without their values, an admin-room reply names its events without the body that may

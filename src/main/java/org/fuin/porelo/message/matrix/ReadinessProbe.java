@@ -153,7 +153,11 @@ final class ReadinessProbe {
     }
 
     private static String timeout(final URI url, final Duration within) {
-        return "the homeserver at " + url + " did not answer within " + within.toSeconds() + " s";
+        return "the homeserver at "
+                + Config.shown(url)
+                + " did not answer within "
+                + within.toSeconds()
+                + " s";
     }
 
     private static boolean answersWithin(

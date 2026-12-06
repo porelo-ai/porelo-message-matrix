@@ -283,17 +283,26 @@ final class MatrixClient {
             // presents it may not be the homeserver. Retrying would only send the token again.
             throw new Failure(
                     Exit.CONFIG,
-                    "homeserver " + config.homeserver() + " is not trusted: " + ex.getMessage(),
+                    "homeserver "
+                            + Config.shown(config.homeserver())
+                            + " is not trusted: "
+                            + ex.getMessage(),
                     ex);
         } catch (final SocketWire.ForeignListener ex) {
             throw new Failure(
                     Exit.CONFIG,
-                    "homeserver " + config.homeserver() + " is not trusted: " + ex.getMessage(),
+                    "homeserver "
+                            + Config.shown(config.homeserver())
+                            + " is not trusted: "
+                            + ex.getMessage(),
                     ex);
         } catch (final IOException ex) {
             throw new Failure(
                     Exit.TEMPORARY,
-                    "homeserver " + config.homeserver() + " not reachable: " + cause(ex),
+                    "homeserver "
+                            + Config.shown(config.homeserver())
+                            + " not reachable: "
+                            + cause(ex),
                     ex);
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();

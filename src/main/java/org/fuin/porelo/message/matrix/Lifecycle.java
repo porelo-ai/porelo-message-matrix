@@ -75,7 +75,7 @@ final class Lifecycle {
             throw new Failure(
                     Exit.CONFIG,
                     "the project may reach only this machine's loopback, and its homeserver is "
-                            + settings.homeserver());
+                            + Config.shown(settings.homeserver()));
         }
         // After setup, the verbs reach the homeserver Porelo kept from it, which must be loopback
         // too.
@@ -86,7 +86,7 @@ final class Lifecycle {
                 throw new Failure(
                         Exit.CONFIG,
                         "the project may reach only this machine's loopback, and its homeserver is "
-                                + url);
+                                + Config.shown(url));
             }
         }
         final Held held = Held.from(env);

@@ -39,7 +39,7 @@ The keys, on stdin or in the environment when secrets are passed there:
 
 | Variable | What |
 |---|---|
-| `PORELO_MATRIX_HOMESERVER` | The homeserver's URL: `https`, `http` only on this machine's loopback (78 otherwise), or `unix:<absolute path>` for a Unix socket |
+| `PORELO_MATRIX_HOMESERVER` | The homeserver's URL: `https`, `http` only on this machine's loopback (78 otherwise), or `unix:<absolute path>` for a Unix socket; with no user-info, query or fragment (78), and no message shows them |
 | `PORELO_MATRIX_ACCESS_TOKEN` | The account the transport acts as: a task's, or for `poll` the project's relay |
 | `PORELO_MATRIX_CA_FILE` | PEM certificates trusted besides the built-in authorities |
 | `PORELO_MATRIX_TLS_VERIFY` | `on` (default) or `off`, for development only; `off` warns on stderr at every start |
@@ -258,7 +258,8 @@ On a start timeout of the local homeserver, its last error is filtered:
 
 - **Settings:**
   - `homeserver`: a central homeserver; requires `room`; `https`, loopback `http`, or `unix:<absolute path>`;
-    a relative socket path is refused with 78.
+    a relative socket path, and a URL with user-info, a query or a fragment, are refused with 78, and no
+    message shows them.
   - `room`: an alias `#local:server` or a room id, required with `homeserver` and refused without it.
   - `ca_file`: absolute, or `~/…` in the running account's home.
   - `tls_verify`: `on`/`off`.

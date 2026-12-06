@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -131,35 +130,7 @@ record Settings(
         if (value.isMissingNode() || value.isNull()) {
             return null;
         }
-        final String text = value.asText("");
-        try {
-            final URI uri =
-                    new URI(text.endsWith("/") ? text.substring(0, text.length() - 1) : text);
-            if ("unix".equals(uri.getScheme())) {
-                return Config.socket(uri, "the project's homeserver");
-            }
-            if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
-                    || uri.getHost() == null) {
-                throw new Failure(
-                        Exit.CONFIG,
-                        "the project's homeserver must be an http or https URL, not '"
-                                + text
-                                + "'");
-            }
-            // Accounts' tokens and passwords travel to it: in the clear only where they never leave
-            // this machine.
-            if ("http".equals(uri.getScheme()) && !Lifecycle.loopback(uri)) {
-                throw new Failure(
-                        Exit.CONFIG,
-                        "the project's homeserver "
-                                + text
-                                + " is plain http on another host, where"
-                                + " tokens and passwords would travel readable; use https, or http only on this machine's loopback");
-            }
-            return uri;
-        } catch (final URISyntaxException ex) {
-            throw new Failure(Exit.CONFIG, "the project's homeserver is not a URL: " + text, ex);
-        }
+        return Config.homeserver(value.asText(""), "the project's homeserver");
     }
 
     /** These settings with any {@code ~/} paths resolved in the running account's home. */

@@ -88,7 +88,7 @@ final class SettingsService {
             if (homeserver != null && !Lifecycle.loopback(homeserver)) {
                 refused.add(
                         "the project may reach only this machine's loopback, and its homeserver is "
-                                + homeserver);
+                                + Config.shown(homeserver));
             }
         } catch (final Failure failure) {
             // Said already by the general check.

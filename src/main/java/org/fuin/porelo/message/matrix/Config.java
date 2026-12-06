@@ -80,42 +80,58 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
                 "on".equals(verify));
     }
 
-    /**
-     * The homeserver's URL as Porelo passes it: {@code https}, or {@code http} only on this
-     * machine's loopback, since a token travels in every request to it.
-     */
+    /** The homeserver's URL as Porelo passes it in {@value #HOMESERVER}, held to the rule below. */
     static URI homeserver(final String homeserver) throws Failure {
+        return homeserver(homeserver, HOMESERVER);
+    }
+
+    /**
+     * The homeserver {@code setting} names: a Unix socket, https, or http on this machine's
+     * loopback, with no user-info, query or fragment. A refusal names the setting and shows the URL
+     * only as {@link #shown(URI)} does, since what was written may hold a credential.
+     */
+    static URI homeserver(final String text, final String setting) throws Failure {
         final URI uri;
         try {
-            uri =
-                    new URI(
-                            homeserver.endsWith("/")
-                                    ? homeserver.substring(0, homeserver.length() - 1)
-                                    : homeserver);
+            uri = new URI(text.endsWith("/") ? text.substring(0, text.length() - 1) : text);
         } catch (final URISyntaxException ex) {
-            throw new Failure(Exit.CONFIG, HOMESERVER + " is not a URL: " + ex.getMessage(), ex);
+            // Not kept as the cause: its own message quotes the text, which may hold a credential.
+            throw new Failure(
+                    Exit.CONFIG,
+                    setting + " is not a URL: " + ex.getReason() + " at index " + ex.getIndex());
         }
         final String scheme = uri.getScheme();
         if ("unix".equals(scheme)) {
-            return socket(uri, HOMESERVER);
+            return socket(uri, setting);
+        }
+        // A Matrix client's base URL never has them; a credential written there would travel along.
+        if (uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    setting
+                            + " must carry no user-info, query or fragment, which may hold a"
+                            + " credential: "
+                            + shown(uri));
         }
         if (!("http".equals(scheme) || "https".equals(scheme)) || uri.getHost() == null) {
             throw new Failure(
                     Exit.CONFIG,
-                    HOMESERVER
+                    setting
                             + " must be an http or https URL with a host, not '"
-                            + homeserver
+                            + shown(uri)
                             + "'");
         }
-        // The token travels in every request: in the clear only where it never leaves this machine.
+        // Tokens and passwords travel to it: in the clear only where they never leave this machine.
         if ("http".equals(scheme) && !Lifecycle.loopback(uri)) {
             throw new Failure(
                     Exit.CONFIG,
-                    HOMESERVER
+                    setting
                             + " "
-                            + homeserver
-                            + " is plain http on another host, where the token"
-                            + " would travel readable; use https, or http only on this machine's loopback");
+                            + shown(uri)
+                            + " is plain http on another host, where tokens and passwords would"
+                            + " travel readable; use https, or http only on this machine's loopback");
         }
         return uri;
     }
@@ -141,9 +157,13 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
     }
 
     /** The homeserver without user-info, query or fragment, any of which may carry a credential. */
-    private static String shown(final URI homeserver) {
+    static String shown(final URI homeserver) {
+        if ("unix".equals(homeserver.getScheme())) {
+            return "unix:" + homeserver.getRawPath();
+        }
+        // Without a host the rest is no address, and may be a credential pasted in the wrong place.
         if (homeserver.getHost() == null) {
-            return homeserver.getScheme() + ":" + homeserver.getRawPath();
+            return homeserver.getScheme() == null ? "(no URL)" : homeserver.getScheme() + ":";
         }
         return homeserver.getScheme()
                 + "://"
