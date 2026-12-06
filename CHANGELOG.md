@@ -209,6 +209,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A lifecycle verb given the same flag twice, such as `--project a --project b`, stops with 64 instead of acting on
+  the last value.
 - When `systemctl` or `journalctl` cannot give the homeserver's state or log for the startup diagnostic, the
   diagnostic names the tool and why: its exit code, no answer within its limit, more than 1 MiB of output, or a
   start that failed; the startup cause adds why the log could not be read. Before, it said a bare `unknown`.

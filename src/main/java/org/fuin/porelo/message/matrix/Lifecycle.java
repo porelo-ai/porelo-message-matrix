@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URI;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -144,13 +145,18 @@ final class Lifecycle {
         boolean loopbackOnly = false;
         String display = null;
         String login = null;
+        final Set<String> given = new HashSet<>();
         for (int i = 0; i < args.size(); i++) {
             final String arg = args.get(i);
+            // A flag given twice would drop its first value without a word.
+            if (arg.startsWith("--") && !given.add(arg)) {
+                throw usage(verb);
+            }
             if ("--reset".equals(arg) && "join".equals(verb)) {
                 reset = true;
                 continue;
             }
-            if ("--token".equals(arg) && "join".equals(verb) && !token) {
+            if ("--token".equals(arg) && "join".equals(verb)) {
                 token = true;
                 continue;
             }
@@ -166,14 +172,9 @@ final class Lifecycle {
                 case "--project" -> project = name(value, "--project");
                 case "--task" -> task = name(value, "--task");
                 case "--person" -> person = name(value, "--person");
-                case "--login" -> {
-                    if (login != null) {
-                        throw usage(verb);
-                    }
-                    login = Login.name(value);
-                }
+                case "--login" -> login = Login.name(value);
                 case "--display" -> {
-                    if (!("enroll".equals(verb) || "join".equals(verb)) || display != null) {
+                    if (!("enroll".equals(verb) || "join".equals(verb))) {
                         throw usage(verb);
                     }
                     display = display(value);
