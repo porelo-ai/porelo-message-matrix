@@ -209,6 +209,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- When the homeserver's state cannot be read because the verb has no user session or `systemctl` is not on its
+  `PATH`, the startup diagnostic says why after `unknown:` instead of a bare `unknown`.
 - When `systemctl --user show` cannot tell whether the homeserver's unit is installed (no user bus, for one), setup,
   restore, backup and a bare `clear` end 78 with systemctl's exit code and words. Before, the unit counted as not
   installed: setup advised installing the package, and `clear` skipped the unit and went on to remove the database.

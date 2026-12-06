@@ -89,6 +89,10 @@ final class PodmanUnit implements Unit {
 
     @Override
     public String state() {
+        final @Nullable String unreadable = unreadable();
+        if (unreadable != null) {
+            return "unknown: " + unreadable;
+        }
         return diagnostic(
                         List.of(
                                 "systemctl",
@@ -112,6 +116,17 @@ final class PodmanUnit implements Unit {
                                                 "refreshing")
                                         .contains(state))
                 .orElse("unknown");
+    }
+
+    /** Why systemctl cannot be asked in this verb's session, or null when it can. */
+    private @Nullable String unreadable() {
+        try {
+            session().command(List.of("systemctl"));
+            return null;
+        } catch (final Failure failure) {
+            // Names XDG_RUNTIME_DIR or the program not on the PATH: no secret.
+            return failure.getMessage();
+        }
     }
 
     @Override

@@ -363,6 +363,18 @@ class UserSessionTest {
     }
 
     @Test
+    @DisplayName("A state that cannot be read without a session says why")
+    void aStateWithoutASessionSaysWhy() {
+        final PodmanUnit unit = new PodmanUnit(environment());
+
+        assertThat(unit.state())
+                .as("the state the startup diagnostic names")
+                .isEqualTo(
+                        "unknown: the account's own homeserver needs the account's user session:"
+                                + " XDG_RUNTIME_DIR is not set to an absolute path");
+    }
+
+    @Test
     @DisplayName("A unit systemctl does not know reads as not installed, and a clear goes on")
     void aUnitNotFoundIsNotInstalled() throws Exception {
         standIn(
@@ -372,6 +384,17 @@ class UserSessionTest {
 
         assertThat(new PodmanUnit(session()).installed()).as("installed").isFalse();
         assertThat(clear(session())).as("the clear, said: %s", said()).isZero();
+    }
+
+    @Test
+    @DisplayName("A state with systemctl off the PATH says so, and shows no PATH entry")
+    void aStateWithoutSystemctlSaysWhy() throws Exception {
+        final Map<String, String> env = session();
+        env.put("PATH", dir.resolve("elsewhere-path-marker").toString());
+
+        assertThat(new PodmanUnit(env).state())
+                .as("the state the startup diagnostic names")
+                .isEqualTo("unknown: systemctl is not on the PATH the verb was given");
     }
 
     /** The test's environment with a user session of its own. */
