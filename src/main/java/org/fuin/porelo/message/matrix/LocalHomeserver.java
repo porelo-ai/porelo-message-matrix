@@ -83,12 +83,13 @@ final class LocalHomeserver {
         return runtime == null || runtime.isBlank() ? null : Path.of(runtime, UNIT + ".cid");
     }
 
-    /** Runs {@code systemctl --user}, answering its output when it succeeded. */
-    static Optional<String> systemctl(final String... args) throws Failure {
+    /** Runs {@code systemctl --user} in {@code session}, answering its output when it succeeded. */
+    static Optional<String> systemctl(final UserSession session, final String... args)
+            throws Failure {
         final List<String> command = new ArrayList<>(List.of("systemctl", "--user"));
         command.addAll(List.of(args));
         try {
-            final Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            final Process process = session.command(command).redirectErrorStream(true).start();
             final String output =
                     new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             return process.waitFor() == 0 ? Optional.of(output) : Optional.empty();

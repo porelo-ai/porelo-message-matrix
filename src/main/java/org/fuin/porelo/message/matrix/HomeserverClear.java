@@ -29,16 +29,18 @@ final class HomeserverClear {
      * Run again, it finds nothing and says so.
      */
     static ClearReport clear(final Map<String, String> env) throws Failure {
+        // Before anything is asked or deleted: without the account's session nothing is touched.
+        final UserSession session = UserSession.of(env);
         final ClearReport report = new ClearReport();
         final boolean installed =
-                systemctl("show", UNIT, "-p", "LoadState", "--value")
+                systemctl(session, "show", UNIT, "-p", "LoadState", "--value")
                         .filter(state -> state.strip().equals("loaded"))
                         .isPresent();
         if (installed) {
-            final boolean enabled = systemctl("is-enabled", "-q", UNIT).isPresent();
-            final boolean active = systemctl("is-active", "-q", UNIT).isPresent();
+            final boolean enabled = systemctl(session, "is-enabled", "-q", UNIT).isPresent();
+            final boolean active = systemctl(session, "is-active", "-q", UNIT).isPresent();
             if (enabled || active) {
-                if (systemctl("disable", "--now", UNIT).isPresent()) {
+                if (systemctl(session, "disable", "--now", UNIT).isPresent()) {
                     report.removed("the homeserver: " + UNIT + " stopped and disabled");
                 } else {
                     report.kept(
@@ -53,14 +55,14 @@ final class HomeserverClear {
             // The unit's stop removes it already; this catches one a crash left behind.
             final @Nullable Path cid = cidFile(env);
             if (cid != null && Files.isRegularFile(cid)) {
-                if (podman("rm", "-f", "-v", "-i", "--cidfile=" + cid) == 0) {
+                if (podman(session, "rm", "-f", "-v", "-i", "--cidfile=" + cid) == 0) {
                     report.removed("the container " + CONTAINER);
                 } else {
                     report.kept("the container " + CONTAINER, "podman rm failed");
                 }
             }
-            if (podman("volume", "exists", VOLUME) == 0) {
-                if (podman("volume", "rm", "-f", VOLUME) == 0) {
+            if (podman(session, "volume", "exists", VOLUME) == 0) {
+                if (podman(session, "volume", "rm", "-f", VOLUME) == 0) {
                     report.removed("the homeserver's database, the podman volume " + VOLUME);
                 } else {
                     report.kept("the podman volume " + VOLUME, "podman volume rm failed");
@@ -160,12 +162,13 @@ final class HomeserverClear {
     }
 
     /** Runs podman, answering its exit code. */
-    private static int podman(final String... args) throws IOException, Failure {
+    private static int podman(final UserSession session, final String... args)
+            throws IOException, Failure {
         final List<String> command = new ArrayList<>(List.of("podman"));
         command.addAll(List.of(args));
         try {
             final Process process =
-                    new ProcessBuilder(command)
+                    session.command(command)
                             .redirectErrorStream(true)
                             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                             .start();

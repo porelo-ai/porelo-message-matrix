@@ -56,6 +56,11 @@ final class PodmanUnit implements Unit {
         this.rootControl = rootControl;
     }
 
+    /** The account's session as the verb was given it, asked anew at every launch. */
+    private UserSession session() throws Failure {
+        return UserSession.of(env);
+    }
+
     /** Verifies the ownership and permissions of a diagnostic session launcher's path. */
     @FunctionalInterface
     interface RootControl {
@@ -65,14 +70,16 @@ final class PodmanUnit implements Unit {
 
     @Override
     public boolean installed() throws Failure {
-        return LocalHomeserver.systemctl("show", LocalHomeserver.UNIT, "-p", "LoadState", "--value")
+        return LocalHomeserver.systemctl(
+                        session(), "show", LocalHomeserver.UNIT, "-p", "LoadState", "--value")
                 .filter(state -> state.strip().equals("loaded"))
                 .isPresent();
     }
 
     @Override
     public boolean active() throws Failure {
-        return LocalHomeserver.systemctl("is-active", "-q", LocalHomeserver.UNIT).isPresent();
+        return LocalHomeserver.systemctl(session(), "is-active", "-q", LocalHomeserver.UNIT)
+                .isPresent();
     }
 
     @Override
@@ -172,10 +179,12 @@ final class PodmanUnit implements Unit {
         try {
             invocation = diagnosticCommand(command, Path.of("/usr/bin/setsid"), rootControl);
             process =
-                    new ProcessBuilder(invocation)
+                    session()
+                            .command(invocation)
                             .redirectError(ProcessBuilder.Redirect.DISCARD)
                             .start();
-        } catch (final IOException ex) {
+        } catch (final IOException | Failure ex) {
+            // A diagnostic only adds to a report: without the session there is nothing to add.
             return Optional.empty();
         }
         final long deadline = System.nanoTime() + Limits.machines(DIAGNOSTIC_TIMEOUT).toNanos();
@@ -297,7 +306,7 @@ final class PodmanUnit implements Unit {
     @Override
     public void start() throws Failure {
         // Enabled, not only started: it then comes back after a boot without anybody logging in.
-        LocalHomeserver.systemctl("enable", "--now", LocalHomeserver.UNIT)
+        LocalHomeserver.systemctl(session(), "enable", "--now", LocalHomeserver.UNIT)
                 .orElseThrow(
                         () ->
                                 new Failure(
@@ -309,7 +318,7 @@ final class PodmanUnit implements Unit {
 
     @Override
     public void stop() throws Failure {
-        LocalHomeserver.systemctl("stop", LocalHomeserver.UNIT)
+        LocalHomeserver.systemctl(session(), "stop", LocalHomeserver.UNIT)
                 .orElseThrow(
                         () ->
                                 new Failure(
@@ -321,12 +330,14 @@ final class PodmanUnit implements Unit {
 
     @Override
     public boolean hasDatabase() throws Failure {
-        return podman(List.of("volume", "exists", LocalHomeserver.VOLUME), Map.of()) == 0;
+        return podman(session(), List.of("volume", "exists", LocalHomeserver.VOLUME), Map.of())
+                == 0;
     }
 
     @Override
     public void removeDatabase() throws Failure {
-        if (podman(List.of("volume", "rm", "-f", LocalHomeserver.VOLUME), Map.of()) != 0) {
+        if (podman(session(), List.of("volume", "rm", "-f", LocalHomeserver.VOLUME), Map.of())
+                != 0) {
             throw new Failure(
                     Exit.CONFIG,
                     "the podman volume " + LocalHomeserver.VOLUME + " could not be removed");
@@ -341,7 +352,8 @@ final class PodmanUnit implements Unit {
             throw new Failure(
                     Exit.TEMPORARY, "the homeserver " + LocalHomeserver.UNIT + " is not running");
         }
-        if (podman(List.of("kill", "--signal", "USR2", "--cidfile=" + cid), Map.of()) != 0) {
+        if (podman(session(), List.of("kill", "--signal", "USR2", "--cidfile=" + cid), Map.of())
+                != 0) {
             throw new Failure(
                     Exit.TEMPORARY,
                     "the homeserver " + LocalHomeserver.UNIT + " could not be asked for a backup");
@@ -351,6 +363,7 @@ final class PodmanUnit implements Unit {
     @Override
     public int runOnce(final List<String> args, final Map<String, String> secrets) throws Failure {
         return podman(
+                session(),
                 command(
                         HomeserverConf.serverName(
                                 HomeserverConf.directory(env).resolve("homeserver.conf")),
@@ -412,7 +425,7 @@ final class PodmanUnit implements Unit {
     /** The image the installed unit runs, read from the unit itself. */
     private String image() throws Failure {
         final String unit =
-                LocalHomeserver.systemctl("cat", LocalHomeserver.UNIT)
+                LocalHomeserver.systemctl(session(), "cat", LocalHomeserver.UNIT)
                         .orElseThrow(
                                 () ->
                                         new Failure(
@@ -441,12 +454,13 @@ final class PodmanUnit implements Unit {
     /**
      * Runs podman with what it is given in its environment beside the account's, output dropped.
      */
-    private static int podman(final List<String> args, final Map<String, String> secrets)
+    private static int podman(
+            final UserSession session, final List<String> args, final Map<String, String> secrets)
             throws Failure {
         final List<String> command = new ArrayList<>(List.of("podman"));
         command.addAll(args);
         final ProcessBuilder builder =
-                new ProcessBuilder(command)
+                session.command(command)
                         .redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.DISCARD);
         builder.environment().putAll(secrets);

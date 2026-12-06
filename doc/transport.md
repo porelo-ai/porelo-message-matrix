@@ -269,6 +269,11 @@ On a start timeout of the local homeserver, its last error is filtered:
 - **The project `default` has no room:** `setup`, `enroll`, `join` and `members` with `--project default` are refused
   (78) before any settings are read or any request is made, whatever the settings name. `retire`, `part` and `clear`
   stay open, so a leftover can still go.
+- **The account's own homeserver is reached only through the user session the verb is given.** `systemctl --user`
+  and `podman` start from the verb's environment alone, `PATH`, `HOME`, the locale, `TMPDIR`, the `XDG_*` folders and
+  `DBUS_SESSION_BUS_ADDRESS`, never from what the transport's process inherited, and never with the secrets on its
+  input. A verb that reaches the unit, a bare `clear` among them, without an absolute `XDG_RUNTIME_DIR` ends 78 before
+  it asks or deletes anything. Porelo hands both variables to a transport.
 - **Run again, each keeps what exists.** `part` twice is harmless: the second prints `{}`. `retire` twice
   is harmless, and so is `clear`: it says what it removed and what it could not, with why, exits 0,
   and the second time finds nothing. Porelo removes its own entries for the transport beside it.

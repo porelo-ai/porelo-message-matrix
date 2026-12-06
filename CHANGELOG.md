@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A verb reaches the account's own homeserver only through the user session it is given: `systemctl --user` and
+  `podman` start from the verb's environment, never the transport's inherited one, and without an absolute
+  `XDG_RUNTIME_DIR` a bare `clear` or any other verb that reaches the unit ends 78 before it touches anything. Porelo
+  already hands that variable to a transport, so nothing changes for it.
 - The packages install the transport as `/usr/libexec/porelo/adapters/matrix/adapter`, where Porelo finds an adapter
   by the name its `describe` answers, instead of `/usr/libexec/porelo/transports/porelo-message-transport-matrix`,
   which Porelo no longer reads; the homeserver's unit runs `homeserver-token` from the new path. The package names

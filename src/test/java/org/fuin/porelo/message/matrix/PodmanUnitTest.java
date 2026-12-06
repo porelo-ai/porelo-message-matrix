@@ -117,7 +117,8 @@ class PodmanUnitTest {
                 "systemctl",
                 """
                 [ "$*" = '--user show porelo-matrix-homeserver -p ActiveState --value' ] || exit 99
-                echo "$PROBE_STATE"
+                read -r state < "$XDG_CONFIG_HOME/probe-state"
+                echo "$state"
                 """);
 
         final Transport.Result result = probe(state);
@@ -409,8 +410,10 @@ class PodmanUnitTest {
                         .redirectError(err.toFile());
         builder.environment().clear();
         builder.environment().put("PATH", dir.toString());
-        builder.environment().put("PROBE_STATE", state);
+        // A launch is given only the session's variables, so the state goes through a file.
+        Files.writeString(dir.resolve("probe-state"), state + "\n");
         builder.environment().put("XDG_CONFIG_HOME", dir.toString());
+        builder.environment().put("XDG_RUNTIME_DIR", dir.toString());
         final Process process = builder.start();
         try {
             assertThat(process.waitFor(seconds, TimeUnit.SECONDS))
