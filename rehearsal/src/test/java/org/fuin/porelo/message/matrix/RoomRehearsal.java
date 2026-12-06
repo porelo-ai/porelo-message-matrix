@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -446,10 +448,16 @@ final class RoomRehearsal {
                     + " from "
                     + String.join(", ", others);
         }
-        final long answers = answers(room.messages(roomId, event), event, task, nonce);
-        return answers == 1
+        final List<JsonNode> answers =
+                answersOf(room.messages(roomId, event), event, task, nonce);
+        return answers.size() == 1
                 ? null
-                : "asked " + task.display() + " once, it answered " + answers + " times";
+                : "asked "
+                        + task.display()
+                        + " once, it answered "
+                        + answers.size()
+                        + " times: "
+                        + described(answers);
     }
 
     /**
@@ -483,15 +491,16 @@ final class RoomRehearsal {
     }
 
     /** Null when each of {@code these} answered once and nobody else answered, else who did not. */
-    private static @Nullable String onceEach(final List<JsonNode> answers, final List<Task> these) {
+    private @Nullable String onceEach(final List<JsonNode> answers, final List<Task> these) {
         final List<String> twice = new ArrayList<>();
         final List<String> strangers = new ArrayList<>();
         for (final Task task : these) {
-            if (answers.stream()
+            final List<JsonNode> its =
+                    answers.stream()
                             .filter(a -> a.path("sender").asText().equals(task.account()))
-                            .count()
-                    > 1) {
-                twice.add(task.display());
+                            .toList();
+            if (its.size() > 1) {
+                twice.add(task.display() + " (" + described(its) + ")");
             }
         }
         for (final JsonNode answer : answers) {
@@ -757,24 +766,53 @@ final class RoomRehearsal {
                 .orElse(null);
     }
 
-    private static long answers(
+    private static List<JsonNode> answersOf(
             final List<JsonNode> messages, final String line, final Task task, final String nonce) {
         return answersTo(messages, line, nonce).stream()
                 .filter(event -> event.path("sender").asText().equals(task.account()))
-                .count();
+                .toList();
     }
 
     /**
-     * The lines after {@code line} that carry the nonce, each a new text of the room's timeline: an
-     * edit, a thread's line or a redacted one answers nothing.
+     * Each answer by its event, its time and the start of its text, so a report tells a task that
+     * answered twice from one answer read twice. The text is scrubbed whole before it is cut, so no
+     * part of a secret survives at the cut.
+     */
+    private String described(final List<JsonNode> answers) {
+        return String.join(
+                ", ",
+                answers.stream()
+                        .map(
+                                answer -> {
+                                    final String body =
+                                            room.scrub(answer.path("content").path("body").asText(""))
+                                                    .replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]+", " ");
+                                    return answer.path("event_id").asText()
+                                            + " at "
+                                            + Instant.ofEpochMilli(
+                                                    answer.path("origin_server_ts").asLong())
+                                            + " \""
+                                            + body.substring(0, Math.min(60, body.length()))
+                                            + "\"";
+                                })
+                        .toList());
+    }
+
+    /**
+     * The lines after {@code line} that carry the nonce, each a new text of the room's timeline and
+     * each event once, though pages read backwards may both hold it: an edit, a thread's line or a
+     * redacted one answers nothing.
      */
     private static List<JsonNode> answersTo(
             final List<JsonNode> messages, final String line, final String nonce) {
         final List<JsonNode> answers = new ArrayList<>();
+        final Set<String> seen = new HashSet<>();
         boolean after = false;
         for (final JsonNode event : messages) {
             if (after && RehearsalClient.plainText(event)) {
-                if (event.path("content").path("body").asText("").contains(nonce)) {
+                if (event.path("content").path("body").asText("").contains(nonce)
+                        && (event.path("event_id").asText("").isEmpty()
+                                || seen.add(event.path("event_id").asText()))) {
                     answers.add(event);
                 }
             }
