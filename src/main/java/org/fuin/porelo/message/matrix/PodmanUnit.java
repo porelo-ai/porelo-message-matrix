@@ -162,43 +162,64 @@ final class PodmanUnit implements Unit {
                 if (Thread.currentThread().isInterrupted()) {
                     return List.of();
                 }
+                if (record.isBlank()) {
+                    continue;
+                }
                 final JsonNode entry =
                         MatrixClient.JSON
                                 .reader()
                                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                                 .readTree(record);
-                final JsonNode message = entry.path("MESSAGE");
-                if (message.isTextual()) {
-                    if (message.textValue().length() <= MESSAGE_LIMIT) {
-                        messages.add(message.textValue());
-                    }
-                } else if (message.isArray()) {
-                    if (message.size() > MESSAGE_LIMIT * 4) {
-                        continue;
-                    }
-                    final byte[] bytes = new byte[message.size()];
-                    for (int index = 0; index < bytes.length; index++) {
-                        final JsonNode value = message.path(index);
-                        if (!value.isIntegralNumber()
-                                || !value.canConvertToInt()
-                                || value.intValue() < 0
-                                || value.intValue() > 255) {
-                            return List.of();
-                        }
-                        bytes[index] = (byte) value.intValue();
-                    }
-                    final String decoded = new String(bytes, StandardCharsets.UTF_8);
-                    if (decoded.length() <= MESSAGE_LIMIT) {
-                        messages.add(decoded);
-                    }
-                } else {
-                    return List.of();
+                if (!entry.isObject()) {
+                    throw new Unparsable();
+                }
+                final JsonNode field = entry.path("MESSAGE");
+                // A field given more than once in an entry is an array of its values.
+                final List<JsonNode> values = new ArrayList<>();
+                field.forEach(values::add);
+                final boolean repeated =
+                        field.isArray() && values.stream().anyMatch(value -> !value.isNumber());
+                for (final JsonNode value : repeated ? values : List.of(field)) {
+                    journalValue(value).ifPresent(messages::add);
                 }
             }
             return List.copyOf(messages);
         } catch (final IOException ex) {
-            return List.of();
+            throw new Unparsable();
         }
+    }
+
+    /**
+     * One value of a journal field: text, or its raw bytes as numbers; nothing when journalctl left
+     * it out as over 4096 bytes (null) or it is over {@link #MESSAGE_LIMIT}.
+     */
+    private static Optional<String> journalValue(final JsonNode value) {
+        if (value.isMissingNode() || value.isNull()) {
+            return Optional.empty();
+        }
+        final String text;
+        if (value.isTextual()) {
+            text = value.textValue();
+        } else if (value.isArray()) {
+            if (value.size() > MESSAGE_LIMIT * 4) {
+                return Optional.empty();
+            }
+            final byte[] bytes = new byte[value.size()];
+            for (int index = 0; index < bytes.length; index++) {
+                final JsonNode element = value.path(index);
+                if (!element.isIntegralNumber()
+                        || !element.canConvertToInt()
+                        || element.intValue() < 0
+                        || element.intValue() > 255) {
+                    throw new Unparsable();
+                }
+                bytes[index] = (byte) element.intValue();
+            }
+            text = new String(bytes, StandardCharsets.UTF_8);
+        } else {
+            throw new Unparsable();
+        }
+        return text.length() <= MESSAGE_LIMIT ? Optional.of(text) : Optional.empty();
     }
 
     private String notAnswered(final String tool) {
@@ -206,6 +227,17 @@ final class PodmanUnit implements Unit {
                 + " did not answer within "
                 + Limits.machines(DIAGNOSTIC_TIMEOUT).toSeconds()
                 + " s";
+    }
+
+    /**
+     * Journal output that is not the journal's JSON: the whole read is dropped, and that is said.
+     */
+    private static final class Unparsable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Unparsable() {
+            super(null, null, false, false);
+        }
     }
 
     /** A diagnostic's output over its limit: the whole read is dropped, and that is said. */
@@ -294,9 +326,11 @@ final class PodmanUnit implements Unit {
             return Optional.empty();
         } catch (final IOException | ExecutionException ex) {
             unread.accept(
-                    ex.getCause() instanceof Oversized
-                            ? tool + " wrote more than 1 MiB"
-                            : tool + "'s output could not be read");
+                    switch (ex.getCause()) {
+                        case Oversized oversized -> tool + " wrote more than 1 MiB";
+                        case Unparsable unparsable -> tool + "'s output could not be parsed";
+                        case null, default -> tool + "'s output could not be read";
+                    });
             return Optional.empty();
         } finally {
             if (invocation.size() > command.size()) {

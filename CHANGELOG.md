@@ -214,6 +214,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When `systemctl` or `journalctl` cannot give the homeserver's state or log for the startup diagnostic, the
   diagnostic names the tool and why: its exit code, no answer within its limit, more than 1 MiB of output, or a
   start that failed; the startup cause adds why the log could not be read. Before, it said a bare `unknown`.
+- When `journalctl` answers with output that is not the journal's JSON (a line that is not a JSON object, a
+  `MESSAGE` that is neither text nor bytes, a byte outside 0-255), the startup cause says
+  `its log could not be read: journalctl's output could not be parsed` after the unit's state, in the transport's
+  own words. Before, it read as if the log were empty. A record whose `MESSAGE` `journalctl` leaves out as too long
+  (`null`), or that has none, is skipped and the others are kept, and a `MESSAGE` the entry holds more than once
+  gives each of its values; before, either dropped the whole log.
 - A run of the homeserver's own program (the restore, the administrator reset) that does not end within its limit
   has its container removed before the transport goes on, and the failure says whether it went. Before, only the
   podman client was ended, and the container could keep running on the database the unit was started on again.

@@ -218,6 +218,42 @@ class PodmanUnitTest {
                                 + " exited 1");
     }
 
+    /**
+     * Harm guarded: a journal whose output cannot be parsed must not read as an empty log, and its
+     * words never reach the cause.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "not-json-marker",
+                "{\"MESSAGE\":\"ok\"} not-json-marker",
+                "{\"MESSAGE\":{\"not-json-marker\":1}}",
+                "{\"MESSAGE\":[110,300],\"X\":\"not-json-marker\"}",
+                "[\"not-json-marker\"]",
+                "{\"MESSAGE\":[-1],\"X\":\"not-json-marker\"}",
+                "{\"MESSAGE\":[1.5],\"X\":\"not-json-marker\"}",
+                "{\"MESSAGE\":[\"ok\",5],\"X\":\"not-json-marker\"}"
+            })
+    void aJournalThatIsNotJsonSaysSo(final String output) throws Exception {
+        Files.createDirectories(dir.resolve("porelo/matrix/tokens"));
+        Files.writeString(dir.resolve("porelo/matrix/tokens/registration-token"), "Q7\n");
+        Files.writeString(dir.resolve("output"), output + "\n");
+        command("journalctl", "/bin/cat \"$XDG_CONFIG_HOME/output\"\n");
+        command("systemctl", "echo failed\n");
+
+        final Transport.Result result = probe("cause");
+
+        assertThat(result.exit()).as("the fallback probe succeeds").isZero();
+        assertThat(result.out() + result.err())
+                .as("the journal's own words never reach the cause")
+                .doesNotContain("not-json-marker");
+        assertThat(result.err().lines().toList().getLast())
+                .as("an unparsable journal is named, not read as an empty log")
+                .isEqualTo(
+                        "the homeserver's unit is failed; its log could not be read: journalctl's"
+                                + " output could not be parsed");
+    }
+
     /** Harm guarded: a log read that failed once is still named after a later one succeeded. */
     @Test
     void aLogReadAfterAFailedOneSaysNothingOld() throws Exception {
@@ -317,6 +353,35 @@ class PodmanUnitTest {
         journal("Error: " + "x".repeat(4090), bytes);
         final Transport.Result result = probe("log", 7);
         assertThat(result.out().isEmpty()).as("a 4097-character message is skipped whole").isTrue();
+    }
+
+    /**
+     * Harm guarded: journalctl writes a field over 4096 bytes as null, and a record may carry no
+     * message; neither may drop the records around it.
+     */
+    @Test
+    void aMessageJournalctlLeftOutIsSkipped() throws Exception {
+        Files.writeString(
+                dir.resolve("output"),
+                "{\"MESSAGE\":\"Error: before\"}\n{\"MESSAGE\":null}\n{\"_PID\":\"1\"}\n"
+                        + "{\"MESSAGE\":\"Error: after\"}\n");
+        command("journalctl", "/bin/cat \"$XDG_CONFIG_HOME/output\"\n");
+
+        assertThat(probe("log").out())
+                .as("a left-out message is skipped, the others are kept")
+                .isEqualTo("Error: before\nError: after\n");
+    }
+
+    /** Harm guarded: a message journalctl wrote more than once must not read as unparsable. */
+    @Test
+    void aRepeatedMessageGivesEachOfItsValues() throws Exception {
+        Files.writeString(
+                dir.resolve("output"), "{\"MESSAGE\":[\"Error: first\",null,[69,114,114]]}\n\n");
+        command("journalctl", "/bin/cat \"$XDG_CONFIG_HOME/output\"\n");
+
+        assertThat(probe("log").out())
+                .as("each value of a repeated field is a message; a blank line is no record")
+                .isEqualTo("Error: first\nErr\n");
     }
 
     /** Harm guarded: the message bound must still allow its exact maximum. */
