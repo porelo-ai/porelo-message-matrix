@@ -56,6 +56,34 @@ class AtomicFilesTest {
                                     .contains("cannot write " + target);
                         });
         assertThat(target).as("the target is left as it was").isDirectory();
+        assertThat(names())
+                .as("no temporary file left behind, which no later write would remove")
+                .containsExactly("occupied");
+    }
+
+    @Test
+    @DisplayName("A directory under the temporary file's name is left as it was")
+    void aDirectoryUnderTheTemporaryNameIsKept() throws Exception {
+        final Path placed = Files.createDirectories(dir.resolve(".message.part"));
+        Files.writeString(placed.resolve("inside"), "kept");
+
+        assertThatThrownBy(
+                        () ->
+                                AtomicFiles.writeAtomically(
+                                        dir.resolve("message"),
+                                        "x".getBytes(StandardCharsets.UTF_8),
+                                        dir))
+                .as("nothing can be written where a directory stands")
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure ->
+                                assertThat(failure.exitCode())
+                                        .as("Porelo tries again later")
+                                        .isEqualTo(Exit.TEMPORARY));
+        assertThat(placed).as("the directory placed there").isDirectory();
+        assertThat(placed.resolve("inside"))
+                .as("what stood there is not deleted")
+                .hasContent("kept");
     }
 
     private List<String> names() throws IOException {
