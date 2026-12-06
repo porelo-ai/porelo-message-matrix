@@ -1,6 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.PositionStore.writeAtomically;
+import static org.fuin.porelo.message.matrix.AtomicFiles.writeAtomically;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;

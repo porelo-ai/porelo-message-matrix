@@ -1,5 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
+import static org.fuin.porelo.message.matrix.AtomicFiles.writeAtomically;
 import static org.fuin.porelo.message.matrix.InboundWriter.deliver;
 import static org.fuin.porelo.message.matrix.InboundWriter.handDirect;
 import static org.fuin.porelo.message.matrix.PositionStore.Position;
@@ -8,7 +9,6 @@ import static org.fuin.porelo.message.matrix.PositionStore.mark;
 import static org.fuin.porelo.message.matrix.PositionStore.readPosition;
 import static org.fuin.porelo.message.matrix.PositionStore.sha256;
 import static org.fuin.porelo.message.matrix.PositionStore.tryLock;
-import static org.fuin.porelo.message.matrix.PositionStore.writeAtomically;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;

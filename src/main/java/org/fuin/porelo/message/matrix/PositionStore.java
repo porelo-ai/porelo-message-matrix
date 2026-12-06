@@ -5,10 +5,8 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -27,34 +25,10 @@ final class PositionStore {
     static void mark(final Path mark, final Path stateDir) throws Failure {
         try {
             Files.createDirectories(mark.getParent());
-            writeAtomically(mark, new byte[0], stateDir);
+            AtomicFiles.writeAtomically(mark, new byte[0], stateDir);
         } catch (final IOException ex) {
             throw new Failure(
                     Exit.TEMPORARY, "cannot note a direct chat joined: " + ex.getMessage(), ex);
-        }
-    }
-
-    static void writeAtomically(final Path target, final byte[] bytes, final Path dir)
-            throws Failure {
-        final Path temporary = dir.resolve("." + target.getFileName() + ".part");
-        try {
-            Files.write(temporary, bytes);
-            try {
-                Files.move(
-                        temporary,
-                        target,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (final AtomicMoveNotSupportedException ex) {
-                Files.deleteIfExists(temporary);
-                throw new Failure(
-                        Exit.CONFIG,
-                        dir + " cannot rename atomically, so a half file could be read",
-                        ex);
-            }
-        } catch (final IOException ex) {
-            throw new Failure(
-                    Exit.TEMPORARY, "cannot write " + target + ": " + ex.getMessage(), ex);
         }
     }
 

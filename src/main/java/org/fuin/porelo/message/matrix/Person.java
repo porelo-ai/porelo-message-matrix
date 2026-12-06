@@ -195,7 +195,7 @@ final class Person {
         final String reference = Reference.ofPerson(eventId, ts);
         Reference.remember(stateDir, reference, eventId);
         try {
-            PositionStore.writeAtomically(
+            AtomicFiles.writeAtomically(
                     inbound.resolve(reference + ".json"),
                     MatrixClient.JSON.writeValueAsBytes(file),
                     inbound);

@@ -248,7 +248,7 @@ final class RoomService {
         if (lines.failed()) {
             throw new Failure(Exit.TEMPORARY, "cannot write the room lines; position was kept");
         }
-        PositionStore.writeAtomically(
+        AtomicFiles.writeAtomically(
                 state,
                 (batch.next() + "\n" + request.room() + "\n").getBytes(StandardCharsets.UTF_8),
                 java.util.Objects.requireNonNull(state.getParent()));
