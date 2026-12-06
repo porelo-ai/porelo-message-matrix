@@ -27,6 +27,12 @@ import org.jspecify.annotations.Nullable;
  */
 record Input(Map<String, String> env, InputStream settings) {
 
+    /** Names the variables only: the secrets from stdin are laid over the environment. */
+    @Override
+    public String toString() {
+        return "Input[env=" + new java.util.TreeSet<>(env.keySet()) + "]";
+    }
+
     /** Far above any settings and secrets Porelo hands, and bounded, so no stream fills memory. */
     static final int LIMIT = 1 << 20;
 

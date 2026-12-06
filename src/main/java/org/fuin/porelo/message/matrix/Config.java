@@ -140,11 +140,23 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
         return uri;
     }
 
+    /** The homeserver without user-info, query or fragment, any of which may carry a credential. */
+    private static String shown(final URI homeserver) {
+        if (homeserver.getHost() == null) {
+            return homeserver.getScheme() + ":" + homeserver.getRawPath();
+        }
+        return homeserver.getScheme()
+                + "://"
+                + homeserver.getHost()
+                + (homeserver.getPort() < 0 ? "" : ":" + homeserver.getPort())
+                + (homeserver.getRawPath() == null ? "" : homeserver.getRawPath());
+    }
+
     @Override
     public String toString() {
         // A record prints every component by default, and this one holds a credential.
         return "Config[homeserver="
-                + homeserver
+                + shown(homeserver)
                 + ", caFile="
                 + caFile
                 + ", verifyTls="

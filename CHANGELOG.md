@@ -146,6 +146,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- No text of the transport's own values shows a credential any more, so a log line or a failed test report never
+  carries one: the local homeserver's start result names its registration token only as set or blank, a verb's
+  input names its variables without their values, an admin-room reply names its events without the body that may
+  quote a password, and a configuration names its homeserver without the URL's user-info, query or fragment.
 - The transport is built by GraalVM CE 25.6.5.1 (Java 25.0.5.1), whose Base64 decoder is fixed against
   CVE-2026-114938; the transport decodes a Matrix event's signature field with it. A Porelo task's image installs
   that archive by its digest, and the busy-room rehearsal step takes the same JDK.

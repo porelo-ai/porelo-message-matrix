@@ -33,7 +33,20 @@ final class LocalHomeserver {
 
     static final String CONTAINER = "matrix-homeserver";
 
-    record Running(URI url, int port, String registrationToken) {}
+    record Running(URI url, int port, String registrationToken) {
+
+        /** Names the token only as set or blank: it lets anyone register accounts. */
+        @Override
+        public String toString() {
+            return "Running[url="
+                    + url
+                    + ", port="
+                    + port
+                    + ", registrationToken="
+                    + (registrationToken.isBlank() ? "blank" : "set")
+                    + "]";
+        }
+    }
 
     private LocalHomeserver() {}
 

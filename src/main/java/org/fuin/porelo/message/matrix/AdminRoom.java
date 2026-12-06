@@ -67,7 +67,14 @@ final class AdminRoom {
     }
 
     /** A command given and the server's reply to it, each by its event. */
-    record Reply(String sent, String answer, String body) {}
+    record Reply(String sent, String answer, String body) {
+
+        /** Names the events only: the body may quote a password a command set. */
+        @Override
+        public String toString() {
+            return "Reply[sent=" + sent + ", answer=" + answer + "]";
+        }
+    }
 
     /** Gives the command and answers the server's reply to it. */
     String command(final String text) throws Failure {
