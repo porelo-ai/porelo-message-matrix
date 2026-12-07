@@ -258,6 +258,10 @@ class CentralIT {
         assertThat(MatrixClient.JSON.readTree(enrolled.out()).path("address").asText())
                 .as("the task's account was registered")
                 .isEqualTo("@porelo-demo-worker." + MACHINE_TWO + ":" + Tuwunel.SERVER_NAME);
+        final JsonNode leaves = MatrixClient.JSON.readTree(enrolled.out()).path("leaves");
+        assertThat(leaves.isBoolean() && leaves.asBoolean())
+                .as("on a central homeserver retire frees the name: the task leaves")
+                .isTrue();
     }
 
     /** What a Porelo handing its secrets on the input writes there. */

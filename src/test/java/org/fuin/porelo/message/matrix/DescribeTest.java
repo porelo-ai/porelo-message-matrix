@@ -60,7 +60,10 @@ class DescribeTest {
         assertThat(describe()).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
 
         final JsonNode description = MatrixClient.JSON.readTree(outBytes.toByteArray());
-        assertThat(description.path("scheme").asText()).isEqualTo("matrix");
+        assertThat(description.path("adapter").asText()).isEqualTo("matrix");
+        assertThat(description.has("scheme"))
+                .as("the transport's name is its adapter's alone")
+                .isFalse();
         assertThat(description.path("poll").asBoolean(false)).isTrue();
         assertThat(description.path("max_bytes").asInt()).isEqualTo(Describe.MAX_BYTES);
         assertThat(description.path("shown").asBoolean(false)).as("send takes --shown").isTrue();
@@ -97,6 +100,26 @@ class DescribeTest {
                 .as("central lifecycle verbs take --login")
                 .extracting(JsonNode::asText)
                 .containsExactly("login");
+    }
+
+    /**
+     * Harm guarded: a host offers a person a socket that is not the homeserver's, or keeps the
+     * conversation by a command the transport does not run, so a restore finds nothing.
+     */
+    @Test
+    @DisplayName("describe names the host's client socket and the commands that keep the data")
+    void describeNamesTheSocketAndTheKeepingCommands() throws IOException {
+        describe();
+        final JsonNode description = MatrixClient.JSON.readTree(outBytes.toByteArray());
+
+        assertThat(description.path("sockets").toString())
+                .as("one socket, the homeserver's client socket")
+                .isEqualTo(
+                        "[{\"role\":\"homeserver\",\"path\":\"/run/porelo-matrix/client.sock\"}]");
+        assertThat(description.path("keeps").toString())
+                .as("backup and restore, each with the directory as its own argument")
+                .isEqualTo(
+                        "{\"backup\":[\"backup\",\"<dir>\"],\"restore\":[\"restore\",\"<dir>\"]}");
     }
 
     /** Harm guarded: Porelo needs the declared dependency to explain a start while it waits. */

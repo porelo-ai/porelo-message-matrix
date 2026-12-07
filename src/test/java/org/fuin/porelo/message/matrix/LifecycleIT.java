@@ -847,6 +847,9 @@ class LifecycleIT {
                 run(lifecycle, "enroll", "--project", PROJECT, "--task", "porelo-demo-alice");
         final String second = again.path("secrets").path(Config.ACCESS_TOKEN).asText();
         assertThat(again.path("address").asText()).isEqualTo("@porelo-demo-alice:" + SERVER_NAME);
+        assertThat(again.has("leaves"))
+                .as("on the account's own homeserver retire ends the account for good")
+                .isFalse();
 
         assertThat(second).isNotEqualTo(first);
         assertThat(status(url(), second)).isEqualTo(200);

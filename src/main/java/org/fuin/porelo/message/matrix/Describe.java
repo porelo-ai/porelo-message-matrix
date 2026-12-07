@@ -22,6 +22,12 @@ final class Describe {
      */
     static final int MAX_BYTES = 10_240;
 
+    /** The client socket a host installs for its homeserver, owned by the homeserver's account. */
+    static final String CLIENT_SOCKET = "/run/porelo-matrix/client.sock";
+
+    /** The argument a caller of {@code keeps} replaces whole by the directory it keeps. */
+    static final String KEPT_DIRECTORY = "<dir>";
+
     /** The delivery verbs Porelo may run, as functions of contract Transport 1. */
     private static final List<String> DELIVERY = List.of("send", "poll", "receipt", "read");
 
@@ -53,7 +59,6 @@ final class Describe {
         LIFECYCLE.forEach(functions::add);
         service.putArray("credentialKinds").add("token");
         description
-                .put("scheme", "matrix")
                 .put("waitsOn", "the room's homeserver")
                 .put("poll", true)
                 // receipt answers from the room's read receipts.
@@ -103,6 +108,16 @@ final class Describe {
         LIFECYCLE.forEach(lifecycle::add);
         // --login scopes the accounts made on a central homeserver to one person.
         description.putArray("takes").add("login");
+        // The host's client socket, which a person reaches over ssh; the host installs it here.
+        description
+                .putArray("sockets")
+                .addObject()
+                .put("role", "homeserver")
+                .put("path", CLIENT_SOCKET);
+        // How a host keeps the account's own homeserver: backup and restore with their directory.
+        final ObjectNode keeps = description.putObject("keeps");
+        keeps.putArray("backup").add("backup").add(KEPT_DIRECTORY);
+        keeps.putArray("restore").add("restore").add(KEPT_DIRECTORY);
         try {
             out.println(MatrixClient.JSON.writeValueAsString(description));
         } catch (final JacksonException ex) {

@@ -96,14 +96,33 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 | Verb | What it does | What it prints |
 |---|---|---|
 | `setup --project P [--login L] [--loopback-only]` | Prepares the project's room and its administrator or provisioning account and relay | Prints account, relay and conversation details, or the central admission status |
-| `enroll --project P --task T [--display N] [--login L] [--loopback-only]` | Enrolls a task's account in the project's room | Prints `secrets` and `address` |
+| `enroll --project P --task T [--display N] [--login L] [--loopback-only]` | Enrolls a task's account in the project's room | Prints `secrets` and `address`, and `leaves` on a central homeserver |
 | `retire --project P --task T [--login L]` | Retires a task's account | Prints `{}` |
 | `join --project P --person N [--reset] [--token] [--display N] [--login L] [--loopback-only]` | Brings a person's account into the project's room on the account's own homeserver | Prints login details with an invitation, password or token as applicable |
 | `part --project P --person N [--loopback-only]` | Takes a person out of the project's room on the account's own homeserver | Prints `removed`, `kept` with a reason, or `{}` |
 | `members --project P [--login L] [--loopback-only]` | Lists the project's room members without changing anything | Prints the room and its members, or an empty member list |
 | `clear --project P [--login L]` | Clears the project's conversation and accounts as the homeserver permits | Prints `removed` and `kept`, each kept entry with `what` and `why` |
 | `clear [--login L]` | Removes the account's own homeserver once no project uses it | Prints the same `removed` and `kept` fields |
-| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}` |
+| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `lent` and `person` |
+
+### settings
+
+- Prints `refused` and `warnings`, every finding at once, in the order of the keys.
+- Where nothing is refused and the settings name a `homeserver`, it also prints the credential instances Porelo
+  holds the homeserver's credentials at, each as Porelo's records name an instance:
+  - `lent`: `{"PORELO_MATRIX_REGISTRATION_TOKEN": "<instance>"}`, where the registration token lent to `setup` and
+    `enroll` is held: `https://<host>/` for https, `http://<host>:<port>/` for plain http on this machine's loopback
+    (`127.0.0.1`, `localhost` or `[::1]`, port 80 when none is named). A host's gate, a `unix:` socket or a name
+    under `.localhost`, is lent nothing, and the key is left out.
+  - `person`: `"<instance>"`, where a person's own credential for the conversation is held: as `lent`, and for a
+    gate reached by its https name under `.localhost`, `https://<name>/`. Left out for a `unix:` socket and for a
+    gate on plain http.
+  - The host is in lower case; an https port is not part of the instance.
+  - An address spelled in a form a client could read as another host names no instance, and nothing is lent for it:
+    a port of 0 or above 65535, an IPv6 literal other than `[::1]`, a host ending in a dot, or an IPv4 address with a
+    leading zero.
+- Neither is printed for the account's own homeserver (no `homeserver`), nor while anything is refused. Porelo asks
+  `settings` right before a verb it lends to and before a person's credential is placed, and reads no setting itself.
 
 ### setup
 
@@ -154,6 +173,9 @@ On a start timeout of the local homeserver, its last error is filtered:
 - Prints:
   - `secrets`: the task's environment; on a central homeserver with `PORELO_MATRIX_LOGIN`.
   - `address`: its user id.
+  - `leaves`: `true` exactly on a central homeserver, where `retire` takes the account out of the room and frees its
+    name, so Porelo retires the task's account when the task stops. Absent on the account's own homeserver, where
+    `retire` ends the account for good.
 
 ### retire
 
@@ -439,8 +461,9 @@ or a user id is refused. It acts only in that room on the account's own homeserv
 
 ## Keeping the conversation
 
-For a host's playbook, so the account's own homeserver outlives the machine; Porelo never runs these, and
-`describe` does not list them. Each takes an absolute directory and prints one JSON object.
+For a host's installation, so the account's own homeserver outlives the machine. `describe` names them under
+`keeps`, outside the contract's functions, and only a host's installation runs them. Each takes an absolute directory
+and prints one JSON object.
 
 | Command | What it does | What it prints |
 |---|---|---|
@@ -477,11 +500,12 @@ For a host's playbook, so the account's own homeserver outlives the machine; Por
 
 - Reads nothing.
 - Prints:
-  - `adapter: "matrix"` and one service, `transport`, of contract `Transport` at version `1`, as Porelo's
+  - `adapter: "matrix"`, the transport's one name: the project's `mail.transports` key, its vault prefix and the part
+    before the colon of a peer's address.
+  - One service, `transport`, of contract `Transport` at version `1`, as Porelo's
     transport contract gives it, with `credentialKinds: ["token"]` and no `git`.
   - Its functions: `send`, `poll`, `receipt`, `read` and the lifecycle verbs, `settings` among them. The host
     and room commands, `check` and `rename` are not functions.
-  - Scheme `matrix`.
   - `waitsOn: "the room's homeserver"`: one line, at most 80 characters.
   - `poll`.
   - `confirms: read`.
@@ -490,6 +514,11 @@ For a host's playbook, so the account's own homeserver outlives the machine; Por
   - `takes: ["login"]`.
   - `secrets: "input"`.
   - Its credentials, the registration token lent to `setup` and `enroll`, and its lifecycle verbs.
+  - `sockets: [{"role": "homeserver", "path": "/run/porelo-matrix/client.sock"}]`: the client socket a host installs
+    for its homeserver, which a person reaches over ssh. A host's setup reads it from here.
+  - `keeps: {"backup": ["backup", "<dir>"], "restore": ["restore", "<dir>"]}`: the commands that keep the account's own
+    homeserver, as [Keeping the conversation](#keeping-the-conversation) says; the argument `<dir>` is replaced whole
+    by the directory. They stay outside the contract's functions.
 
 ### send
 

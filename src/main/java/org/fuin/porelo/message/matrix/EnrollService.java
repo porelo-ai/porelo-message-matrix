@@ -132,6 +132,8 @@ final class EnrollService {
                 answer.putObject("secrets"),
                 central(settings.environment(url, account.accessToken()), login));
         answer.put("address", account.userId());
+        // retire takes it out of the room and frees its name, so Porelo retires it when it stops.
+        answer.put("leaves", true);
         return answer;
     }
 

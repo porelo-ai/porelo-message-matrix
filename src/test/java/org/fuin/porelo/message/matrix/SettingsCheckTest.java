@@ -295,4 +295,38 @@ class SettingsCheckTest {
                 .contains("ca_certificate")
                 .contains("went");
     }
+
+    /**
+     * Harm guarded: Porelo, which reads no setting itself, finds no instance to lend from, or one
+     * under another name than the credential describe marks lent.
+     */
+    @Test
+    @DisplayName("settings prints the lent token's instance under its name, and a person's own")
+    void settingsPrintsTheInstances() throws IOException {
+        final JsonNode answer =
+                check(
+                        "{\"settings\":{\"homeserver\":\"https://matrix.example.org\","
+                                + "\"room\":\"#p:example.org\"}}");
+
+        assertThat(exit).isEqualTo(Exit.OK);
+        assertThat(answer.path("lent").toString())
+                .as("the registration token's instance, keyed by the credential's name")
+                .isEqualTo(
+                        "{\"PORELO_MATRIX_REGISTRATION_TOKEN\":\"https://matrix.example.org/\"}");
+        assertThat(answer.path("person").asText())
+                .as("a person's own credential's instance")
+                .isEqualTo("https://matrix.example.org/");
+        final JsonNode own = check("{}");
+        assertThat(own.has("lent") || own.has("person"))
+                .as("the account's own homeserver names no instance")
+                .isFalse();
+        final JsonNode gate =
+                check(
+                        "{\"settings\":{\"homeserver\":\"https://host-a.localhost\","
+                                + "\"room\":\"#p:example.org\"}}");
+        assertThat(gate.has("lent")).as("a gate is lent nothing").isFalse();
+        assertThat(gate.path("person").asText())
+                .as("a person's credential is held at the gate's name")
+                .isEqualTo("https://host-a.localhost/");
+    }
 }

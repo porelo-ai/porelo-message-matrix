@@ -38,12 +38,24 @@ final class SettingsService {
         }
     }
 
-    /** What setup would refuse, and what it would only warn of, each in the order of the keys. */
-    record Answer(List<String> refused, List<String> warnings) {
+    /**
+     * What setup would refuse, and what it would only warn of, each in the order of the keys; and,
+     * for a draft with nothing refused, the credential instance the registration token is lent from
+     * and the one a person's own credential is held at, each {@code null} where none applies.
+     */
+    record Answer(
+            List<String> refused,
+            List<String> warnings,
+            @Nullable String lent,
+            @Nullable String person) {
 
         Answer {
             refused = List.copyOf(refused);
             warnings = List.copyOf(warnings);
+        }
+
+        Answer(final List<String> refused, final List<String> warnings) {
+            this(refused, warnings, null, null);
         }
     }
 
@@ -61,7 +73,26 @@ final class SettingsService {
         if (request.loopbackOnly()) {
             offline(node, refused);
         }
-        return new Answer(refused, warnings);
+        if (!refused.isEmpty()) {
+            return new Answer(refused, warnings);
+        }
+        final @Nullable URI homeserver = homeserver(node);
+        return homeserver == null
+                ? new Answer(refused, warnings)
+                : new Answer(
+                        refused,
+                        warnings,
+                        LentInstances.lent(homeserver),
+                        LentInstances.person(homeserver));
+    }
+
+    /** The homeserver of a draft the general check has passed: refused there, never here. */
+    private static @Nullable URI homeserver(final JsonNode node) {
+        try {
+            return Settings.homeserver(node.path("homeserver"));
+        } catch (final Failure failure) {
+            return null;
+        }
     }
 
     private static JsonNode read(final byte[] bytes, final List<String> refused) {
