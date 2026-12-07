@@ -103,7 +103,7 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 | `members --project P [--login L] [--loopback-only]` | Lists the project's room members without changing anything | Prints the room and its members, or an empty member list |
 | `clear --project P [--login L]` | Clears the project's conversation and accounts as the homeserver permits | Prints `removed` and `kept`, each kept entry with `what` and `why` |
 | `clear [--login L]` | Removes the account's own homeserver once no project uses it | Prints the same `removed` and `kept` fields |
-| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `lent` and `person` |
+| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `instance`, `lent` and `person` |
 
 ### settings
 
@@ -123,6 +123,14 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
     leading zero.
 - Neither is printed for the account's own homeserver (no `homeserver`), nor while anything is refused. Porelo asks
   `settings` right before a verb it lends to and before a person's credential is placed, and reads no setting itself.
+- Where nothing is refused, it prints `instance`: the server the settings point at, which Porelo keeps the
+  provisioning account that `setup` prints under `account` per, so no setup is handed another server's account.
+  - `own` for the account's own homeserver (no `homeserver`).
+  - `unix:<path>` for a host's gate socket.
+  - `<scheme>://<host>:<port><path>` for http and https, the host in lower case and the scheme's default port written
+    out, so one server spelled two ways gives one value: `https://matrix.example.org:443/`.
+  - A value over 128 characters is given as `sha256:` and the hex digest of that form.
+  - It is 1 to 128 characters, with no control character.
 
 ### setup
 

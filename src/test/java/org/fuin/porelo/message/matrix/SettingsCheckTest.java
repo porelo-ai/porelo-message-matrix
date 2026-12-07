@@ -324,6 +324,12 @@ class SettingsCheckTest {
                 check(
                         "{\"settings\":{\"homeserver\":\"https://host-a.localhost\","
                                 + "\"room\":\"#p:example.org\"}}");
+        assertThat(answer.path("instance").asText())
+                .as("the server the draft points at")
+                .isEqualTo("https://matrix.example.org:443/");
+        assertThat(own.path("instance").asText())
+                .as("the account's own homeserver is a server of its own")
+                .isEqualTo("own");
         assertThat(gate.has("lent")).as("a gate is lent nothing").isFalse();
         assertThat(gate.path("person").asText())
                 .as("a person's credential is held at the gate's name")

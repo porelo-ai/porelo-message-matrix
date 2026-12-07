@@ -121,6 +121,84 @@ class SettingsServiceTest {
     }
 
     /**
+     * Harm guarded: Porelo keeps one account per server by this value, so two servers with one
+     * value hand one server's provisioning token to the other's setup, and one server with two
+     * values sets up a second provisioning account where the first already holds the name.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        "https://Matrix.Example.org, https://matrix.example.org:443/",
+        "https://matrix.example.org:443/, https://matrix.example.org:443/",
+        "https://matrix.example.org:8448, https://matrix.example.org:8448/",
+        "https://matrix.example.org/base, https://matrix.example.org:443/base",
+        "http://127.0.0.1:8008, http://127.0.0.1:8008/",
+        "http://localhost, http://localhost:80/",
+        "http://[::1]:8008, http://[::1]:8008/",
+        "https://[2001:DB8::1], https://[2001:db8::1]:443/",
+        "https://host-a.localhost, https://host-a.localhost:443/",
+        "unix:/run/porelo-matrix/client.sock, unix:/run/porelo-matrix/client.sock"
+    })
+    @DisplayName("Every accepted homeserver names its server, one value for one server")
+    void everyAcceptedHomeserverNamesItsServer(final String homeserver, final String instance) {
+        final SettingsService.Answer answer =
+                check("{\"homeserver\":\"" + homeserver + "\",\"room\":\"#p:example.org\"}", false);
+
+        assertThat(answer.refused()).as("the draft is fine").isEmpty();
+        assertThat(answer.instance()).as("the server %s points at", homeserver).isEqualTo(instance);
+    }
+
+    /**
+     * Harm guarded: the account's own homeserver shares its kept account with a host's gate or a
+     * server on loopback, or a refused draft is given an account at all.
+     */
+    @Test
+    @DisplayName(
+            "The account's own homeserver is a server of its own, and a refused draft has none")
+    void theOwnHomeserverIsAServerOfItsOwn() {
+        final SettingsService.Answer own = check("{}", false);
+        final SettingsService.Answer ownOffline = check("{}", true);
+        final SettingsService.Answer refused =
+                check(
+                        "{\"homeserver\":\"https://matrix.example.org\",\"room\":\"#p:example.org\","
+                                + "\"zeta\":1}",
+                        false);
+        final SettingsService.Answer offline =
+                check(
+                        "{\"homeserver\":\"https://matrix.example.org\",\"room\":\"#p:example.org\"}",
+                        true);
+
+        assertThat(own.instance()).as("the account's own homeserver").isEqualTo("own");
+        assertThat(ownOffline.instance()).as("an offline project on its own").isEqualTo("own");
+        assertThat(refused.instance()).as("a draft with an unknown key").isNull();
+        assertThat(offline.instance()).as("a draft refused for an offline project").isNull();
+    }
+
+    /**
+     * Harm guarded: a long address is cut to a value Porelo refuses, or two long addresses that
+     * differ only past the cut share one kept account.
+     */
+    @Test
+    @DisplayName("A server named by more than 128 characters is named by its digest")
+    void aLongServerNameIsNamedByItsDigest() {
+        final String base = "a".repeat(60) + "." + "b".repeat(60) + ".example.org";
+        final String one = instanceOf("https://" + base + "/one");
+        final String other = instanceOf("https://" + base + "/two");
+        final String same =
+                instanceOf("https://" + base.toUpperCase(java.util.Locale.ROOT) + "/one");
+
+        assertThat(one).as("a digest, short enough").matches("sha256:[0-9a-f]{64}");
+        assertThat(other).as("another path, another server").isNotEqualTo(one);
+        assertThat(same).as("the same server in other case").isEqualTo(one);
+    }
+
+    private static String instanceOf(final String homeserver) {
+        final SettingsService.Answer answer =
+                check("{\"homeserver\":\"" + homeserver + "\",\"room\":\"#p:example.org\"}", false);
+        assertThat(answer.refused()).as("%s is accepted", homeserver).isEmpty();
+        return String.valueOf(answer.instance());
+    }
+
+    /**
      * Harm guarded: an instance printed in a form a client reads as another host, or Porelo's
      * records as none, so a token is lent where the transport does not connect.
      */

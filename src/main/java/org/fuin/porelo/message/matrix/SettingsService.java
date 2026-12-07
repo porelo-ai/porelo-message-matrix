@@ -41,13 +41,15 @@ final class SettingsService {
     /**
      * What setup would refuse, and what it would only warn of, each in the order of the keys; and,
      * for a draft with nothing refused, the credential instance the registration token is lent from
-     * and the one a person's own credential is held at, each {@code null} where none applies.
+     * and the one a person's own credential is held at, each {@code null} where none applies, and
+     * the server the draft points at, {@code null} only while anything is refused.
      */
     record Answer(
             List<String> refused,
             List<String> warnings,
             @Nullable String lent,
-            @Nullable String person) {
+            @Nullable String person,
+            @Nullable String instance) {
 
         Answer {
             refused = List.copyOf(refused);
@@ -55,7 +57,7 @@ final class SettingsService {
         }
 
         Answer(final List<String> refused, final List<String> warnings) {
-            this(refused, warnings, null, null);
+            this(refused, warnings, null, null, null);
         }
     }
 
@@ -78,12 +80,13 @@ final class SettingsService {
         }
         final @Nullable URI homeserver = homeserver(node);
         return homeserver == null
-                ? new Answer(refused, warnings)
+                ? new Answer(refused, warnings, null, null, ServerInstance.of(null))
                 : new Answer(
                         refused,
                         warnings,
                         LentInstances.lent(homeserver),
-                        LentInstances.person(homeserver));
+                        LentInstances.person(homeserver),
+                        ServerInstance.of(homeserver));
     }
 
     /** The homeserver of a draft the general check has passed: refused there, never here. */

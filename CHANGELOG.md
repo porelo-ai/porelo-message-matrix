@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   conversation is held, for a draft nothing refused; `enroll` prints `leaves: true` on a central homeserver, where
   `retire` frees the account's name; `describe` prints `sockets`, the host's client socket, and `keeps`, the backup
   and restore commands. `describe` no longer prints `scheme`: the transport's name is its `adapter`.
+- `settings` prints `instance` for every draft nothing refused: the server the settings point at, `own` for the
+  account's own homeserver, so Porelo keeps a provisioning account per server, and a project on a central homeserver
+  or a host's gate no longer hands its account to a project on the account's own homeserver.
 - A verb reaches the account's own homeserver only through the user session it is given: `systemctl --user` and
   `podman` start from the verb's environment, never the transport's inherited one, and without an absolute
   `XDG_RUNTIME_DIR` a bare `clear` or any other verb that reaches the unit ends 78 before it touches anything. Porelo
