@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -230,8 +231,8 @@ record Settings(
      * The environment a verb acting as {@code token} on {@code homeserver} reads - complete, as
      * Porelo hands it back.
      */
-    Map<String, String> environment(final URI homeserverUrl, final String token) {
-        final Map<String, String> env = new LinkedHashMap<>();
+    SequencedMap<String, String> environment(final URI homeserverUrl, final String token) {
+        final SequencedMap<String, String> env = new LinkedHashMap<>();
         env.put(Config.HOMESERVER, homeserverUrl.toString());
         env.put(Config.ACCESS_TOKEN, token);
         // Both named always, the defaults too: laid over an environment that already has one, what

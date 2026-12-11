@@ -1,27 +1,29 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /** What {@code clear} took away, and what it could not, each with why. */
 final class ClearReport {
 
-    private final ObjectNode answer = MatrixClient.JSON.createObjectNode();
+    /** Something left in place, and why; an empty why when none was given. */
+    record Kept(String what, String why) {}
 
-    ClearReport() {
-        answer.putArray("removed");
-        answer.putArray("kept");
-    }
+    private final List<String> removed = new ArrayList<>();
+
+    private final List<Kept> kept = new ArrayList<>();
 
     void removed(final String what) {
-        answer.withArray("removed").add(what);
+        removed.add(what);
     }
 
     void kept(final String what, @Nullable final String why) {
-        answer.withArray("kept").addObject().put("what", what).put("why", why == null ? "" : why);
+        kept.add(new Kept(what, why == null ? "" : why));
     }
 
-    ObjectNode answer() {
-        return answer;
+    /** What was said so far, in the order it was said. */
+    ClearService.Answer answer() {
+        return new ClearService.Answer(List.copyOf(removed), List.copyOf(kept));
     }
 }

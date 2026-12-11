@@ -58,7 +58,7 @@ class LifecycleRequestTest {
     /** Harm guarded: the refusal of a repeated flag must not refuse a call that names each once. */
     @Test
     void eachFlagGivenOnceIsTaken() throws Failure {
-        final LifecycleRequest request =
+        final Lifecycle.Request request =
                 Lifecycle.request(
                         "join",
                         List.of(
@@ -73,6 +73,10 @@ class LifecycleRequestTest {
                                 "--loopback-only"));
 
         assertThat(request.project()).as("the one project given").isEqualTo("a");
-        assertThat(request.display()).as("the one display name given").isEqualTo("Ann");
+        assertThat(request)
+                .as("the one display name given")
+                .isInstanceOfSatisfying(
+                        JoinService.Request.class,
+                        join -> assertThat(join.display()).isEqualTo("Ann"));
     }
 }

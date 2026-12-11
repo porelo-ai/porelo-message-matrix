@@ -12,19 +12,39 @@ import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
-import static org.fuin.porelo.message.matrix.Provisioning.put;
 import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjects;
-import static org.fuin.porelo.message.matrix.Provisioning.required;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.Objects;
+import java.util.SequencedMap;
+import org.jspecify.annotations.Nullable;
 
 /**
  * {@code enroll}: a task's account in the project's room, made or taken back with a fresh token.
  */
 final class EnrollService {
+
+    /** What {@code enroll} is asked: which task of which project, and the nickname it shows. */
+    record Request(
+            String project,
+            String task,
+            @Nullable String display,
+            @Nullable String login,
+            boolean loopbackOnly)
+            implements Lifecycle.Request {}
+
+    /**
+     * What Porelo keeps of a task's account: its secrets, its address, and whether {@code retire}
+     * must take it back when the task stops. The secrets hold its token, so they are never shown.
+     */
+    record Answer(SequencedMap<String, String> secrets, String address, boolean leaves)
+            implements Lifecycle.Answer {
+        @Override
+        public String toString() {
+            return "Answer[address=" + address + ", leaves=" + leaves + "]";
+        }
+    }
 
     private final Held held;
 
@@ -36,12 +56,12 @@ final class EnrollService {
     }
 
     /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
-        return enroll(options, settings, held, home);
+    Answer answer(final Request request, final Settings settings) throws Failure {
+        return enroll(request, settings, held, home);
     }
 
-    private static ObjectNode enroll(
-            final LifecycleRequest options,
+    private static Answer enroll(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
@@ -50,7 +70,7 @@ final class EnrollService {
         if (settings.homeserver() != null) {
             return enrollCentral(options, settings, held, home);
         }
-        final String task = required(options.task(), "--task");
+        final String task = options.task();
         final Place place = place(settings, held, home);
         refuseAnotherProjects(place, options.project(), task);
         final Accounts.Session account =
@@ -76,11 +96,10 @@ final class EnrollService {
                                         "displayname",
                                         options.display() == null ? task : options.display()));
         joinRoom(place.admin(), place.room(options.project()), account, place.nobody());
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        put(answer.putObject("secrets"), settings.environment(place.url(), account.accessToken()));
-        // Not a secret: whom Porelo names with receipt --by, for what another task sent this one.
-        answer.put("address", account.userId());
-        return answer;
+        // The address is no secret: whom Porelo names with receipt --by, for what another task sent
+        // this one.
+        return new Answer(
+                settings.environment(place.url(), account.accessToken()), account.userId(), false);
     }
 
     /**
@@ -88,14 +107,14 @@ final class EnrollService {
      * derived password, sets its display name, and invites and joins it into the project's room
      * after checking that no other room this login's account is in holds it.
      */
-    private static ObjectNode enrollCentral(
-            final LifecycleRequest options,
+    private static Answer enrollCentral(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String task = centralTask(options);
-        final String login = centralLogin(options, held, home);
+        final String task = centralTask(options.task());
+        final String login = centralLogin(options.login(), held, home);
         final String secret =
                 held.required(
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");
@@ -127,22 +146,19 @@ final class EnrollService {
                                         "displayname",
                                         options.display() == null ? task : options.display()));
         joinRoom(asLogin, room, account, nobody);
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        put(
-                answer.putObject("secrets"),
-                central(settings.environment(url, account.accessToken()), login));
-        answer.put("address", account.userId());
         // retire takes it out of the room and frees its name, so Porelo retires it when it stops.
-        answer.put("leaves", true);
-        return answer;
+        return new Answer(
+                central(settings.environment(url, account.accessToken()), login),
+                account.userId(),
+                true);
     }
 
     /**
      * Refuses a task name {@code members} would not read back as a task of the project, before
      * anything is made: such a task would get no line meant for it.
      */
-    private static void refuseANameNoTask(final LifecycleRequest options) throws Failure {
-        final String task = required(options.task(), "--task");
+    private static void refuseANameNoTask(final Request options) throws Failure {
+        final String task = options.task();
         if (!Members.task(task, options.project())) {
             if (("porelo-" + options.project() + "-").startsWith("porelo-relay-")) {
                 throw new Failure(

@@ -29,28 +29,14 @@ final class LifecycleServices {
         if ("clear".equals(verb) && !rest.contains("--project")) {
             return written(new ClearService(held, home).whole());
         }
-        final LifecycleRequest request = Lifecycle.request(verb, rest);
+        final Lifecycle.Request request = Lifecycle.request(verb, rest);
         final Settings read =
                 Settings.read(new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)))
                         .materialized(env);
-        return written(
-                switch (verb) {
-                    case "setup" -> new SetupService(held, home).answer(request, read);
-                    case "enroll" -> new EnrollService(held, home).answer(request, read);
-                    case "retire" -> new RetireService(held, home).answer(request, read);
-                    case "join" -> new JoinService(held, home).answer(request, read);
-                    case "part" -> new PartService(held, home).answer(request, read);
-                    case "clear" -> new ClearService(held, home).answer(request, read);
-                    case "members" -> new MembersService(held, home).answer(request, read);
-                    default -> throw new IllegalArgumentException(verb);
-                });
+        return written(Lifecycle.answer(request, read, held, home));
     }
 
-    private static String written(final com.fasterxml.jackson.databind.node.ObjectNode answer) {
-        try {
-            return MatrixClient.JSON.writeValueAsString(answer) + "\n";
-        } catch (final com.fasterxml.jackson.core.JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+    private static String written(final Lifecycle.Answer answer) {
+        return Lifecycle.written(answer) + "\n";
     }
 }

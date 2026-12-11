@@ -3,9 +3,8 @@ package org.fuin.porelo.message.matrix;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
-import java.util.Map;
+import java.util.SequencedMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -70,7 +69,8 @@ final class Provisioning {
     }
 
     /** A central account's poll and send take only a login's own account for a person. */
-    static Map<String, String> central(final Map<String, String> environment, final String login) {
+    static SequencedMap<String, String> central(
+            final SequencedMap<String, String> environment, final String login) {
         environment.put(Config.LOGIN, login);
         return environment;
     }
@@ -150,9 +150,7 @@ final class Provisioning {
         return id.asText();
     }
 
-    static String localPerson(final LifecycleRequest options, final Settings settings)
-            throws Failure {
-        final String person = required(options.person(), "--person");
+    static String localPerson(final String person, final Settings settings) throws Failure {
         if (person.startsWith(Administrator.ADMIN)) {
             throw new Failure(
                     Exit.USAGE,
@@ -213,10 +211,6 @@ final class Provisioning {
     static MatrixClient client(final URI url, final String token, final Settings settings)
             throws Failure {
         return new MatrixClient(new Config(url, token, settings.caFile(), settings.verifyTls()));
-    }
-
-    static void put(final ObjectNode node, final Map<String, String> values) {
-        values.forEach(node::put);
     }
 
     static String required(@Nullable final String value, final String option) throws Failure {

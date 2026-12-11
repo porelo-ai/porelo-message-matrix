@@ -41,10 +41,8 @@ class PollPositionsTest {
         }
 
         assertThat(state.resolve(KEY + ".since")).as("the position").exists();
-        assertThat(report.answer().path("removed")).as("what was removed").isEmpty();
-        assertThat(report.answer().path("kept").get(0).path("why").asText())
-                .as("why it was kept")
-                .contains("poll");
+        assertThat(report.answer().removed()).as("what was removed").isEmpty();
+        assertThat(report.answer().kept().getFirst().why()).as("why it was kept").contains("poll");
     }
 
     @Test
@@ -58,7 +56,7 @@ class PollPositionsTest {
 
         assertThat(state.resolve(KEY + ".since")).as("the position").doesNotExist();
         assertThat(state.resolve(KEY + ".lock")).as("its lock").doesNotExist();
-        assertThat(report.answer().path("removed").get(0).asText())
+        assertThat(report.answer().removed().getFirst())
                 .as("what was removed")
                 .isEqualTo("the poll position of " + RELAY);
     }
@@ -101,7 +99,7 @@ class PollPositionsTest {
 
         final ClearReport report = forgetUnlessStillInWhileAPollRuns("!old:x");
 
-        assertThat(report.answer().path("kept"))
+        assertThat(report.answer().kept())
                 .as("nothing kept, so setup does not wait for the poll and end 75")
                 .isEmpty();
         assertThat(state.resolve(KEY + ".since")).as("the position").hasContent("s1\n!old:x");
@@ -116,7 +114,7 @@ class PollPositionsTest {
     void noPositionYetWaitsForTheRunningPoll() throws Exception {
         final ClearReport report = forgetUnlessStillInWhileAPollRuns("!new:x");
 
-        assertThat(report.answer().path("kept").path(0).path("why").asText())
+        assertThat(report.answer().kept().getFirst().why())
                 .as("why setup must run again")
                 .contains("poll");
     }
@@ -128,7 +126,7 @@ class PollPositionsTest {
 
         final ClearReport report = forgetUnlessStillIn(Duration.ofSeconds(2), "!new:x");
 
-        assertThat(report.answer().path("kept").path(0).path("what").asText())
+        assertThat(report.answer().kept().getFirst().what())
                 .as("what was kept")
                 .isEqualTo("the poll position of " + RELAY);
     }

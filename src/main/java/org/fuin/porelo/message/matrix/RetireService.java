@@ -8,14 +8,20 @@ import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.loginId;
 import static org.fuin.porelo.message.matrix.Provisioning.place;
 import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjects;
-import static org.fuin.porelo.message.matrix.Provisioning.required;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /** {@code retire}: a task's account taken out of the project's room and deactivated. */
 final class RetireService {
+
+    /** What {@code retire} is asked: which task of which project. */
+    record Request(String project, String task, @Nullable String login)
+            implements Lifecycle.Request {}
+
+    /** Nothing to keep: the account is gone. */
+    record Answer() implements Lifecycle.Answer {}
 
     private final Held held;
 
@@ -27,12 +33,12 @@ final class RetireService {
     }
 
     /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
-        return retire(options, settings, held, home);
+    Answer answer(final Request request, final Settings settings) throws Failure {
+        return retire(request, settings, held, home);
     }
 
-    private static ObjectNode retire(
-            final LifecycleRequest options,
+    private static Answer retire(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
@@ -40,7 +46,7 @@ final class RetireService {
         if (settings.homeserver() != null) {
             return retireCentral(options, settings, held, home);
         }
-        final String task = required(options.task(), "--task");
+        final String task = options.task();
         // Only a task's account is retired: a person's, the relay's or the administrator's never.
         if (!Members.task(task, options.project())) {
             throw new Failure(
@@ -58,7 +64,7 @@ final class RetireService {
         // Asked twice, the homeserver answers the same: retiring again after a failure is harmless.
         AdminRoom.of(place.admin(), place.adminId())
                 .deactivate("@" + task + ":" + AdminRoom.server(place.adminId()));
-        return MatrixClient.JSON.createObjectNode();
+        return new Answer();
     }
 
     /**
@@ -66,14 +72,14 @@ final class RetireService {
      * account is in, then logs in as it with its derived password, leaves the project's room, and
      * logs out every session.
      */
-    private static ObjectNode retireCentral(
-            final LifecycleRequest options,
+    private static Answer retireCentral(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String task = centralTask(options);
-        final String login = centralLogin(options, held, home);
+        final String task = centralTask(options.task());
+        final String login = centralLogin(options.login(), held, home);
         final String secret =
                 held.required(
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");
@@ -105,6 +111,6 @@ final class RetireService {
             }
             throw failure;
         }
-        return MatrixClient.JSON.createObjectNode();
+        return new Answer();
     }
 }

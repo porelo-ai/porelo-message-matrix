@@ -11,17 +11,26 @@ import static org.fuin.porelo.message.matrix.Provisioning.place;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * {@code clear}: what a project's conversation made, taken away: its tasks' and people's accounts,
  * its room and the poll position it kept, each said as removed or kept with why.
  */
 final class ClearService {
+
+    /**
+     * What {@code clear --project} is asked: the project, and on a central homeserver the login.
+     */
+    record Request(String project, @Nullable String login) implements Lifecycle.Request {}
+
+    /** What was taken away, and what was left with why, each in the order it was met. */
+    record Answer(List<String> removed, List<ClearReport.Kept> kept) implements Lifecycle.Answer {}
 
     private final Held held;
 
@@ -33,15 +42,15 @@ final class ClearService {
     }
 
     /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
-        return clear(options, settings, held, home);
+    Answer answer(final Request request, final Settings settings) throws Failure {
+        return clear(request, settings, held, home);
     }
 
     /**
      * The account's own homeserver taken away whole, with what the transport kept for it; its
      * accounts carry no login, so none is asked for.
      */
-    ObjectNode whole() throws Failure {
+    Answer whole() throws Failure {
         return home.clear().answer();
     }
 
@@ -50,16 +59,16 @@ final class ClearService {
      * deactivated, the room deleted with its alias, and the relay's poll position forgotten. What
      * could not go is said with why, and the rest still goes; run again, it finds less and says so.
      */
-    private static ObjectNode clear(
-            final LifecycleRequest options,
+    private static Answer clear(
+            final Request request,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
         if (settings.homeserver() != null) {
-            return clearCentral(options, settings, held, home);
+            return clearCentral(request, settings, held, home);
         }
-        final String project = options.project();
+        final String project = request.project();
         final ClearReport report = new ClearReport();
         if (held.homeserver() == null || held.adminToken() == null) {
             report.kept(
@@ -153,14 +162,14 @@ final class ClearService {
      * each as itself with its derived password, and forgets the relay's poll position; leaves
      * {@code @porelo.<login>}, the room, people and other logins' accounts alone.
      */
-    private static ObjectNode clearCentral(
-            final LifecycleRequest options,
+    private static Answer clearCentral(
+            final Request request,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String project = options.project();
-        final String login = centralLogin(options, held, home);
+        final String project = request.project();
+        final String login = centralLogin(request.login(), held, home);
         final String secret =
                 held.required(
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");

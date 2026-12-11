@@ -1,7 +1,5 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Provisioning.required;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -65,8 +63,7 @@ final class CentralRoomPolicy {
     // --- enroll, retire, join, part
     // ----------------------------------------------------------------------------
 
-    static String centralTask(final LifecycleRequest options) throws Failure {
-        final String task = required(options.task(), "--task");
+    static String centralTask(final String task) throws Failure {
         // Provisioning and relay names are reserved for the transport.
         if (Administrator.ADMIN.equals(task)
                 || task.startsWith("porelo-relay-")
@@ -78,20 +75,20 @@ final class CentralRoomPolicy {
     }
 
     static String centralLogin(
-            final LifecycleRequest options, final Held held, final OwnHomeserver home)
+            @Nullable final String login, final Held held, final OwnHomeserver home)
             throws Failure {
         final String keptLogin = held.login();
         if (keptLogin != null && !keptLogin.isBlank()) {
             Login.name(keptLogin);
         }
-        if (options.login() != null
+        if (login != null
                 && keptLogin != null
                 && !keptLogin.isBlank()
-                && !options.login().equals(keptLogin)) {
+                && !login.equals(keptLogin)) {
             throw new Failure(
                     Exit.CONFIG,
                     "--login "
-                            + options.login()
+                            + login
                             + " does not match "
                             + Config.LOGIN
                             + " ("
@@ -99,8 +96,8 @@ final class CentralRoomPolicy {
                             + ") in the environment");
         }
         return Login.name(
-                options.login() != null
-                        ? options.login()
+                login != null
+                        ? login
                         : held.required(
                                 Config.LOGIN,
                                 "a central homeserver needs --login to name this person"));

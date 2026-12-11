@@ -29,6 +29,21 @@ class MembersTest {
         return event;
     }
 
+    /** The answer as Porelo keeps it, written by the entry point's one writer. */
+    private static JsonNode answer(
+            final String alias,
+            final String project,
+            final String server,
+            final @Nullable String login,
+            final List<JsonNode> events) {
+        try {
+            return MatrixClient.JSON.readTree(
+                    Lifecycle.written(Members.answer(alias, project, server, login, events)));
+        } catch (final com.fasterxml.jackson.core.JacksonException ex) {
+            throw new IllegalStateException("the written answer is not JSON", ex);
+        }
+    }
+
     private static List<String> rows(final JsonNode answer) {
         final List<String> rows = new java.util.ArrayList<>();
         for (final JsonNode member : answer.path("members")) {
@@ -40,7 +55,7 @@ class MembersTest {
     @Test
     void onTheAccountsOwnHomeserverEachMemberHasItsKindStateAndName() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,
@@ -68,7 +83,7 @@ class MembersTest {
     @Test
     void onACentralHomeserverATaskNamesItsLoginAndNoHelperPassesForAPerson() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,
@@ -98,7 +113,7 @@ class MembersTest {
     @Test
     void onlyJoinedAndInvitedMembersCountEachOnce() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,
@@ -123,7 +138,7 @@ class MembersTest {
     @Test
     void aShownNameIsCleanedCutAndNeverEmpty() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,
@@ -155,7 +170,7 @@ class MembersTest {
     @Test
     void anIdNoHomeserverGivesIsLeftOutAndAnotherServersIsOther() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,
@@ -182,7 +197,7 @@ class MembersTest {
     @Test
     void aCentralTaskOutsideTheNameRuleIsOther() {
         final JsonNode answer =
-                Members.answer(
+                answer(
                         "#porelo-demo:" + SERVER,
                         "demo",
                         SERVER,

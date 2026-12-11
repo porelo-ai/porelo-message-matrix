@@ -10,14 +10,30 @@ import static org.fuin.porelo.message.matrix.Provisioning.roomId;
 import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /** {@code members}: who is in the project's room, read only. */
 final class MembersService {
+
+    /** What {@code members} is asked: the project, and on a central homeserver the login. */
+    record Request(String project, @Nullable String login, boolean loopbackOnly)
+            implements Lifecycle.Request {}
+
+    /** One member as Porelo shows it: a task and a login only where the id names them. */
+    record Row(
+            String id,
+            String shown,
+            String state,
+            String kind,
+            @Nullable String task,
+            @Nullable String login) {}
+
+    /** The project's room and who is in it; no room before setup made one. */
+    record Answer(@Nullable String room, List<Row> members) implements Lifecycle.Answer {}
 
     private final Held held;
 
@@ -29,8 +45,8 @@ final class MembersService {
     }
 
     /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
-        return members(options, settings, held, home);
+    Answer answer(final Request request, final Settings settings) throws Failure {
+        return members(request, settings, held, home);
     }
 
     /**
@@ -38,8 +54,8 @@ final class MembersService {
      * administrator in the administrator's own room, on a central homeserver as the login in the
      * room configured for it, which must be closed and hold this project's relay.
      */
-    private static ObjectNode members(
-            final LifecycleRequest options,
+    private static Answer members(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
@@ -48,7 +64,7 @@ final class MembersService {
         final URI central = settings.homeserver();
         if (central != null) {
             // The login is checked as for every central verb, before anything is answered.
-            final String login = centralLogin(options, held, home);
+            final String login = centralLogin(options.login(), held, home);
             if (token.isEmpty()) {
                 return Members.answer(
                         Objects.requireNonNull(settings.room()),
@@ -62,9 +78,7 @@ final class MembersService {
         if (token.isEmpty()
                 || java.util.Objects.requireNonNullElse(held.homeserver(), "").isBlank()) {
             // No setup yet: nobody is in a room that has not been made, nor is its name known.
-            final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-            answer.putArray("members");
-            return answer;
+            return new Answer(null, List.of());
         }
         final Place place = place(settings, held, home);
         final String server = AdminRoom.server(place.adminId());
@@ -81,8 +95,8 @@ final class MembersService {
                 alias, options.project(), server, null, memberEvents(place.admin(), room));
     }
 
-    private static ObjectNode membersCentral(
-            final LifecycleRequest options,
+    private static Answer membersCentral(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home,

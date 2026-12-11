@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -9,8 +10,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The verbs by which Porelo has the transport make what a project's conversation needs - {@code
@@ -21,6 +24,34 @@ import java.util.regex.Pattern;
  * parsing.
  */
 final class Lifecycle {
+
+    /** A verb's options, checked: each verb's service takes its own, holding only what it uses. */
+    sealed interface Request
+            permits SetupService.Request,
+                    EnrollService.Request,
+                    RetireService.Request,
+                    JoinService.Request,
+                    PartService.Request,
+                    ClearService.Request,
+                    MembersService.Request {
+
+        String project();
+
+        /** Whether the project may reach only this machine's loopback; never for some verbs. */
+        default boolean loopbackOnly() {
+            return false;
+        }
+    }
+
+    /** What a verb's service answers; only {@link #written} turns it into what Porelo keeps. */
+    sealed interface Answer
+            permits SetupService.Answer,
+                    EnrollService.Answer,
+                    RetireService.Answer,
+                    JoinService.Answer,
+                    PartService.Answer,
+                    ClearService.Answer,
+                    MembersService.Answer {}
 
     static final List<String> VERBS =
             List.of("setup", "enroll", "retire", "join", "part", "clear", "members");
@@ -58,10 +89,13 @@ final class Lifecycle {
                 Login.name(args.get(1));
             }
             // The account's own homeserver does not suffix its accounts with a login.
-            print(out, new ClearService(Held.from(env), new OwnHomeserver(env, unit, err)).whole());
+            out.println(
+                    written(
+                            new ClearService(Held.from(env), new OwnHomeserver(env, unit, err))
+                                    .whole()));
             return;
         }
-        final LifecycleRequest options = request(verb, args);
+        final Request options = request(verb, args);
         refuseARoomForTheDefaultProject(verb, options.project());
         final Settings settings = Settings.read(in).materialized(env);
         // As loud as the environment's switch: said on every start, so it never goes unnoticed.
@@ -92,26 +126,156 @@ final class Lifecycle {
         }
         final Held held = Held.from(env);
         final OwnHomeserver home = new OwnHomeserver(env, unit, err);
-        final ObjectNode answer =
-                switch (verb) {
-                    case "setup" -> new SetupService(held, home).answer(options, settings);
-                    case "enroll" -> new EnrollService(held, home).answer(options, settings);
-                    case "retire" -> new RetireService(held, home).answer(options, settings);
-                    case "join" -> new JoinService(held, home).answer(options, settings);
-                    case "part" -> new PartService(held, home).answer(options, settings);
-                    case "clear" -> new ClearService(held, home).answer(options, settings);
-                    case "members" -> new MembersService(held, home).answer(options, settings);
-                    default -> throw new IllegalArgumentException(verb);
-                };
-        print(out, answer);
+        out.println(written(answer(options, settings, held, home)));
     }
 
-    private static void print(final PrintStream out, final ObjectNode answer) {
+    /** The verb's service, given its own request. */
+    static Answer answer(
+            final Request request,
+            final Settings settings,
+            final Held held,
+            final OwnHomeserver home)
+            throws Failure {
+        return switch (request) {
+            case SetupService.Request setup -> new SetupService(held, home).answer(setup, settings);
+            case EnrollService.Request enroll ->
+                    new EnrollService(held, home).answer(enroll, settings);
+            case RetireService.Request retire ->
+                    new RetireService(held, home).answer(retire, settings);
+            case JoinService.Request join -> new JoinService(held, home).answer(join, settings);
+            case PartService.Request part -> new PartService(held, home).answer(part, settings);
+            case ClearService.Request clear -> new ClearService(held, home).answer(clear, settings);
+            case MembersService.Request members ->
+                    new MembersService(held, home).answer(members, settings);
+        };
+    }
+
+    /** The one line Porelo keeps of a verb's answer, its keys as its contract names them. */
+    static String written(final Answer answer) {
         try {
-            out.println(MatrixClient.JSON.writeValueAsString(answer));
+            return MatrixClient.JSON.writeValueAsString(json(answer));
         } catch (final JacksonException ex) {
             throw new IllegalStateException("A JSON tree could not be written", ex);
         }
+    }
+
+    private static ObjectNode json(final Answer answer) {
+        final ObjectNode node = MatrixClient.JSON.createObjectNode();
+        switch (answer) {
+            case SetupService.Answer.Local local -> {
+                node.putObject("account").put(Config.ADMIN_TOKEN, local.adminToken());
+                putAll(node.putObject("secrets"), local.secrets());
+                node.put("conversation", local.conversation());
+                node.putArray("reaches").add(local.reaches());
+            }
+            case SetupService.Answer.Admitted admitted -> {
+                account(node, admitted.account());
+                putAll(node.putObject("secrets"), admitted.secrets());
+                node.put("conversation", admitted.conversation());
+                node.putArray("reaches").add(admitted.reaches());
+                node.put("login", admitted.login());
+                node.put("admitted", true);
+            }
+            case SetupService.Answer.NotAdmitted waiting -> {
+                account(node, waiting.account());
+                node.put("login", waiting.login());
+                node.put("address", waiting.address());
+                node.put("room", waiting.room());
+                node.put("admitted", false);
+            }
+            case EnrollService.Answer enrolled -> {
+                putAll(node.putObject("secrets"), enrolled.secrets());
+                node.put("address", enrolled.address());
+                if (enrolled.leaves()) {
+                    node.put("leaves", true);
+                }
+            }
+            case RetireService.Answer _ -> {
+                // Nothing to keep: the account is gone.
+            }
+            case JoinService.Answer.Token token -> {
+                node.putObject("login").put("user", token.user()).put("room", token.room());
+                node.putObject("secrets").put(Config.ACCESS_TOKEN, token.accessToken());
+            }
+            case JoinService.Answer.Password login -> {
+                login(node, login.where(), login.user(), login.room(), login.password());
+                node.put("shown", login.shown());
+            }
+            case JoinService.Answer.Invited invited -> {
+                login(node, invited.where(), invited.user(), invited.room(), null);
+                node.put("invited", true);
+                node.put("shown", invited.shown());
+            }
+            case PartService.Answer.Absent _ -> {
+                // Not in the room: nothing was done.
+            }
+            case PartService.Answer.Removed removed -> node.put("removed", removed.id());
+            case PartService.Answer.Kept kept -> node.put("kept", kept.id()).put("why", kept.why());
+            case ClearService.Answer cleared -> {
+                final ArrayNode removed = node.putArray("removed");
+                cleared.removed().forEach(removed::add);
+                final ArrayNode kept = node.putArray("kept");
+                cleared.kept()
+                        .forEach(
+                                each ->
+                                        kept.addObject()
+                                                .put("what", each.what())
+                                                .put("why", each.why()));
+            }
+            case MembersService.Answer members -> {
+                if (members.room() != null) {
+                    node.put("room", members.room());
+                }
+                final ArrayNode list = node.putArray("members");
+                for (final MembersService.Row member : members.members()) {
+                    final ObjectNode row =
+                            list.addObject()
+                                    .put("id", member.id())
+                                    .put("shown", member.shown())
+                                    .put("state", member.state())
+                                    .put("kind", member.kind());
+                    if (member.task() != null) {
+                        row.put("task", member.task());
+                    }
+                    if (member.login() != null) {
+                        row.put("login", member.login());
+                    }
+                }
+            }
+        }
+        return node;
+    }
+
+    private static void account(final ObjectNode node, final SetupService.CentralAccount account) {
+        node.putObject("account")
+                .put(Config.ADMIN_TOKEN, account.adminToken())
+                .put(Config.MACHINE_SECRET, account.machineSecret())
+                .put(Config.LOGIN, account.login());
+    }
+
+    /** A person's login; the port only where the homeserver is this machine's loopback. */
+    private static void login(
+            final ObjectNode node,
+            final JoinService.Where where,
+            final String user,
+            final String room,
+            @Nullable final String password) {
+        final ObjectNode login =
+                node.putObject("login")
+                        .put("homeserver", where.homeserver())
+                        .put("user", user)
+                        .put("room", room);
+        if (password != null) {
+            login.put("password", password);
+        }
+        login.put("loopback", Boolean.toString(where.loopback()));
+        if (where.loopback()) {
+            login.put("port", Integer.toString(where.port()));
+        }
+    }
+
+    private static void putAll(final ObjectNode node, final Map<String, String> values) {
+        values.forEach(node::put);
     }
 
     /** {@code retire}, {@code part} and {@code clear} stay open, so a leftover can still go. */
@@ -136,7 +300,7 @@ final class Lifecycle {
                 || "::1".equals(host);
     }
 
-    static LifecycleRequest request(final String verb, final List<String> args) throws Failure {
+    static Request request(final String verb, final List<String> args) throws Failure {
         String project = null;
         String task = null;
         String person = null;
@@ -193,8 +357,28 @@ final class Lifecycle {
         if (project == null || !ok) {
             throw usage(verb);
         }
-        return new LifecycleRequest(
-                project, task, person, reset, token, loopbackOnly, display, login);
+        return switch (verb) {
+            case "setup" -> new SetupService.Request(project, login, loopbackOnly);
+            case "enroll" ->
+                    new EnrollService.Request(
+                            project, Objects.requireNonNull(task), display, login, loopbackOnly);
+            case "retire" ->
+                    new RetireService.Request(project, Objects.requireNonNull(task), login);
+            case "join" ->
+                    new JoinService.Request(
+                            project,
+                            Objects.requireNonNull(person),
+                            reset,
+                            token,
+                            display,
+                            login,
+                            loopbackOnly);
+            case "part" ->
+                    new PartService.Request(
+                            project, Objects.requireNonNull(person), login, loopbackOnly);
+            case "clear" -> new ClearService.Request(project, login);
+            default -> new MembersService.Request(project, login, loopbackOnly);
+        };
     }
 
     static String display(final String value) throws Failure {

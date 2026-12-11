@@ -1,9 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Lifecycle.loopback;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.HashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -43,8 +40,8 @@ final class RoomMembership {
      * invites it into this room, once, and the person accepts in their own client. No password is
      * set, no session ended, and the nickname is the person's own.
      */
-    static ObjectNode invited(
-            final LifecycleRequest options,
+    static JoinService.Answer.Invited invited(
+            final String project,
             final Place place,
             final String person,
             final String id,
@@ -60,21 +57,11 @@ final class RoomMembership {
                             path + "/invite",
                             MatrixClient.JSON.createObjectNode().put("user_id", id));
         }
-        final boolean loopback = loopback(place.url());
-        final String alias =
-                ProjectRoom.alias(options.project(), AdminRoom.server(place.adminId()));
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        final ObjectNode login = answer.putObject("login");
-        login.put("homeserver", place.url().toString())
-                .put("user", id)
-                .put("room", alias)
-                .put("loopback", Boolean.toString(loopback));
-        if (loopback) {
-            login.put("port", Integer.toString(place.url().getPort()));
-        }
-        answer.put("invited", true);
-        answer.put(
-                "shown",
+        final String alias = ProjectRoom.alias(project, AdminRoom.server(place.adminId()));
+        return new JoinService.Answer.Invited(
+                JoinService.Where.of(place.url()),
+                id,
+                alias,
                 person
                         + " has a Matrix account here already, "
                         + id
@@ -83,7 +70,6 @@ final class RoomMembership {
                         + ": accept the invitation in the client signed in as "
                         + id
                         + "; the password stays as it is.");
-        return answer;
     }
 
     static boolean joined(final MatrixClient client, final String room) throws Failure {

@@ -1,8 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -42,7 +40,7 @@ final class Members {
      * The answer for {@code project}'s room on {@code server}, from its member events; {@code
      * login} is the caller's on a central homeserver, {@code null} on the account's own.
      */
-    static ObjectNode answer(
+    static MembersService.Answer answer(
             final String alias,
             final String project,
             final String server,
@@ -76,23 +74,18 @@ final class Members {
                 Comparator.comparingInt((Member m) -> KINDS.indexOf(m.kind().name()))
                         .thenComparing(Member::shown)
                         .thenComparing(Member::id));
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode().put("room", alias);
-        final ArrayNode list = answer.putArray("members");
+        final List<MembersService.Row> rows = new ArrayList<>();
         for (final Member member : ordered) {
-            final ObjectNode row =
-                    list.addObject()
-                            .put("id", member.id())
-                            .put("shown", member.shown())
-                            .put("state", member.state())
-                            .put("kind", member.kind().name());
-            if (member.kind().task() != null) {
-                row.put("task", member.kind().task());
-            }
-            if (member.kind().login() != null) {
-                row.put("login", member.kind().login());
-            }
+            rows.add(
+                    new MembersService.Row(
+                            member.id(),
+                            member.shown(),
+                            member.state(),
+                            member.kind().name(),
+                            member.kind().task(),
+                            member.kind().login()));
         }
-        return answer;
+        return new MembersService.Answer(alias, List.copyOf(rows));
     }
 
     /** The room's name for a member: cleaned of what no reader sees, never longer, never empty. */

@@ -187,6 +187,98 @@ class ServicesTest {
         }
     }
 
+    /**
+     * The lifecycle verbs' services, each answering a record that only the entry point writes, and
+     * the helpers that once built their answers.
+     */
+    private static final List<String> LIFECYCLE =
+            List.of(
+                    "Members",
+                    "ClearReport",
+                    "RoomMembership",
+                    "SetupService",
+                    "EnrollService",
+                    "RetireService",
+                    "JoinService",
+                    "PartService",
+                    "ClearService",
+                    "MembersService");
+
+    /**
+     * Harm guarded: a lifecycle service that builds the JSON Porelo keeps itself can rename or drop
+     * a key the one writer and its tests never see.
+     */
+    @Test
+    @DisplayName(
+            "No lifecycle service takes or answers a JSON tree; only the entry point writes one")
+    void noLifecycleServiceAnswersAJsonTree() throws ClassNotFoundException {
+        assertThat(jsonTreeMembers(AnswersAJsonTree.class))
+                .as("the known hit, a method answering a JSON tree")
+                .containsExactly("AnswersAJsonTree.answer answers ObjectNode");
+        for (final String service : LIFECYCLE) {
+            assertThat(jsonTreeMembers(serviceClass(service)))
+                    .as("members of %s taking or answering a JSON tree", service)
+                    .isEmpty();
+        }
+    }
+
+    /** One method answering a JSON tree, as the lifecycle services once did; read, never run. */
+    @SuppressWarnings("unused")
+    private static final class AnswersAJsonTree {
+        com.fasterxml.jackson.databind.node.ObjectNode answer() {
+            return MatrixClient.JSON.createObjectNode();
+        }
+    }
+
+    /** Methods, constructors and fields of the class and its nested ones naming a JSON tree. */
+    private static List<String> jsonTreeMembers(final Class<?> type) {
+        final List<String> found = new ArrayList<>();
+        for (final Class<?> each : withNested(type)) {
+            final List<Executable> executables = new ArrayList<>();
+            executables.addAll(List.of(each.getDeclaredConstructors()));
+            executables.addAll(List.of(each.getDeclaredMethods()));
+            for (final Executable executable : executables) {
+                if (executable.isSynthetic()) {
+                    continue;
+                }
+                if (executable instanceof java.lang.reflect.Method method
+                        && jsonTree(method.getReturnType())) {
+                    found.add(
+                            each.getSimpleName()
+                                    + "."
+                                    + method.getName()
+                                    + " answers "
+                                    + method.getReturnType().getSimpleName());
+                }
+                for (final Class<?> parameter : executable.getParameterTypes()) {
+                    if (jsonTree(parameter)) {
+                        found.add(
+                                each.getSimpleName()
+                                        + "."
+                                        + executable.getName()
+                                        + " takes "
+                                        + parameter.getSimpleName());
+                    }
+                }
+            }
+            for (final Field field : each.getDeclaredFields()) {
+                if (jsonTree(field.getType())) {
+                    found.add(
+                            each.getSimpleName()
+                                    + "."
+                                    + field.getName()
+                                    + " keeps "
+                                    + field.getType().getSimpleName());
+                }
+            }
+        }
+        return found;
+    }
+
+    private static boolean jsonTree(final Class<?> type) {
+        return com.fasterxml.jackson.databind.node.ContainerNode.class.isAssignableFrom(type);
+    }
+
     /** Harm guarded: a class-file check that finds nothing lets every service through. */
     @Test
     @DisplayName("The class-file checks find each hit of a class that names the process")

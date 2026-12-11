@@ -10,18 +10,17 @@ import static org.fuin.porelo.message.matrix.Provisioning.central;
 import static org.fuin.porelo.message.matrix.Provisioning.client;
 import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
 import static org.fuin.porelo.message.matrix.Provisioning.displayName;
-import static org.fuin.porelo.message.matrix.Provisioning.put;
 import static org.fuin.porelo.message.matrix.Provisioning.roomId;
 import static org.fuin.porelo.message.matrix.RoomMembership.invited;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.SequencedMap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,6 +29,65 @@ import org.jspecify.annotations.Nullable;
  * login's account, admitted once a person invited it.
  */
 final class SetupService {
+
+    /** What {@code setup} is asked: the project, and on a central homeserver the login. */
+    record Request(String project, @Nullable String login, boolean loopbackOnly)
+            implements Lifecycle.Request {}
+
+    /**
+     * A central login's account as Porelo keeps it: its token and the secret its accounts'
+     * passwords derive from, both secrets, and the login's name.
+     */
+    record CentralAccount(String adminToken, String machineSecret, String login) {
+        @Override
+        public String toString() {
+            return "CentralAccount[login=" + login + "]";
+        }
+    }
+
+    /** What Porelo keeps of a project's {@code setup}. */
+    sealed interface Answer extends Lifecycle.Answer {
+
+        /**
+         * On the account's own homeserver: the administrator's token, the relay's secrets, the room
+         * and what the project reaches. The token and the secrets are never shown.
+         */
+        record Local(
+                String adminToken,
+                SequencedMap<String, String> secrets,
+                String conversation,
+                String reaches)
+                implements Answer {
+            @Override
+            public String toString() {
+                return "Local[conversation=" + conversation + ", reaches=" + reaches + "]";
+            }
+        }
+
+        /** On a central homeserver, in the project's room: as {@link Local}, with the login. */
+        record Admitted(
+                CentralAccount account,
+                SequencedMap<String, String> secrets,
+                String conversation,
+                String reaches,
+                String login)
+                implements Answer {
+            @Override
+            public String toString() {
+                return "Admitted[login="
+                        + login
+                        + ", conversation="
+                        + conversation
+                        + ", reaches="
+                        + reaches
+                        + "]";
+            }
+        }
+
+        /** On a central homeserver, not yet let into the room: whom a person lets in, and where. */
+        record NotAdmitted(CentralAccount account, String login, String address, String room)
+                implements Answer {}
+    }
 
     private final Held held;
 
@@ -41,12 +99,12 @@ final class SetupService {
     }
 
     /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    ObjectNode answer(final LifecycleRequest options, final Settings settings) throws Failure {
-        return setup(options, settings, held, home);
+    Answer answer(final Request request, final Settings settings) throws Failure {
+        return setup(request, settings, held, home);
     }
 
-    private static ObjectNode setup(
-            final LifecycleRequest options,
+    private static Answer setup(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
@@ -80,12 +138,8 @@ final class SetupService {
         displayName(nobody, relay, "Porelo (delivery)");
         joinRoom(asAdmin, room, relay, nobody);
 
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        answer.putObject("account").put(Config.ADMIN_TOKEN, admin.accessToken());
-        put(answer.putObject("secrets"), settings.environment(url, relay.accessToken()));
-        answer.put("conversation", room);
-        answer.putArray("reaches").add(reaches);
-        return answer;
+        return new Answer.Local(
+                admin.accessToken(), settings.environment(url, relay.accessToken()), room, reaches);
     }
 
     /**
@@ -95,13 +149,13 @@ final class SetupService {
      * is kept before anything can fail; on later setups it joins the room named in the settings,
      * checks that it is invite-only and forbids guests, and admits this login's relay.
      */
-    private static ObjectNode setupCentral(
-            final LifecycleRequest options,
+    private static Answer setupCentral(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String login = centralLogin(options, held, home);
+        final String login = centralLogin(options.login(), held, home);
         final URI url = Objects.requireNonNull(settings.homeserver());
         final String configuredRoom = Objects.requireNonNull(settings.room());
         final String registrationToken = elsewhereToken(settings, held);
@@ -113,11 +167,8 @@ final class SetupService {
                 loginAccount(nobody, login, secret, held.adminToken(), registrationToken);
         final MatrixClient asLogin = nobody.as(loginAccount.accessToken());
 
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        answer.putObject("account")
-                .put(Config.ADMIN_TOKEN, loginAccount.accessToken())
-                .put(Config.MACHINE_SECRET, secret)
-                .put(Config.LOGIN, login);
+        final CentralAccount centralAccount =
+                new CentralAccount(loginAccount.accessToken(), secret, login);
 
         // A login just registered joins only where its name was invited before it existed.
         // Whatever fails then, its generated secret must reach Porelo, or the account is lost to
@@ -131,16 +182,16 @@ final class SetupService {
                                 settings,
                                 held,
                                 home,
-                                answer,
+                                centralAccount,
                                 nobody,
                                 asLogin,
                                 loginAccount,
                                 secret,
                                 registrationToken,
                                 false)
-                        : notAdmitted(answer, login, loginAccount, configuredRoom);
+                        : notAdmitted(centralAccount, login, loginAccount, configuredRoom);
             } catch (final Failure failure) {
-                return notAdmitted(answer, login, loginAccount, configuredRoom);
+                return notAdmitted(centralAccount, login, loginAccount, configuredRoom);
             }
         }
         return admitted(
@@ -148,7 +199,7 @@ final class SetupService {
                 settings,
                 held,
                 home,
-                answer,
+                centralAccount,
                 nobody,
                 asLogin,
                 loginAccount,
@@ -162,12 +213,12 @@ final class SetupService {
      * admits this login's relay; not yet invited, it answers not yet admitted. A room found wrong
      * is left when {@code leaveWhenWrong} is true.
      */
-    private static ObjectNode admitted(
-            final LifecycleRequest options,
+    private static Answer admitted(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home,
-            final ObjectNode answer,
+            final CentralAccount centralAccount,
             final MatrixClient nobody,
             final MatrixClient asLogin,
             final Accounts.Session loginAccount,
@@ -175,11 +226,11 @@ final class SetupService {
             final String registrationToken,
             final boolean leaveWhenWrong)
             throws Failure {
-        final String login = centralLogin(options, held, home);
+        final String login = centralLogin(options.login(), held, home);
         final String configuredRoom = Objects.requireNonNull(settings.room());
         final String room = joinCentralRoom(asLogin, configuredRoom);
         if (room == null) {
-            return notAdmitted(answer, login, loginAccount, configuredRoom);
+            return notAdmitted(centralAccount, login, loginAccount, configuredRoom);
         }
         checkCentralRoom(asLogin, configuredRoom, room, leaveWhenWrong);
         return admittedIn(
@@ -187,7 +238,7 @@ final class SetupService {
                 settings,
                 held,
                 home,
-                answer,
+                centralAccount,
                 nobody,
                 asLogin,
                 loginAccount,
@@ -197,12 +248,12 @@ final class SetupService {
     }
 
     /** In the project's room: this login's relay admitted, and the room answered. */
-    private static ObjectNode admittedIn(
-            final LifecycleRequest options,
+    private static Answer admittedIn(
+            final Request options,
             final Settings settings,
             final Held held,
             final OwnHomeserver home,
-            final ObjectNode answer,
+            final CentralAccount centralAccount,
             final MatrixClient nobody,
             final MatrixClient asLogin,
             final Accounts.Session loginAccount,
@@ -210,7 +261,7 @@ final class SetupService {
             final String registrationToken,
             final String room)
             throws Failure {
-        final String login = centralLogin(options, held, home);
+        final String login = centralLogin(options.login(), held, home);
         final URI url = Objects.requireNonNull(settings.homeserver());
         displayName(nobody, loginAccount, "Porelo (administrator)");
 
@@ -225,14 +276,12 @@ final class SetupService {
         joinRoom(asLogin, room, relay, nobody);
         forgetAPositionFromRoomsLeft(held, home, nobody, relay);
 
-        put(
-                answer.putObject("secrets"),
-                central(settings.environment(url, relay.accessToken()), login));
-        answer.put("conversation", room);
-        answer.putArray("reaches").add(reaches(url));
-        answer.put("login", login);
-        answer.put("admitted", true);
-        return answer;
+        return new Answer.Admitted(
+                centralAccount,
+                central(settings.environment(url, relay.accessToken()), login),
+                room,
+                reaches(url),
+                login);
     }
 
     /**
@@ -259,9 +308,9 @@ final class SetupService {
                 report,
                 pollWait(),
                 position -> position.takenOnlyInRoomsOutside(joined));
-        final JsonNode kept = report.answer().path("kept");
+        final List<ClearReport.Kept> kept = report.answer().kept();
         if (!kept.isEmpty()) {
-            throw new Failure(Exit.TEMPORARY, "setup again: " + kept.get(0).path("why").asText());
+            throw new Failure(Exit.TEMPORARY, "setup again: " + kept.getFirst().why());
         }
     }
 
@@ -294,16 +343,12 @@ final class SetupService {
      * Not yet in the project's room: the account a person lets in, and the room, so Porelo can name
      * both, as its contract has a transport on a shared server answer.
      */
-    private static ObjectNode notAdmitted(
-            final ObjectNode answer,
+    private static Answer notAdmitted(
+            final CentralAccount centralAccount,
             final String login,
             final Accounts.Session loginAccount,
             final String configuredRoom) {
-        answer.put("login", login);
-        answer.put("address", loginAccount.userId());
-        answer.put("room", configuredRoom);
-        answer.put("admitted", false);
-        return answer;
+        return new Answer.NotAdmitted(centralAccount, login, loginAccount.userId(), configuredRoom);
     }
 
     /**
