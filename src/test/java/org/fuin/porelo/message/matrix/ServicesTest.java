@@ -46,7 +46,8 @@ import org.junit.jupiter.api.Test;
 /**
  * A use case lives in a service, which knows nothing of the command line: it reads no environment,
  * stdin or arguments and writes no stdout or stderr. Only an entry point does, so a service is
- * tested without them. Every class named {@code *Service} is held to that.
+ * tested without them. Every class named {@code *Service} is held to that, and so is each
+ * collaborator the services share.
  */
 class ServicesTest {
 
@@ -91,11 +92,15 @@ class ServicesTest {
                 .should(PROCESS.stream().reduce(ArchCondition::or).orElseThrow());
     }
 
-    /** A class named {@code *Service}, or one nested in it. */
+    /** A class named {@code *Service}, a collaborator the services share, or one nested in it. */
     private static DescribedPredicate<JavaClass> inAService() {
         return DescribedPredicate.describe(
-                "in a class named *Service",
-                type -> type.getName().replaceFirst("\\$.*", "").endsWith("Service"));
+                "in a class named *Service or a collaborator of the services",
+                type -> {
+                    final String top = type.getName().replaceFirst("\\$.*", "");
+                    return top.endsWith("Service")
+                            || COLLABORATORS.contains(top.substring(top.lastIndexOf('.') + 1));
+                });
     }
 
     /**
@@ -131,6 +136,17 @@ class ServicesTest {
                     "KeepRoomService",
                     "KeepService");
 
+    /** What the services share, held to the same rule as a service. */
+    private static final List<String> COLLABORATORS =
+            List.of(
+                    "OwnHomeserver",
+                    "ProjectAccounts",
+                    "PollPositions",
+                    "Place",
+                    "OptionChecks",
+                    "RoomMembership",
+                    "CentralRoomPolicy");
+
     /**
      * The files of the process a literal could name; ArchUnit keeps no string constants, so the
      * class files are read for them.
@@ -160,7 +176,7 @@ class ServicesTest {
     @Test
     @DisplayName("No service takes or keeps arguments, an environment, a stream or a print stream")
     void noServiceTakesTheCommandLine() throws IOException, ClassNotFoundException {
-        for (final String service : services()) {
+        for (final String service : held()) {
             assertThat(commandLineMembers(serviceClass(service)))
                     .as("members of %s taking the command line", service)
                     .isEmpty();
@@ -170,7 +186,7 @@ class ServicesTest {
     @Test
     @DisplayName("No service names stdin, stdout, stderr or the process's environment by a literal")
     void noServiceNamesAProcessFile() throws Exception {
-        for (final String service : services()) {
+        for (final String service : held()) {
             assertThat(processFiles(serviceClass(service)))
                     .as("literals of %s naming a file of the process", service)
                     .isEmpty();
@@ -180,7 +196,7 @@ class ServicesTest {
     @Test
     @DisplayName("No method of a service takes the environment map, which only a constructor may")
     void noServiceMethodTakesTheEnvironment() throws Exception {
-        for (final String service : services()) {
+        for (final String service : held()) {
             assertThat(environmentParameters(serviceClass(service)))
                     .as("methods of %s taking the environment", service)
                     .isEmpty();
@@ -347,6 +363,29 @@ class ServicesTest {
                                         .check(CLASSES))
                 .isInstanceOf(AssertionError.class);
         assertThat(commandLineMembers(Main.class)).isNotEmpty();
+    }
+
+    /**
+     * Harm guarded: the homeserver the services take keeps the environment and stderr again, and no
+     * check sees it, because none holds the collaborators or none finds what they keep.
+     */
+    @Test
+    @DisplayName("The checks hold the own homeserver and find the one made from the environment")
+    void theChecksHoldTheOwnHomeserverAndFindItsImplementation() {
+        assertThat(inAService().test(CLASSES.get(OwnHomeserver.class)))
+                .as("the own homeserver held to the rule")
+                .isTrue();
+        assertThatThrownBy(
+                        () ->
+                                reachesTheProcess(
+                                                JavaClass.Predicates.belongToAnyOf(
+                                                        EnvironmentHomeserver.class))
+                                        .check(CLASSES))
+                .as("the rule on the homeserver made from the environment")
+                .isInstanceOf(AssertionError.class);
+        assertThat(commandLineMembers(EnvironmentHomeserver.class))
+                .as("members of the homeserver made from the environment taking the command line")
+                .isNotEmpty();
     }
 
     /** One line for each way of reaching the process; read as bytecode, never run. */
@@ -525,6 +564,11 @@ class ServicesTest {
 
     private static String internalName(final Class<?> type) {
         return type.getName().replace('.', '/');
+    }
+
+    /** The services and the collaborators they share. */
+    private static List<String> held() throws IOException {
+        return Stream.concat(services().stream(), COLLABORATORS.stream()).toList();
     }
 
     private static List<String> services() throws IOException {

@@ -3,17 +3,16 @@ package org.fuin.porelo.message.matrix;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.URI;
 import java.util.SequencedMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What several lifecycle verbs share: finding where they act and an account made or taken back.
- * Each takes what it needs, and none reads the environment.
+ * The accounts the lifecycle verbs make or take back for a project - its tasks, its relay and a
+ * login's own account - and the secrets they hand Porelo for them. None reads the environment.
  */
-final class Provisioning {
+final class ProjectAccounts {
 
-    private Provisioning() {}
+    private ProjectAccounts() {}
 
     /** Keeps an account recognizable when setup recovers it or reuses its room. */
     static void displayName(
@@ -70,11 +69,12 @@ final class Provisioning {
 
     /** A central account's poll and send take only a login's own account for a person. */
     static SequencedMap<String, String> central(
-            final SequencedMap<String, String> environment, final String login) {
-        environment.put(Config.LOGIN, login);
-        return environment;
+            final SequencedMap<String, String> secrets, final String login) {
+        secrets.put(Config.LOGIN, login);
+        return secrets;
     }
 
+    /** The id of the login's own account, as the token Porelo holds for it answers it. */
     static String loginId(final MatrixClient nobody, final MatrixClient asLogin, final String login)
             throws Failure {
         final String id;
@@ -141,56 +141,23 @@ final class Provisioning {
         }
     }
 
-    /** The room an alias names, as the homeserver answered it; nothing else is taken for one. */
-    static String roomId(final JsonNode found, final String alias) throws Failure {
-        final JsonNode id = found.path("room_id");
-        if (!id.isTextual() || !id.asText().startsWith("!")) {
-            throw new Failure(Exit.PROTOCOL, "the homeserver named no room for " + alias);
-        }
-        return id.asText();
-    }
-
-    static String localPerson(final String person, final Settings settings) throws Failure {
-        if (person.startsWith(Administrator.ADMIN)) {
-            throw new Failure(
-                    Exit.USAGE,
-                    "a person's name must not begin with '"
-                            + Administrator.ADMIN
-                            + "', which the machinery's accounts use");
-        }
-        if (settings.homeserver() != null) {
-            throw new Failure(Exit.NOT_PERMITTED, "people are managed at the homeserver itself");
-        }
-        return person;
-    }
-
-    static Place place(final Settings settings, final Held held, final OwnHomeserver home)
-            throws Failure {
-        final String homeserver =
-                held.required(Config.HOMESERVER, "the project's secrets from setup are missing");
-        final URI url = Config.homeserver(homeserver);
-        final MatrixClient nobody = client(url, "", settings);
-        final MatrixClient admin =
-                nobody.as(
-                        held.required(
-                                Config.ADMIN_TOKEN,
-                                "the account's secrets from setup are missing"));
-        return new Place(url, nobody, admin, Administrator.id(nobody, admin));
-    }
-
     /**
-     * An account for {@code localpart}: the one whose token Porelo holds, a new one, or - when it
-     * exists and its token is gone - the same one with a fresh password, used once to log in.
+     * An account for {@code localpart}, a task or the relay of {@code project}: the one whose token
+     * Porelo holds, a new one, or - when it exists and its token is gone - the same one with a
+     * fresh password, used once to log in. Any other account is refused before the homeserver is
+     * asked anything, since taking one back resets its password.
      */
     static Accounts.Session account(
             final MatrixClient nobody,
             final MatrixClient admin,
             final String adminId,
+            final String project,
             final String localpart,
             @Nullable final String token,
             final String registrationToken)
             throws Failure {
         final String id = "@" + localpart + ":" + AdminRoom.server(adminId);
+        refuseNeitherTaskNorRelay(adminId, project, localpart, id);
         if (token != null && !token.isBlank()) {
             final MatrixClient.Answer answer =
                     nobody.as(token).exchange("GET", "/_matrix/client/v3/account/whoami", null);
@@ -208,15 +175,27 @@ final class Provisioning {
         return Accounts.alone(nobody, localpart, password);
     }
 
-    static MatrixClient client(final URI url, final String token, final Settings settings)
+    /**
+     * Refuses the administrator's own account, a login's, and any that is neither a task nor the
+     * relay of {@code project}: a person's account or another project's is never taken back here.
+     */
+    private static void refuseNeitherTaskNorRelay(
+            final String adminId, final String project, final String localpart, final String id)
             throws Failure {
-        return new MatrixClient(new Config(url, token, settings.caFile(), settings.verifyTls()));
-    }
-
-    static String required(@Nullable final String value, final String option) throws Failure {
-        if (value == null) {
-            throw new Failure(Exit.USAGE, option + " is missing");
+        if (id.equals(adminId)
+                || Administrator.ADMIN.equals(localpart)
+                || localpart.startsWith(Administrator.ADMIN + ".")) {
+            throw new Failure(
+                    Exit.NOT_PERMITTED,
+                    id + " is the administrator's own account, never made or taken back here");
         }
-        return value;
+        if (!Members.task(localpart, project) && !localpart.equals("porelo-relay-" + project)) {
+            throw new Failure(
+                    Exit.NOT_PERMITTED,
+                    id
+                            + " is neither a task nor the relay of project "
+                            + project
+                            + ", and is never made or taken back here");
+        }
     }
 }

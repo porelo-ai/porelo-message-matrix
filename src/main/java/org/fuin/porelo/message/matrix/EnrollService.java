@@ -5,14 +5,14 @@ import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralTask;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.refuseAnotherProjectsCentral;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.Place.client;
 import static org.fuin.porelo.message.matrix.Place.elsewhereToken;
-import static org.fuin.porelo.message.matrix.Provisioning.account;
-import static org.fuin.porelo.message.matrix.Provisioning.central;
-import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
-import static org.fuin.porelo.message.matrix.Provisioning.loginId;
-import static org.fuin.porelo.message.matrix.Provisioning.place;
-import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjects;
+import static org.fuin.porelo.message.matrix.Place.place;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.account;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.central;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.derivedAccount;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.refuseAnotherProjects;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 
 import java.net.URI;
@@ -78,6 +78,7 @@ final class EnrollService {
                         place.nobody(),
                         place.admin(),
                         place.adminId(),
+                        options.project(),
                         task,
                         null,
                         place.registrationToken(settings, held, home));

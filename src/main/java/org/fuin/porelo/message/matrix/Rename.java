@@ -14,7 +14,7 @@ final class Rename {
         if (args.size() != 2 || !"--display".equals(args.get(0))) {
             throw new Failure(Exit.USAGE, "usage: rename --display <nickname>");
         }
-        final String nickname = Lifecycle.display(args.get(1));
+        final String nickname = LifecycleOptions.display(args.get(1));
         new RenameService(new MatrixClient(config)).rename(nickname);
     }
 }

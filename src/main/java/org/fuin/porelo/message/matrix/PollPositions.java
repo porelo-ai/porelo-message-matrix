@@ -10,6 +10,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** Forgets poll positions only when their account lock permits it. */
@@ -21,6 +22,9 @@ final class PollPositions {
     static final Duration POLL_WAIT = Duration.ofSeconds(45);
 
     static final Duration LOCK_CHECK = Duration.ofMillis(250);
+
+    /** A key as {@link PositionStore#key} makes it, which names no file outside its directory. */
+    private static final Pattern KEY = Pattern.compile("[0-9a-f]{64}");
 
     /** How long {@code clear} waits for the relay's poll to end. */
     static Duration pollWait() {
@@ -37,7 +41,8 @@ final class PollPositions {
             final String key,
             final String relay,
             final ClearReport report,
-            final Duration wait) {
+            final Duration wait)
+            throws Failure {
         forgetPosition(stateDir, key, relay, report, wait, position -> true);
     }
 
@@ -45,7 +50,8 @@ final class PollPositions {
      * As {@link #forgetPosition(Path, String, String, ClearReport, Duration)}, for a position
      * {@code forgettable} says goes, asked of it under the lock: a poll that ended during the wait
      * may have saved another. A position it keeps as read without the lock does not wait for a
-     * poll.
+     * poll. A key no poll makes, or a state directory that is not absolute, is refused before any
+     * file is touched.
      */
     static void forgetPosition(
             final Path stateDir,
@@ -53,7 +59,16 @@ final class PollPositions {
             final String relay,
             final ClearReport report,
             final Duration wait,
-            final Predicate<PositionStore.Position> forgettable) {
+            final Predicate<PositionStore.Position> forgettable)
+            throws Failure {
+        if (!stateDir.isAbsolute()) {
+            throw new Failure(Exit.CONFIG, "the state directory " + stateDir + " is not absolute");
+        }
+        if (!KEY.matcher(key).matches()) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "'" + key + "' is not a poll position's key of 64 lower-case hex digits");
+        }
         final Path lockFile = stateDir.resolve(key + ".lock");
         if (!Files.exists(lockFile) && !Files.exists(stateDir.resolve(key + ".since"))) {
             return;

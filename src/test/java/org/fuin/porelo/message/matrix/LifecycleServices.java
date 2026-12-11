@@ -25,11 +25,12 @@ final class LifecycleServices {
         final List<String> rest = List.of(args).subList(1, args.length);
         final Held held = Held.from(env);
         final OwnHomeserver home =
-                new OwnHomeserver(env, unit, new PrintStream(OutputStream.nullOutputStream()));
+                new EnvironmentHomeserver(
+                        env, unit, new PrintStream(OutputStream.nullOutputStream()));
         if ("clear".equals(verb) && !rest.contains("--project")) {
             return written(new ClearService(held, home).whole());
         }
-        final Lifecycle.Request request = Lifecycle.request(verb, rest);
+        final Lifecycle.Request request = LifecycleOptions.request(verb, rest);
         final Settings read =
                 Settings.read(new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)))
                         .materialized(env);

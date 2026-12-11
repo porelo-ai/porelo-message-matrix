@@ -1,7 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Provisioning.localPerson;
-import static org.fuin.porelo.message.matrix.Provisioning.place;
+import static org.fuin.porelo.message.matrix.OptionChecks.localPerson;
+import static org.fuin.porelo.message.matrix.Place.place;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;

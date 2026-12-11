@@ -1,9 +1,8 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.Provisioning.account;
-import static org.fuin.porelo.message.matrix.Provisioning.displayName;
-import static org.fuin.porelo.message.matrix.Provisioning.localPerson;
-import static org.fuin.porelo.message.matrix.Provisioning.place;
+import static org.fuin.porelo.message.matrix.OptionChecks.localPerson;
+import static org.fuin.porelo.message.matrix.Place.place;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.displayName;
 import static org.fuin.porelo.message.matrix.RoomMembership.invited;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;

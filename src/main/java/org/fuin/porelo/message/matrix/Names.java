@@ -87,7 +87,7 @@ final class Names {
                 throw new Failure(Exit.CONFIG, "the name for " + login + " is not text");
             }
             final String name = entry.getValue().asText().strip();
-            if (!Lifecycle.DISPLAY.matcher(name).matches()) {
+            if (!LifecycleOptions.DISPLAY.matcher(name).matches()) {
                 throw new Failure(
                         Exit.USAGE,
                         "the name for "

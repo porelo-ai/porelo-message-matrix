@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -9,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,7 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class PollPositionsTest {
 
-    private static final String KEY = "k";
+    /** A key as a poll makes it: the SHA-256 of its homeserver and account, in lower-case hex. */
+    private static final String KEY = PositionStore.sha256("http://x\n@porelo-relay-demo:x");
 
     private static final String RELAY = "@porelo-relay-demo:x";
 
@@ -61,11 +64,62 @@ class PollPositionsTest {
                 .isEqualTo("the poll position of " + RELAY);
     }
 
-    private ClearReport forgetUnlessStillIn(final String... joined) {
+    /** Harm guarded: a crafted key reaches beyond the state directory and deletes a file there. */
+    @Test
+    @DisplayName("A key that climbs out of the state directory is refused, and nothing is deleted")
+    void aKeyThatClimbsOutIsRefused() throws Exception {
+        final Path inner = Files.createDirectory(state.resolve("state"));
+        Files.writeString(state.resolve("x.since"), "s1");
+        Files.createFile(state.resolve("x.lock"));
+
+        assertThatThrownBy(
+                        () ->
+                                PollPositions.forgetPosition(
+                                        inner, "../x", RELAY, new ClearReport(), Duration.ZERO))
+                .as("forgetting the position ../x")
+                .isInstanceOf(Failure.class);
+        assertThat(state.resolve("x.since")).as("the file beside the state directory").exists();
+        assertThat(state.resolve("x.lock")).as("the lock beside the state directory").exists();
+    }
+
+    /** Harm guarded: a key no poll makes names a file the transport never wrote. */
+    @Test
+    @DisplayName("A key that is not 64 lower-case hex digits is refused, and nothing is deleted")
+    void aKeyNoPollMakesIsRefused() throws Exception {
+        final String upper = KEY.toUpperCase(Locale.ROOT);
+        Files.writeString(state.resolve(upper + ".since"), "s1");
+
+        assertThatThrownBy(
+                        () ->
+                                PollPositions.forgetPosition(
+                                        state, upper, RELAY, new ClearReport(), Duration.ZERO))
+                .as("forgetting a position under a key in upper-case hex")
+                .isInstanceOf(Failure.class);
+        assertThat(state.resolve(upper + ".since")).as("the file under that key").exists();
+    }
+
+    /** Harm guarded: a relative state directory deletes in whatever directory the process is in. */
+    @Test
+    @DisplayName("A state directory that is not absolute is refused")
+    void aRelativeStateDirectoryIsRefused() {
+        assertThatThrownBy(
+                        () ->
+                                PollPositions.forgetPosition(
+                                        Path.of("state"),
+                                        KEY,
+                                        RELAY,
+                                        new ClearReport(),
+                                        Duration.ZERO))
+                .as("forgetting a position in the relative directory state")
+                .isInstanceOf(Failure.class);
+    }
+
+    private ClearReport forgetUnlessStillIn(final String... joined) throws Failure {
         return forgetUnlessStillIn(Duration.ofSeconds(20), joined);
     }
 
-    private ClearReport forgetUnlessStillIn(final Duration wait, final String... joined) {
+    private ClearReport forgetUnlessStillIn(final Duration wait, final String... joined)
+            throws Failure {
         final ClearReport report = new ClearReport();
         PollPositions.forgetPosition(
                 state,
@@ -160,7 +214,15 @@ class PollPositionsTest {
         Files.writeString(state.resolve(KEY + ".since"), "s1\n!old:x\n");
         Files.createFile(state.resolve(KEY + ".lock"));
         final Process poll = holdLock(state.resolve(KEY + ".lock"));
-        final Thread setup = new Thread(() -> forgetUnlessStillIn("!new:x"));
+        final Thread setup =
+                new Thread(
+                        () -> {
+                            try {
+                                forgetUnlessStillIn("!new:x");
+                            } catch (final Failure failure) {
+                                throw new IllegalStateException(failure);
+                            }
+                        });
         setup.start();
         awaitWaitingForTheLock(setup);
         Files.writeString(state.resolve(KEY + ".since"), "s2\n!new:x\n");

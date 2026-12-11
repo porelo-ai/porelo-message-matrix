@@ -31,12 +31,12 @@ class DependencyDirectionTest {
     }
 
     @Test
-    @DisplayName("Room membership and the place the verbs act on use nothing of provisioning")
-    void membershipAndPlaceKnowNoProvisioning() {
+    @DisplayName("Room membership and the place the verbs act on use nothing of the accounts made")
+    void membershipAndPlaceKnowNoProjectAccounts() {
         noClasses()
                 .that(belongToAnyOf(RoomMembership.class, Place.class))
                 .should()
-                .dependOnClassesThat(belongToAnyOf(Provisioning.class))
+                .dependOnClassesThat(belongToAnyOf(ProjectAccounts.class))
                 .check(CLASSES);
     }
 }

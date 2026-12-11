@@ -3,11 +3,11 @@ package org.fuin.porelo.message.matrix;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.membersElsewhereCentral;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.Place.client;
+import static org.fuin.porelo.message.matrix.Place.place;
 import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
 import static org.fuin.porelo.message.matrix.PollPositions.pollWait;
-import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.loginId;
-import static org.fuin.porelo.message.matrix.Provisioning.place;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
 import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
 
 import com.fasterxml.jackson.databind.JsonNode;

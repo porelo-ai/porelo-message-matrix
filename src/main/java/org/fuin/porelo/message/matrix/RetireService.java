@@ -4,10 +4,10 @@ import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralTask;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.refuseAnotherProjectsCentral;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
-import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.loginId;
-import static org.fuin.porelo.message.matrix.Provisioning.place;
-import static org.fuin.porelo.message.matrix.Provisioning.refuseAnotherProjects;
+import static org.fuin.porelo.message.matrix.Place.client;
+import static org.fuin.porelo.message.matrix.Place.place;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.refuseAnotherProjects;
 
 import java.net.URI;
 import java.util.Objects;

@@ -9,6 +9,36 @@ import java.net.URI;
  */
 record Place(URI url, MatrixClient nobody, MatrixClient admin, String adminId) {
 
+    /** Where the verbs after {@code setup} act, from the secrets Porelo kept from it. */
+    static Place place(final Settings settings, final Held held, final OwnHomeserver home)
+            throws Failure {
+        final String homeserver =
+                held.required(Config.HOMESERVER, "the project's secrets from setup are missing");
+        final URI url = Config.homeserver(homeserver);
+        final MatrixClient nobody = client(url, "", settings);
+        final MatrixClient admin =
+                nobody.as(
+                        held.required(
+                                Config.ADMIN_TOKEN,
+                                "the account's secrets from setup are missing"));
+        return new Place(url, nobody, admin, Administrator.id(nobody, admin));
+    }
+
+    /** A client of the homeserver at {@code url}, trusting it as the settings say. */
+    static MatrixClient client(final URI url, final String token, final Settings settings)
+            throws Failure {
+        return new MatrixClient(new Config(url, token, settings.caFile(), settings.verifyTls()));
+    }
+
+    /** The room an alias names, as the homeserver answered it; nothing else is taken for one. */
+    static String roomId(final JsonNode found, final String alias) throws Failure {
+        final JsonNode id = found.path("room_id");
+        if (!id.isTextual() || !id.asText().startsWith("!")) {
+            throw new Failure(Exit.PROTOCOL, "the homeserver named no room for " + alias);
+        }
+        return id.asText();
+    }
+
     String room(final String project) throws Failure {
         final JsonNode found =
                 admin.find(

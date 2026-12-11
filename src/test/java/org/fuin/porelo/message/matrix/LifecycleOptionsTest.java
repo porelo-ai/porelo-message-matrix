@@ -11,7 +11,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** Harm guarded: a caller's first value of a flag given twice dropped without a word. */
-class LifecycleRequestTest {
+class LifecycleOptionsTest {
 
     static Stream<Arguments> repeated() {
         return Stream.of(
@@ -45,7 +45,7 @@ class LifecycleRequestTest {
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("repeated")
     void aFlagGivenTwiceIsRefusedAsUsage(final String verb, final List<String> args) {
-        assertThatThrownBy(() -> Lifecycle.request(verb, args))
+        assertThatThrownBy(() -> LifecycleOptions.request(verb, args))
                 .as("%s with a flag given twice", verb)
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -59,7 +59,7 @@ class LifecycleRequestTest {
     @Test
     void eachFlagGivenOnceIsTaken() throws Failure {
         final Lifecycle.Request request =
-                Lifecycle.request(
+                LifecycleOptions.request(
                         "join",
                         List.of(
                                 "--project",

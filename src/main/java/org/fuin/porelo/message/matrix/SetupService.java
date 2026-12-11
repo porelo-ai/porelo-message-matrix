@@ -2,15 +2,15 @@ package org.fuin.porelo.message.matrix;
 
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
 import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
+import static org.fuin.porelo.message.matrix.Place.client;
 import static org.fuin.porelo.message.matrix.Place.elsewhereToken;
+import static org.fuin.porelo.message.matrix.Place.roomId;
 import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
 import static org.fuin.porelo.message.matrix.PollPositions.pollWait;
-import static org.fuin.porelo.message.matrix.Provisioning.account;
-import static org.fuin.porelo.message.matrix.Provisioning.central;
-import static org.fuin.porelo.message.matrix.Provisioning.client;
-import static org.fuin.porelo.message.matrix.Provisioning.derivedAccount;
-import static org.fuin.porelo.message.matrix.Provisioning.displayName;
-import static org.fuin.porelo.message.matrix.Provisioning.roomId;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.account;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.central;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.derivedAccount;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.displayName;
 import static org.fuin.porelo.message.matrix.RoomMembership.invited;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 import static org.fuin.porelo.message.matrix.RoomMembership.joined;
@@ -132,6 +132,7 @@ final class SetupService {
                         nobody,
                         asAdmin,
                         admin.userId(),
+                        options.project(),
                         "porelo-relay-" + options.project(),
                         held.accessToken(),
                         registrationToken);

@@ -149,6 +149,6 @@ final class Members {
     }
 
     private static boolean named(final String name) {
-        return Lifecycle.NAME.matcher(name).matches();
+        return LifecycleOptions.NAME.matcher(name).matches();
     }
 }
