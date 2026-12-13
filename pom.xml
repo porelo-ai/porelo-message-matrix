@@ -325,6 +325,19 @@
                                                 <filemode>644</filemode>
                                             </mapper>
                                         </data>
+                                        <!-- The person's client socket pair, which the installation enables. -->
+                                        <data>
+                                            <src>${project.basedir}/src/systemd</src>
+                                            <type>directory</type>
+                                            <includes>porelo-matrix-client@.socket,porelo-matrix-client@.service</includes>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/lib/systemd/system</prefix>
+                                                <user>root</user>
+                                                <group>root</group>
+                                                <filemode>644</filemode>
+                                            </mapper>
+                                        </data>
                                         <!-- Names the notices beside it, as Debian's copyright format has it. -->
                                         <data>
                                             <src>${project.basedir}/src/deb/copyright</src>
@@ -421,6 +434,21 @@
                                             <source>
                                                 <location>${project.build.directory}/${transport.name}</location>
                                                 <destination>adapter</destination>
+                                            </source>
+                                        </sources>
+                                    </mapping>
+                                    <!-- The person's client socket pair, which the installation enables; the
+                                         directory is systemd's. -->
+                                    <mapping>
+                                        <directory>/usr/lib/systemd/system</directory>
+                                        <directoryIncluded>false</directoryIncluded>
+                                        <filemode>644</filemode>
+                                        <sources>
+                                            <source>
+                                                <location>${project.basedir}/src/systemd/porelo-matrix-client@.socket</location>
+                                            </source>
+                                            <source>
+                                                <location>${project.basedir}/src/systemd/porelo-matrix-client@.service</location>
                                             </source>
                                         </sources>
                                     </mapping>

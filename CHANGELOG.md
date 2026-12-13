@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The transport's packages ship the system templates `porelo-matrix-client@.socket` and
+  `porelo-matrix-client@.service`: on a person's own machine the installation names the port in a drop-in and enables
+  the instance for the person's login, the system manager holds that port on `127.0.0.1` and `[::1]` from boot, and
+  each connection reaches the gate's socket through `systemd-socket-proxyd` running as the person. The packages name
+  no port and enable nothing.
+
 ### Changed
 
 - The transport answers what Porelo used to read from its settings or know by its name. `settings` prints `lent`, the

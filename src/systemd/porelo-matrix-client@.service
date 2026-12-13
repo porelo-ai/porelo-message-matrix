@@ -1,0 +1,23 @@
+# Carries each connection of the person's Matrix port to the homeserver's gate. It runs as the person the
+# instance names, with their groups from the user database, so the gate knows them by SO_PEERCRED and admits
+# them by their group without a new login. Started by its socket alone.
+[Unit]
+Description=The Matrix client proxy of %i to the homeserver's gate
+Requires=porelo-matrix-client@%i.socket
+After=porelo-matrix-client@%i.socket
+
+[Service]
+User=%i
+# Idle, it ends, so the next connection starts it with the person's groups as they stand then.
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=60s /run/porelo-matrix/client.sock
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+# The TCP listener is inherited; the proxy itself only connects to the gate's Unix socket.
+RestrictAddressFamilies=AF_UNIX

@@ -1,0 +1,13 @@
+# A person's Matrix port on their own machine, held by the system manager from boot to removal, so no other
+# account can bind it while the person is logged out. The instance is the person's login. The package names no
+# port: the installation adds the drop-in porelo-matrix-client@<login>.socket.d/porelo-host.conf with
+# ListenStream=127.0.0.1:<port>, ListenStream=[::1]:<port> and BindIPv6Only=ipv6-only, and enables the
+# instance. Without it the socket refuses to start for want of a listen address, never on a default port.
+[Unit]
+Description=The Matrix port of %i, carried to the homeserver's gate
+
+[Socket]
+Accept=no
+
+[Install]
+WantedBy=sockets.target

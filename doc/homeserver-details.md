@@ -190,6 +190,34 @@ A host shared by several people runs the homeserver as an account of its own.
   characters, and is neither `porelo` nor a name starting `porelo-`. A login recorded under `expelled-logins/<login>`
   beside `homeserver.conf` is refused too.
 
+### The person's port on their own machine
+
+On a person's own machine the installation runs the same gate and gives the person a port of their own instead of
+an SSH forward.
+
+- **The transport's package ships the system templates** `porelo-matrix-client@.socket` and
+  `porelo-matrix-client@.service` under `/usr/lib/systemd/system`, `root:root` 0644. The instance is the person's
+  login. The package names no port and enables nothing; the socket refuses to start without a listen address.
+- **The service runs `systemd-socket-proxyd /run/porelo-matrix/client.sock` as `User=%i`**, with the person's groups
+  from the user database when it starts, so the gate knows the person by `SO_PEERCRED` and admits them by
+  `porelo-people` without a new login. It ends after 60 seconds without a connection, so a group change counts from
+  the next start; the gate itself reads the group at every request. It may only connect to Unix sockets and has no
+  network of its own; the TCP listener is the socket's.
+- **The instance is a login of uid 1000 or more**, which the installation names; only root makes an instance.
+- **The installation writes the drop-in** `/etc/systemd/system/porelo-matrix-client@<login>.socket.d/porelo-host.conf`,
+  `root:root` 0644:
+
+  ```ini
+  [Socket]
+  ListenStream=127.0.0.1:<port>
+  ListenStream=[::1]:<port>
+  BindIPv6Only=ipv6-only
+  ```
+
+  then runs `systemctl daemon-reload` and `systemctl enable --now porelo-matrix-client@<login>.socket`. The system
+  manager holds the port on both loopback addresses from boot, whether the person is logged in or not.
+- **The way back** stops and disables the instance and its service, removes the drop-in and reloads.
+
 ### Signing in
 
 - **Clients see SSO named “Your login on this host” and token login.** Password login is accepted but not listed: the

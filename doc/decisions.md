@@ -5,6 +5,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | Subject | What holds |
 |---|---|
 | [Identity by the host's login, registration by the gate](#identity-by-the-hosts-login-registration-by-the-gate) | A Unix-socket gate binds every client request to an admitted host login; only the gate provisions accounts. |
+| [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
 | [A message is a text event: a line for a person, the message and its signature beside it](#a-message-is-a-text-event-a-line-for-a-person-the-message-and-its-signature-beside-it) | One `m.text` event: the line for a person as its body, the message and its signature in fields of their own. |
@@ -441,3 +442,25 @@ does not log that session out. In gate mode the host's port 8008 stays published
 container's 8009, where nothing listens. SSO redirects under `/_matrix/client/r0/` are refused;
 clients use `v3`. A size limit before reading, an atomic read, a logout on failure or an unpublished
 port would each close one of these; none of them lets a person act as another login.
+
+## A person's own machine holds their Matrix port in the system manager
+
+**Decided:** on a person's own machine the installation names a port for the person, and the system unit
+`porelo-matrix-client@<login>.socket` holds it on `127.0.0.1` and `[::1]` from boot until the Matrix feature is
+removed. Each connection reaches the gate's socket through `systemd-socket-proxyd` running as the person, so the gate
+knows them by `SO_PEERCRED` as it does behind an SSH forward. The package ships the templates without a port and
+enables nothing; the installation writes the drop-in and enables the instance.
+
+**Why:** a user socket exists only while the person's user manager runs, so a logout would free the port, and another
+account could bind it and receive what the person's client sends, their password included. The system manager binds
+both loopback addresses before any login and keeps them; a browser may try `::1` first, and an unheld `[::1]` beside a
+held `127.0.0.1` can be bound by anybody. `User=%i` takes the person's groups from the user database when the proxy
+starts, so the gate's group admits them without a new login.
+
+**Accepted risk:** every local process, of every account, reaches the port at any time and acts as the person toward
+the gate. On a person's own machine the other accounts are the person's own; a shared host keeps the SSH forward,
+which ties a connection to the host login that made it. After the feature is removed the port is free again, and a
+client still pointed at it is the person's own choice.
+
+**What would change the answer:** a machine whose other accounts belong to other people, or a client that can
+authenticate the local socket itself (a Unix socket instead of TCP).

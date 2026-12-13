@@ -87,4 +87,13 @@ login on the host.
 2. In your Matrix client, use `http://localhost:8008` as the homeserver.
 3. Sign in with "Your login on this host".
 
-Element Desktop works this way. A client that signs in through a port of its own on your computer is refused.
+Element Desktop works this way. A client that receives its sign-in on a local port it opens itself is refused.
+
+## You want to read along on your own machine
+
+When Porelo's installation on your own machine runs the Matrix feature, it gives you a port on this machine that
+reaches the homeserver as you.
+
+1. Read the port from `/etc/porelo-host/local.json` (`matrix_port`).
+2. In your Matrix client, use `http://localhost:<port>` as the homeserver.
+3. Sign in with "Your login on this host".

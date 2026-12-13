@@ -230,6 +230,73 @@ class PackagesIT {
                 .containsPattern("(?m)^ExecStartPre=" + adapter + " homeserver-token$");
     }
 
+    @Test
+    @DisplayName(
+            "Both transport packages ship the person's client socket pair as system templates that"
+                    + " name no port and carry each connection to the gate as the person")
+    void packagesShipTheClientSocketPair() throws Exception {
+        assumeTrue(Transport.isNative(), "only a native build makes the packages");
+        final String dir = "/usr/lib/systemd/system/";
+        final String socket = dir + "porelo-matrix-client@.socket";
+        final String service = dir + "porelo-matrix-client@.service";
+        final Path deb = newest(TARGET, "porelo-message-transport-matrix_", ".deb");
+        final Path rpm = newest(TARGET.resolve("rpm"), "porelo-message-transport-matrix-", ".rpm");
+
+        final String debFiles = run("dpkg-deb", "-c", deb.toString());
+        final String rpmFiles =
+                run(
+                        "rpm",
+                        "-qp",
+                        "--queryformat",
+                        "[%{FILEMODES:perms} %{FILEUSERNAME}/%{FILEGROUPNAME} %{FILENAMES}"
+                                + " %{FILEDIGESTS}\n]",
+                        rpm.toString());
+        for (final String unit : List.of(socket, service)) {
+            assertThat(debFiles)
+                    .as("the .deb installs %s root-owned and writable by root alone", unit)
+                    .containsPattern("(?m)^-rw-r--r-- root/root .* \\." + unit + "$");
+            // The same file in both: a digest of what the .deb holds, so the .rpm cannot map
+            // another.
+            assertThat(rpmFiles)
+                    .as("the .rpm installs %s as the .deb does, byte for byte", unit)
+                    .containsPattern(
+                            "(?m)^-rw-r--r-- root/root "
+                                    + java.util.regex.Pattern.quote(unit)
+                                    + " "
+                                    + sha256(extract(deb, "." + unit))
+                                    + "$");
+        }
+
+        final String socketText = extract(deb, "." + socket);
+        // A default port would listen for a person before their installation picked one, and
+        // another account could already hold it.
+        assertThat(socketText)
+                .as("the shipped socket names no listen address; the installation's drop-in does")
+                .doesNotContainPattern("(?m)^\\s*Listen")
+                .as("one proxy for the person, never a process per connection")
+                .containsPattern("(?m)^Accept=no$")
+                .containsPattern("(?m)^WantedBy=sockets\\.target$");
+        final String serviceText = extract(deb, "." + service);
+        // Run as the instance's login, the proxy is the person to the gate's SO_PEERCRED; run as
+        // root, every caller of the port would be root to it.
+        assertThat(serviceText)
+                .as("the proxy runs as the person the instance names, against the gate's socket")
+                .containsPattern("(?m)^User=%i$")
+                .containsPattern(
+                        "(?m)^ExecStart=/usr/lib/systemd/systemd-socket-proxyd (--exit-idle-time=\\S+ )?"
+                                + java.util.regex.Pattern.quote(Describe.CLIENT_SOCKET)
+                                + "$")
+                .doesNotContainPattern("(?m)^\\[Install\\]");
+    }
+
+    /** The hex SHA-256 of a text, as rpm lists a file's digest. */
+    private static String sha256(final String text) throws Exception {
+        return java.util.HexFormat.of()
+                .formatHex(
+                        java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
     /** One file's text out of a .deb, by its path in the data archive. */
     private static String extract(final Path deb, final String member)
             throws IOException, InterruptedException {
