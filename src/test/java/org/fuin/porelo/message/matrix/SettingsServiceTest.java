@@ -221,4 +221,24 @@ class SettingsServiceTest {
         assertThat(answer.lent()).as("no token is lent for %s", homeserver).isNull();
         assertThat(answer.person()).as("no person's credential for %s", homeserver).isNull();
     }
+
+    /** Harm guarded: porelod holds, or refuses, a feature a conversation does not use, or none. */
+    @ParameterizedTest
+    @CsvSource({
+        "unix:/run/porelo-matrix/client.sock, matrix",
+        "unix:/run/other/client.sock, ",
+        "https://matrix.example.org, ",
+        "http://localhost:8008, "
+    })
+    @DisplayName(
+            "Only a conversation on the installation's homeserver behind its gate names the feature"
+                    + " porelod holds for it")
+    void onlyTheInstallationsGateNamesTheFeature(final String homeserver, final String feature) {
+        final SettingsService.Answer answer =
+                check("{\"homeserver\":\"" + homeserver + "\",\"room\":\"#p:example.org\"}", false);
+
+        assertThat(answer.refused()).isEmpty();
+        assertThat(answer.feature()).as("the feature for %s", homeserver).isEqualTo(feature);
+        assertThat(check("{}", false).feature()).as("the account's own homeserver").isNull();
+    }
 }

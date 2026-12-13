@@ -289,6 +289,38 @@ class PackagesIT {
                 .doesNotContainPattern("(?m)^\\[Install\\]");
     }
 
+    @Test
+    @DisplayName(
+            "The homeserver packages ship the holder's unit, which the homeserver's unit pulls in and"
+                    + " which skips an account's own homeserver")
+    void homeserverPackagesShipTheHolder() throws Exception {
+        assumeTrue(Transport.isNative(), "only a native build makes the packages");
+        final String hold = "/usr/lib/systemd/user/porelo-matrix-hold.service";
+        final Path deb = newest(TARGET, "porelo-matrix-homeserver_", ".deb");
+        final Path rpm = newest(TARGET.resolve("rpm"), "porelo-matrix-homeserver-", ".rpm");
+
+        assertThat(run("dpkg-deb", "-c", deb.toString()))
+                .containsPattern("(?m)^-rw-r--r-- root/root .* \\." + hold + "$");
+        assertThat(
+                        run(
+                                "rpm",
+                                "-qp",
+                                "--queryformat",
+                                "[%{FILEMODES:perms} %{FILENAMES}\n]",
+                                rpm.toString()))
+                .containsPattern("(?m)^-rw-r--r-- " + hold + "$");
+        // Without the pull, no holder runs and a removal takes the homeserver with its rooms.
+        assertThat(extract(deb, "./usr/lib/systemd/user/porelo-matrix-homeserver.service"))
+                .containsPattern("(?m)^Wants=.*\\bporelo-matrix-hold\\.service\\b");
+        // Without the condition, every account's own homeserver would hold the installation's
+        // feature.
+        assertThat(extract(deb, "." + hold))
+                .containsPattern(
+                        "(?m)^ExecCondition=/usr/libexec/porelo/adapters/matrix/adapter hold --gate-only$")
+                .containsPattern("(?m)^ExecStart=/usr/libexec/porelo/adapters/matrix/adapter hold$")
+                .doesNotContainPattern("(?m)^BindsTo=");
+    }
+
     /** The hex SHA-256 of a text, as rpm lists a file's digest. */
     private static String sha256(final String text) throws Exception {
         return java.util.HexFormat.of()

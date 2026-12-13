@@ -131,6 +131,9 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
     out, so one server spelled two ways gives one value: `https://matrix.example.org:443/`.
   - A value over 128 characters is given as `sha256:` and the hex digest of that form.
   - It is 1 to 128 characters, with no control character.
+- Where nothing is refused and `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, it
+  also prints `"feature": "matrix"`: the installation feature a conversation there needs, which porelod holds while
+  it polls or enrolls in that conversation. No other draft prints `feature`.
 
 ### setup
 
@@ -283,6 +286,20 @@ On a start timeout of the local homeserver, its last error is filtered:
   - The login is validated and changes nothing.
   - Reads no settings.
 - Both forms print `removed` (what went) and `kept` (each `what` and `why`).
+
+### The installation's feature behind the gate
+
+On a machine whose installation carries the feature `matrix`, the homeserver behind the gate is that feature, and a
+removal of it is refused while anybody holds its lock `/run/porelo-features/matrix.lock` (Porelo's feature locks).
+
+- **`setup`, `enroll`, `retire`, `join`, `part`, `clear`, `members`, `expel`, `keep-room`, `drop-room`, `backup` and
+  `restore`, on a homeserver behind the gate, hold the feature for their own run**: a shared `flock` taken without
+  waiting before anything reaches the homeserver, with no record. While a removal holds the lock they end 75 saying
+  the feature is being taken out; without the lock file they end 69. On any other homeserver they do not look at it.
+- **The gate holds it for each request** and answers 503 `M_UNAVAILABLE` while the feature is being taken out or
+  not installed, before the request reaches the homeserver.
+- **`keep-room` and `restore` first ask the homeserver's holder to hold** and do not start (69) when it does not
+  answer; after them, and after `drop-room` and a whole `clear`, the holder counts again.
 
 ### Lifecycle settings and rules
 
@@ -653,7 +670,8 @@ tries again; every other code refuses it.
 | 0 | Done |
 | 64 | Arguments not in the contract's shape |
 | 65 | The message cannot be carried: not UTF-8, or too large |
-| 75 | Temporary: the homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, or unread addressed room lines holding a post |
+| 69 | Behind the gate: the installation's feature `matrix` is not installed, its lock cannot be checked, or the homeserver's holder does not answer |
+| 75 | Temporary: the homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, unread addressed room lines holding a post, or the feature `matrix` being taken out of the installation |
 | 76 | An answer the transport does not understand, or a redirect |
 | 77 | Refused by the homeserver: the token, or a room the account is not in |
 | 78 | The configuration: missing, unknown, an untrusted certificate, a reset homeserver, a loopback port another uid listens on; or a machine that will not keep the tokens from the account's other processes |

@@ -43,6 +43,9 @@ class GateIT {
         env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
         env.put("XDG_STATE_HOME", dir.resolve("state").toString());
         env.put("XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
+        env.put(
+                MatrixFeature.LOCK_VARIABLE,
+                Files.createFile(dir.resolve("matrix.lock")).toString());
         final Path group =
                 Files.writeString(dir.resolve("group"), "porelo-people:x:101:" + login + "\n");
         env.put("PORELO_MATRIX_GATE_GROUP_FILE", group.toString());
@@ -269,6 +272,9 @@ class GateIT {
         env.put("XDG_STATE_HOME", dir.resolve("state").toString());
         env.put("XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
         env.put(
+                MatrixFeature.LOCK_VARIABLE,
+                Files.createFile(dir.resolve("matrix.lock")).toString());
+        env.put(
                 "PORELO_MATRIX_GATE_GROUP_FILE",
                 Files.writeString(dir.resolve("group"), "porelo-people:x:101:" + login + "\n")
                         .toString());
@@ -288,6 +294,8 @@ class GateIT {
                     .isZero();
             final Path listener = dir.resolve("client.sock");
             final Process gate = startGate(env, listener);
+            Files.createDirectories(Path.of(env.get("XDG_RUNTIME_DIR")));
+            final Process holder = startHolder(env);
             try {
                 awaitSocket(listener, gate);
                 // The person's Porelo: its own state, and nothing of the homeserver's account.
@@ -387,6 +395,10 @@ class GateIT {
                             .containsExactly("{\"to\":\"relay\"}");
                 }
             } finally {
+                holder.destroy();
+                if (!holder.waitFor(10, TimeUnit.SECONDS)) {
+                    holder.destroyForcibly().waitFor();
+                }
                 gate.destroy();
                 if (!gate.waitFor(5, TimeUnit.SECONDS)) {
                     gate.destroyForcibly().waitFor();
@@ -407,6 +419,9 @@ class GateIT {
         env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
         env.put("XDG_STATE_HOME", dir.resolve("state").toString());
         env.put("XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
+        env.put(
+                MatrixFeature.LOCK_VARIABLE,
+                Files.createFile(dir.resolve("matrix.lock")).toString());
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
         try (var port =
@@ -523,6 +538,37 @@ class GateIT {
                         .put("password", password);
         request.putObject("auth").put("type", "m.login.dummy");
         return request;
+    }
+
+    /** The homeserver account's holder, as its user unit runs it, until the test stops it. */
+    static Process startHolder(final Map<String, String> env) throws Exception {
+        final List<String> command = new ArrayList<>();
+        if (Transport.isNative()) {
+            command.add(System.getProperty(Transport.EXECUTABLE));
+        } else {
+            command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+            command.add("--enable-native-access=ALL-UNNAMED");
+            command.add("-cp");
+            command.add(
+                    System.getProperty(
+                            "surefire.test.class.path", System.getProperty("java.class.path")));
+            command.add(Main.class.getName());
+        }
+        command.add("hold");
+        final ProcessBuilder builder = new ProcessBuilder(command);
+        builder.environment().clear();
+        builder.environment().putAll(env);
+        builder.redirectError(
+                ProcessBuilder.Redirect.appendTo(new java.io.File("target/hold-it.err")));
+        builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        final Process holder = builder.start();
+        final Path socket = Hold.socket(env);
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!Files.exists(socket) && holder.isAlive() && System.nanoTime() < until) {
+            Thread.sleep(50);
+        }
+        assertThat(socket).as("the holder listens; see target/hold-it.err").exists();
+        return holder;
     }
 
     static Process startGate(final Map<String, String> env, final Path socket) throws IOException {

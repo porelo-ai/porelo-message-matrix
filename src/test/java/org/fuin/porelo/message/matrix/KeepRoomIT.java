@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,6 +39,50 @@ class KeepRoomIT {
 
     private MatrixClient nobody;
 
+    private Path lock;
+
+    private Process holder;
+
+    /** A removal's {@code flock -x -n} on the feature's lock, running a harmless command. */
+    private static int removalTry(final Path lock) throws Exception {
+        final Process p =
+                new ProcessBuilder("flock", "-x", "-n", lock.toString(), "echo", "marker")
+                        .redirectErrorStream(true)
+                        .start();
+        p.getInputStream().readAllBytes();
+        assertThat(p.waitFor(30, TimeUnit.SECONDS)).as("flock ends").isTrue();
+        return p.exitValue();
+    }
+
+    private String record() throws Exception {
+        try (var files = Files.list(dir.resolve("matrix.d"))) {
+            final List<Path> records =
+                    files.filter(f -> !f.getFileName().toString().startsWith(".")).toList();
+            assertThat(records).as("one holder's record").hasSize(1);
+            return Files.readString(records.getFirst());
+        }
+    }
+
+    @Test
+    @DisplayName(
+            "The holder holds matrix while the homeserver keeps a project's room, and lets a removal"
+                    + " go on once the room is dropped")
+    void theHomeserverIsHeldWhileItKeepsARoom() throws Exception {
+        assertThat(removalTry(lock)).as("no room yet, nothing held").isZero();
+
+        keep("alpha", login);
+
+        assertThat(removalTry(lock)).as("a removal is refused while the room stands").isEqualTo(1);
+        assertThat(record())
+                .contains("\"holder\":\"porelo-message-transport-matrix\"")
+                .contains("\"why\":\"keeps 1 conversation room\"")
+                .doesNotContain("alpha");
+
+        answered("drop-room", "--project", "alpha");
+
+        assertThat(removalTry(lock)).as("the room dropped, a removal may go on").isZero();
+    }
+
     @BeforeEach
     void startTheHostsHomeserver() throws Exception {
         login = System.getProperty("user.name");
@@ -45,6 +90,10 @@ class KeepRoomIT {
         env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
         env.put("XDG_STATE_HOME", dir.resolve("state").toString());
         env.put("XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
+        Files.createDirectories(dir.resolve("runtime"));
+        lock = Files.createFile(dir.resolve("matrix.lock"));
+        Files.createDirectory(dir.resolve("matrix.d"));
+        env.put(MatrixFeature.LOCK_VARIABLE, lock.toString());
         env.put(
                 "PORELO_MATRIX_GATE_GROUP_FILE",
                 Files.writeString(dir.resolve("group"), "porelo-people:x:101:" + login + "\n")
@@ -65,6 +114,7 @@ class KeepRoomIT {
         GateIT.awaitHomeserver(env, homeserver);
         assertThat(Transport.run(env, "gate", "--prepare").exit()).as("administrator").isZero();
         adminToken = GateFiles.readToken(GateFiles.directory(env).resolve("admin-token"));
+        holder = GateIT.startHolder(env);
         nobody = new GateHomeserver(env).client("");
         listener = dir.resolve("client.sock");
         gate = GateIT.startGate(env, listener);
@@ -73,6 +123,12 @@ class KeepRoomIT {
 
     @AfterEach
     void stop() throws Exception {
+        if (holder != null) {
+            holder.destroy();
+            if (!holder.waitFor(10, TimeUnit.SECONDS)) {
+                holder.destroyForcibly().waitFor();
+            }
+        }
         if (gate != null) {
             gate.destroy();
             if (!gate.waitFor(5, TimeUnit.SECONDS)) {

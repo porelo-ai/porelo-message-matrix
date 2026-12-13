@@ -45,6 +45,9 @@ final class SettingsCheck {
         if (found.instance() != null) {
             answer.put("instance", found.instance());
         }
+        if (found.feature() != null) {
+            answer.put("feature", found.feature());
+        }
         try {
             out.println(MatrixClient.JSON.writeValueAsString(answer));
         } catch (final JacksonException ex) {

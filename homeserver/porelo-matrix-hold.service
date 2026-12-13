@@ -1,0 +1,13 @@
+# Holds the installation's Matrix feature while the homeserver behind the gate keeps conversation rooms, so the
+# feature is not taken out from under them. Pulled in by the homeserver's unit and skipped for an account's own
+# homeserver, which is not behind the gate. It holds from its start and lets go only at a counted zero; the
+# verbs that make or remove rooms reach it on $XDG_RUNTIME_DIR/porelo-matrix-hold/hold.sock.
+[Unit]
+Description=Holds Porelo's Matrix feature while the homeserver keeps conversation rooms
+StartLimitIntervalSec=0
+
+[Service]
+ExecCondition=/usr/libexec/porelo/adapters/matrix/adapter hold --gate-only
+ExecStart=/usr/libexec/porelo/adapters/matrix/adapter hold
+Restart=always
+RestartSec=2

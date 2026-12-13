@@ -6,6 +6,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 |---|---|
 | [Identity by the host's login, registration by the gate](#identity-by-the-hosts-login-registration-by-the-gate) | A Unix-socket gate binds every client request to an admitted host login; only the gate provisions accounts. |
 | [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
+| [The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero](#the-homeserver-holds-its-feature-while-it-keeps-rooms-and-lets-go-only-at-a-counted-zero) | A holder of the homeserver's account holds `matrix` from its start until it counts no room; room-making verbs have it hold first. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
 | [A message is a text event: a line for a person, the message and its signature beside it](#a-message-is-a-text-event-a-line-for-a-person-the-message-and-its-signature-beside-it) | One `m.text` event: the line for a person as its body, the message and its signature in fields of their own. |
@@ -464,3 +465,24 @@ client still pointed at it is the person's own choice.
 
 **What would change the answer:** a machine whose other accounts belong to other people, or a client that can
 authenticate the local socket itself (a Unix socket instead of TCP).
+
+## The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero
+
+**Decided:** behind the gate, a holder of the homeserver's account holds the installation's feature `matrix` from its
+start and lets go only when it has counted no room the administrator is joined to but its own admin room. Verbs that
+can make a room ask it to hold first; verbs that make or remove rooms have it count again. It is woken on a Unix
+socket in the account's runtime directory.
+
+**Why:** the rooms live in the homeserver's volume, so they exist while the homeserver is stopped, restarted or
+crashed; a hold bound to the running homeserver, or one that lets go when it cannot count, would let a removal take
+them away. Counting every joined room, not only those with a project's alias, keeps a room a crash left without its
+alias. Holding before a room is made closes the gap between the room and the next count. A socket answers when the
+hold stands, which a signal cannot; only the account itself can open it.
+
+**Accepted risks:** while the holder restarts after a crash (2 seconds) nothing holds. An account that puts its own
+homeserver in gate mode starts a holder of its own and can keep the feature from being removed; every account may
+hold a feature, and the removal names it. A holder that keeps the feature for rooms nobody wants is stopped by its
+account or by root before the removal is run again.
+
+**What would change the answer:** conversations kept elsewhere than in the homeserver's volume, or a removal that
+archives the rooms first.

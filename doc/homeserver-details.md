@@ -190,6 +190,32 @@ A host shared by several people runs the homeserver as an account of its own.
   characters, and is neither `porelo` nor a name starting `porelo-`. A login recorded under `expelled-logins/<login>`
   beside `homeserver.conf` is refused too.
 
+### The holder of the feature `matrix`
+
+On a machine whose installation carries the feature `matrix`, the homeserver account's holder keeps the feature from
+being taken out while the homeserver keeps conversation rooms.
+
+- **The unit:** `porelo-matrix-hold.service`, a user unit in the homeserver's package, pulled in by
+  `porelo-matrix-homeserver.service` (`Wants=`) and skipped by `ExecCondition=` (`adapter hold --gate-only`) unless
+  the account's `homeserver.conf` is in gate mode, so an account's own homeserver starts none; a `homeserver.conf`
+  it cannot read fails the unit instead of skipping it. It runs
+  `porelo-message-transport-matrix hold`, restarts after 2 seconds whenever it ends, and is not bound to the
+  homeserver: rooms stay in the volume while the homeserver is down.
+- **What it holds:** a shared `flock` on `/run/porelo-features/matrix.lock` with one record in
+  `/run/porelo-features/matrix.d/`, holder `porelo-message-transport-matrix`, whose reason counts the rooms
+  (`keeps 2 conversation rooms`) and never names one.
+- **When:** from its start, before anything is counted; then while the administrator `@porelo` is joined to any room
+  but `#admins:<server>`. It lets go only at a counted zero: a count that fails, the homeserver down included, keeps
+  the hold as it stands. Without the lock file it holds nothing and looks again at each count. A record it cannot
+  write is said on its error output and written again at the next count, while the lock stays held: the lock keeps
+  a removal out, the record only says why.
+- **Counting:** every 60 seconds (`limits.polling`), and when a verb wakes it on
+  `$XDG_RUNTIME_DIR/porelo-matrix-hold/hold.sock` (directory 0700, the account's alone) with one line: `hold` (hold
+  now, before a room is made), `recount`, or `cleared` (the whole homeserver was cleared: no room is left). It answers
+  one JSON line, `{"rooms": <n>, "held": <bool>}`, or with `error`.
+- **Stopped** (SIGTERM), it removes its record and lets the lock go; a removal that must go on while rooms stand
+  stops it first, which is the operator's decision.
+
 ### The person's port on their own machine
 
 On a person's own machine the installation runs the same gate and gives the person a port of their own instead of
@@ -216,7 +242,9 @@ an SSH forward.
 
   then runs `systemctl daemon-reload` and `systemctl enable --now porelo-matrix-client@<login>.socket`. The system
   manager holds the port on both loopback addresses from boot, whether the person is logged in or not.
-- **The way back** stops and disables the instance and its service, removes the drop-in and reloads.
+- **The way back** stops and disables the instance and its service, removes the drop-in and reloads, and comes
+  before the login is removed. A service that cannot start, its login gone, makes the system manager stop the socket,
+  and the port is then free for any local account to bind; a proxy still running keeps the login from being removed.
 
 ### Signing in
 

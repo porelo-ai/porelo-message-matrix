@@ -15,6 +15,24 @@
                 "returnType": "jint",
                 "parameterTypes": ["jint", "jlong", "jlong", "jlong", "jlong"],
                 "options": {"captureCallState": true}
+            },
+            {
+                "returnType": "jint",
+                "parameterTypes": ["void*", "jint"],
+                "options": {"captureCallState": true}
+            },
+            {
+                "returnType": "jint",
+                "parameterTypes": ["jint", "jint"],
+                "options": {"captureCallState": true}
+            },
+            {
+                "returnType": "jint",
+                "parameterTypes": ["jint"]
+            },
+            {
+                "returnType": "jint",
+                "parameterTypes": ["jint", "void*"]
             }
         ]
     }

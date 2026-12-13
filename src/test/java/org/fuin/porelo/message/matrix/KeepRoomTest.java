@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,18 +27,66 @@ class KeepRoomTest {
 
     private final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
+    private @org.jspecify.annotations.Nullable Thread holder;
+
+    private Map<String, String> env() {
+        return Map.of(
+                "XDG_CONFIG_HOME",
+                dir.toString(),
+                "XDG_RUNTIME_DIR",
+                dir.resolve("run").toString(),
+                MatrixFeature.LOCK_VARIABLE,
+                dir.resolve("matrix.lock").toString());
+    }
+
     private int run(final String input, final String... args) {
         return Main.run(
                 args,
-                Map.of("XDG_CONFIG_HOME", dir.toString()),
+                env(),
                 new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
     }
 
-    private void gate() throws IOException {
+    /** The homeserver behind the gate as an installation runs it: its lock, and a holder. */
+    private void gate() throws Exception {
         Files.createDirectories(dir.resolve("porelo/matrix"));
         Files.writeString(dir.resolve("porelo/matrix/homeserver.conf"), GateFiles.MODE + "=1\n");
+        Files.createDirectories(dir.resolve("matrix.d"));
+        Files.createFile(dir.resolve("matrix.lock"));
+        Files.createDirectories(dir.resolve("run"));
+        final Path socket = Hold.socket(env());
+        final Holder held =
+                new Holder(dir.resolve("matrix.lock"), java.time.Clock.systemUTC(), System.err);
+        holder =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    try {
+                                        Hold.serve(
+                                                held,
+                                                () -> 0,
+                                                socket,
+                                                java.time.Duration.ofHours(1),
+                                                System.err);
+                                        held.close();
+                                    } catch (final Failure failure) {
+                                        System.err.println(failure.getMessage());
+                                    }
+                                });
+        final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(20);
+        while (!Files.exists(socket) && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void stopHolder() throws InterruptedException {
+        final Thread running = holder;
+        if (running != null) {
+            running.interrupt();
+            running.join(10_000);
+        }
     }
 
     private String error() {
@@ -67,7 +114,7 @@ class KeepRoomTest {
     /** Harm guarded: a verb acts with whatever token it finds, or with none. */
     @ParameterizedTest
     @ValueSource(strings = {"keep-room", "drop-room"})
-    void withoutTheTokenOnTheInputItIsRefused(final String verb) throws IOException {
+    void withoutTheTokenOnTheInputItIsRefused(final String verb) throws Exception {
         gate();
         assertThat(run("{\"secrets\":{}}", verb(verb))).as(error()).isEqualTo(Exit.CONFIG);
         assertThat(error()).as("says what it needs").contains("administrator's token");
@@ -75,7 +122,7 @@ class KeepRoomTest {
 
     /** Harm guarded: the project without a conversation gets a room made for it. */
     @Test
-    void theDefaultProjectHasNoRoom() throws IOException {
+    void theDefaultProjectHasNoRoom() throws Exception {
         gate();
         final String[] args = verb("keep-room");
         args[2] = Lifecycle.DEFAULT_PROJECT;
@@ -85,7 +132,7 @@ class KeepRoomTest {
 
     /** Harm guarded: a list mistyped by the helper drops or invites the wrong account. */
     @Test
-    void aPersonWhoCannotBeALoginIsRefusedBeforeAnything() throws IOException {
+    void aPersonWhoCannotBeALoginIsRefusedBeforeAnything() throws Exception {
         gate();
         for (final String persons : List.of("porelo", "alice,", "porelo-x", "a.b", "Alice")) {
             assertThat(run(TOKEN_INPUT, "keep-room", "--project", "demo", "--persons", persons))
@@ -98,7 +145,7 @@ class KeepRoomTest {
 
     /** Harm guarded: an alias under a name no project has reaches the homeserver. */
     @Test
-    void aNameNoProjectCanHaveIsRefused() throws IOException {
+    void aNameNoProjectCanHaveIsRefused() throws Exception {
         gate();
         assertThat(run(TOKEN_INPUT, "drop-room", "--project", "../other"))
                 .as(error())
@@ -118,7 +165,7 @@ class KeepRoomTest {
      * Harm guarded: a project with more persons than a fixed count can never have its room kept.
      */
     @Test
-    void aListOfThousandsReachesTheCredentialCheck() throws IOException {
+    void aListOfThousandsReachesTheCredentialCheck() throws Exception {
         gate();
         final String list =
                 java.util.stream.IntStream.rangeClosed(1, 3_000)

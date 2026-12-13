@@ -30,6 +30,9 @@ final class Exit {
      */
     static final int NOT_PERMITTED = 77;
 
+    /** A feature this needs is not installed on this machine, or its lock cannot be checked. */
+    static final int UNAVAILABLE = 69;
+
     /** The transport's own configuration is missing or unusable. */
     static final int CONFIG = 78;
 

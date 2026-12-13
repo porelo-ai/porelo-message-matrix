@@ -128,27 +128,39 @@ public final class Main {
             if ("off".equals(env.get(Config.TLS_VERIFY))) {
                 err.println(NAME + ": " + Config.VERIFY_OFF_WARNING);
             }
-            switch (args[0]) {
-                case "describe" -> Describe.run(rest, out);
-                case "check" -> Check.run(rest, env);
-                case "send" -> Send.run(rest, Config.from(env), Login.central(env), out);
-                case "poll" -> Poll.run(rest, Config.from(env), env, err);
-                case "receipt" -> Receipt.run(rest, Config.from(env), env, out, err);
-                case "read" -> Read.run(rest, Config.from(env), env);
-                case "rename" -> Rename.run(rest, Config.from(env));
-                case "room" -> Room.start(rest, env, out, err);
-                case "homeserver-token" -> HomeserverToken.run(rest, env);
-                case "gate" -> Gate.run(rest, env, out, err);
-                case "settings" -> SettingsCheck.run(rest, in, out);
-                case "setup", "enroll", "retire", "join", "part", "clear", "members" ->
-                        Lifecycle.run(args[0], rest, env, in, out, err, new PodmanUnit(env));
-                case "expel" -> Expel.run(rest, env, out, new PodmanUnit(env), err);
-                case "keep-room", "drop-room" -> KeepRoom.run(args[0], rest, env, in, out, err);
-                case "backup", "restore" ->
-                        Keep.run(args[0], rest, env, new PodmanUnit(env), out, err);
-                default -> {
-                    err.println(NAME + ": unknown verb '" + args[0] + "'");
-                    return Exit.USAGE;
+            try (FeatureLock held = MatrixFeature.guard(args[0], env)) {
+                MatrixFeature.before(args[0], env);
+                boolean done = false;
+                try {
+                    switch (args[0]) {
+                        case "describe" -> Describe.run(rest, out);
+                        case "check" -> Check.run(rest, env);
+                        case "send" -> Send.run(rest, Config.from(env), Login.central(env), out);
+                        case "poll" -> Poll.run(rest, Config.from(env), env, err);
+                        case "receipt" -> Receipt.run(rest, Config.from(env), env, out, err);
+                        case "read" -> Read.run(rest, Config.from(env), env);
+                        case "rename" -> Rename.run(rest, Config.from(env));
+                        case "room" -> Room.start(rest, env, out, err);
+                        case "homeserver-token" -> HomeserverToken.run(rest, env);
+                        case "gate" -> Gate.run(rest, env, out, err);
+                        case "hold" -> Hold.run(rest, env, out, err);
+                        case "settings" -> SettingsCheck.run(rest, in, out);
+                        case "setup", "enroll", "retire", "join", "part", "clear", "members" ->
+                                Lifecycle.run(
+                                        args[0], rest, env, in, out, err, new PodmanUnit(env));
+                        case "expel" -> Expel.run(rest, env, out, new PodmanUnit(env), err);
+                        case "keep-room", "drop-room" ->
+                                KeepRoom.run(args[0], rest, env, in, out, err);
+                        case "backup", "restore" ->
+                                Keep.run(args[0], rest, env, new PodmanUnit(env), out, err);
+                        default -> {
+                            err.println(NAME + ": unknown verb '" + args[0] + "'");
+                            return Exit.USAGE;
+                        }
+                    }
+                    done = true;
+                } finally {
+                    MatrixFeature.after(args[0], rest, env, done, err);
                 }
             }
             return Exit.OK;

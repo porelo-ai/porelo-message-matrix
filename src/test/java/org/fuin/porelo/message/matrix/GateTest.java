@@ -42,6 +42,9 @@ class GateTest {
     @BeforeEach
     void prepare() throws Exception {
         env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
+        env.put(
+                MatrixFeature.LOCK_VARIABLE,
+                Files.createFile(dir.resolve("matrix.lock")).toString());
         group = Files.writeString(dir.resolve("group"), "porelo-people:x:101:alice\n");
         GateFiles.privateDirectory(GateFiles.directory(env));
         GateFiles.write(GateFiles.directory(env).resolve("admin-token"), adminToken, false);

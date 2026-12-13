@@ -26,6 +26,7 @@ final class Gate {
     private final String login;
     private final PrintStream err;
     private final GateService service;
+    private final Path feature;
 
     Gate(
             final String login,
@@ -36,6 +37,7 @@ final class Gate {
             throws Failure {
         this.login = login;
         this.err = err;
+        this.feature = MatrixFeature.lock(env);
         final Path home = HomeserverConf.directory(env);
         service =
                 new GateService(
@@ -137,7 +139,18 @@ final class Gate {
                             ? request.origin()
                             : "";
             final int status;
+            // Each request holds the installation's feature while it is answered, so a removal
+            // never takes the homeserver from under one; refused before anything reaches it.
+            final FeatureLock held;
             try {
+                held = FeatureLock.share(feature);
+            } catch (final Failure failure) {
+                err.println(Main.NAME + ": gate: " + failure.getMessage());
+                GateResponse.error(503, "M_UNAVAILABLE").write(out, true, origin);
+                refused(request.method(), request.path(), 503);
+                return;
+            }
+            try (held) {
                 switch (service.answer(request(request))) {
                     case GateService.Answer.Forwarded forwarded -> {
                         // The homeserver's answer is copied as it came, framed for a connection

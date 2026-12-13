@@ -6,7 +6,7 @@
 # account; inner port 8009 has no listener, so no host TCP port reaches it.
 [Unit]
 Description=The Matrix homeserver Porelo's transport talks to, on loopback
-Wants=podman-user-wait-network-online.service
+Wants=podman-user-wait-network-online.service porelo-matrix-hold.service
 After=podman-user-wait-network-online.service
 RequiresMountsFor=%t/containers
 

@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a machine whose installation carries the feature `matrix`, the homeserver's package runs the user unit
+  `porelo-matrix-hold.service` beside the homeserver behind the gate: `hold` keeps a shared lock on
+  `/run/porelo-features/matrix.lock`, with a record naming how many conversation rooms the homeserver keeps, from
+  its start until a counted zero, so the feature is not taken out from under them. The verbs that reach that
+  homeserver, and the gate for each request, end 75 (the gate answers 503) while the feature is being taken out and
+  69 without its lock file; `keep-room` and `restore` have the holder hold before they change anything.
+  `settings` answers `"feature": "matrix"` for a draft on the installation's gate socket, so porelod holds the
+  feature for the conversations there.
+
 - The transport's packages ship the system templates `porelo-matrix-client@.socket` and
   `porelo-matrix-client@.service`: on a person's own machine the installation names the port in a drop-in and enables
   the instance for the person's login, the system manager holds that port on `127.0.0.1` and `[::1]` from boot, and
