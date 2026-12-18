@@ -299,7 +299,8 @@ removal of it is refused while anybody holds its lock `/run/porelo-features/matr
 - **The gate holds it for each request** and answers 503 `M_UNAVAILABLE` while the feature is being taken out or
   not installed, before the request reaches the homeserver.
 - **`keep-room` and `restore` first ask the homeserver's holder to hold** and do not start (69) when it does not
-  answer; after them, and after `drop-room` and a whole `clear`, the holder counts again.
+  answer; after them, and after `drop-room` and a whole `clear`, the holder counts again. A homeserver adopted with
+  `gate --prepare --adopt` has no holder, and none is asked.
 
 ### Lifecycle settings and rules
 

@@ -88,6 +88,15 @@ final class Expel {
         }
     }
 
+    /** Whether the gate stands before a homeserver that keeps its rooms when the gate goes. */
+    static boolean adopted(final Map<String, String> env) throws Failure {
+        try {
+            return GateFiles.adopted(env);
+        } catch (final IOException ex) {
+            throw new Failure(Exit.CONFIG, "cannot read homeserver.conf: " + ex.getMessage(), ex);
+        }
+    }
+
     static boolean gated(final Map<String, String> env) throws Failure {
         try {
             return GateFiles.enabled(env);

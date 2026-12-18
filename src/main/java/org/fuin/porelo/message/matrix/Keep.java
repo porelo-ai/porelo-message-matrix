@@ -198,10 +198,35 @@ final class Keep {
             final Duration within,
             final PrintStream err)
             throws Failure {
+        final String password =
+                resetAdministrator(url, env, unit, within, "restored homeserver", err);
+        final Accounts.Session session = Accounts.alone(nobody, Administrator.ADMIN, password);
+        try {
+            Files.deleteIfExists(StateDirectory.of(env).resolve(MARKER));
+        } catch (final IOException ex) {
+            throw new Failure(
+                    Exit.CONFIG, "cannot remove the restore's marker: " + ex.getMessage(), ex);
+        }
+        return session;
+    }
+
+    /**
+     * A new password for the administrator, set in a run of the account's own homeserver while its
+     * unit is stopped, and answered once the homeserver is up again on {@code url}. No session is
+     * ended here. {@code what} names the homeserver in the progress and the failure.
+     */
+    static String resetAdministrator(
+            final URI url,
+            final Map<String, String> env,
+            final Unit unit,
+            final Duration within,
+            final String what,
+            final PrintStream err)
+            throws Failure {
         final String password = Accounts.password();
         final Ran ran;
         try (Progress progress = new Progress(err)) {
-            progress.phase("stopping the restored homeserver");
+            progress.phase("stopping the " + what);
             unit.stop();
             try {
                 progress.phase("waiting for the homeserver administrator reset run");
@@ -217,7 +242,7 @@ final class Keep {
                                                 + "\", \"server shutdown\"]"),
                                 List.of(password));
             } finally {
-                progress.phase("starting the restored homeserver");
+                progress.phase("starting the " + what);
                 unit.start();
             }
         }
@@ -225,19 +250,14 @@ final class Keep {
         if (!ran.ok()) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the restored homeserver's administrator '"
+                    "the "
+                            + what
+                            + "'s administrator '"
                             + Administrator.ADMIN
                             + "' could not be taken back: its run "
                             + ran.failure());
         }
-        final Accounts.Session session = Accounts.alone(nobody, Administrator.ADMIN, password);
-        try {
-            Files.deleteIfExists(StateDirectory.of(env).resolve(MARKER));
-        } catch (final IOException ex) {
-            throw new Failure(
-                    Exit.CONFIG, "cannot remove the restore's marker: " + ex.getMessage(), ex);
-        }
-        return session;
+        return password;
     }
 
     // --- the lock poll and backup share

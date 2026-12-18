@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `gate --prepare --adopt` puts the gate before a homeserver that already stands in a person's own account and keeps
+  its accounts, rooms, server name and sessions: the gate gets an administrator session of its own, made by a run of
+  that account's own homeserver. The account's loopback port stays open for the projects already there, which the
+  answer names as `openPort`; while it is open the gate admits that account alone, and nothing holds the feature
+  `matrix` for its rooms. Without the flag nothing changes.
 - On a machine whose installation carries the feature `matrix`, the homeserver's package runs the user unit
   `porelo-matrix-hold.service` beside the homeserver behind the gate: `hold` keeps a shared lock on
   `/run/porelo-features/matrix.lock`, with a record naming how many conversation rooms the homeserver keeps, from

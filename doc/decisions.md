@@ -7,6 +7,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [Identity by the host's login, registration by the gate](#identity-by-the-hosts-login-registration-by-the-gate) | A Unix-socket gate binds every client request to an admitted host login; only the gate provisions accounts. |
 | [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
 | [The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero](#the-homeserver-holds-its-feature-while-it-keeps-rooms-and-lets-go-only-at-a-counted-zero) | A holder of the homeserver's account holds `matrix` from its start until it counts no room; room-making verbs have it hold first. |
+| [A homeserver that stood before the gate keeps its sessions and its port](#a-homeserver-that-stood-before-the-gate-keeps-its-sessions-and-its-port) | `gate --prepare --adopt` makes the gate a session of its own and ends none; the loopback port stays open, and the gate then admits the homeserver's own account alone. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
 | [A message is a text event: a line for a person, the message and its signature beside it](#a-message-is-a-text-event-a-line-for-a-person-the-message-and-its-signature-beside-it) | One `m.text` event: the line for a person as its body, the message and its signature in fields of their own. |
@@ -465,6 +466,28 @@ client still pointed at it is the person's own choice.
 
 **What would change the answer:** a machine whose other accounts belong to other people, or a client that can
 authenticate the local socket itself (a Unix socket instead of TCP).
+
+## A homeserver that stood before the gate keeps its sessions and its port
+
+**Decided:** `gate --prepare --adopt` puts the gate before a homeserver that already stands in a person's account. It
+gives the gate an administrator session of its own by a password reset in a run of that account's own homeserver, and
+ends no other session. The account's loopback port stays open beside the gate, and while it is open the gate admits
+that account alone. Such a homeserver is never held as the feature.
+
+**Why:** the token Porelo holds lies in the person's vault, which the installation cannot read, and ending it would
+break every project there, also after the gate is taken off again. The password is one nobody keeps, so a new one locks
+nobody out. The projects already there have accounts without a login in their names, which the gate refuses, and their
+transport knows only the port: closing it would stop every conversation. Over an open port a person acts past the gate
+with a token the gate gave them, also once their login is locked; so nobody else gets one. The homeserver serves its
+socket and its port at once, as measured on the pinned image. Its rooms outlast the feature, so they are no reason to
+keep the feature from being taken out.
+
+**Accepted risk:** every local account reaches that homeserver's port without the gate, as it did before the
+installation; it needs a token or the registration token, which only the homeserver's account reads. An administrator
+session whose token file is deleted with `gate/` stays valid on the homeserver, though nobody holds its token.
+
+**What would change the answer:** the projects already there reaching the homeserver through its private socket, which
+would let the port close.
 
 ## The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero
 

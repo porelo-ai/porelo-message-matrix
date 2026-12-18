@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -69,6 +70,55 @@ class GatePreparationTest {
                                 Files.getPosixFilePermissions(GateFiles.runtime(env))))
                 .as("private mount")
                 .isEqualTo("rwx------");
+    }
+
+    /**
+     * Harm guarded: a later preparation without the flag writes the port closed while the running
+     * homeserver still publishes it, so the gate admits others, who then act past it.
+     */
+    @Test
+    void aPreparationWithoutTheFlagLeavesAnAdoptedHomeserverAdopted() throws Exception {
+        final Map<String, String> env = env();
+        final Path conf = conf(env, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+        final var bytes = new ByteArrayOutputStream();
+        GatePreparation.run(env, null, new PrintStream(bytes), new PrintStream(bytes));
+        assertThat(GateFiles.portOpen(conf.getParent())).as("the port is known open").isTrue();
+        assertThat(bytes.toString()).as("and the answer says it").contains("\"openPort\":8008");
+    }
+
+    /**
+     * Harm guarded: adopting a shared host's homeserver opens its port and locks its people out.
+     */
+    @Test
+    void aHomeserverBehindItsGateAlreadyIsNotAdopted() throws Exception {
+        final Map<String, String> env = env();
+        final String gated = "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n";
+        final Path conf = conf(env, gated);
+        final var out = new PrintStream(new ByteArrayOutputStream());
+        // A unit that has no program: reached by mistake, it starts nothing.
+        final Unit unit = new ProcessUnit(env, dir.resolve("no-program"), dir.resolve("unit"));
+        assertThatThrownBy(() -> GatePreparation.run(env, unit, out, out))
+                .as("adopting what is gated")
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
+        assertThat(Files.readString(conf)).as("unchanged").isEqualTo(gated);
+    }
+
+    private Map<String, String> env() {
+        return Map.of(
+                "XDG_STATE_HOME",
+                dir.resolve("state").toString(),
+                "XDG_CONFIG_HOME",
+                dir.resolve("config").toString(),
+                "XDG_RUNTIME_DIR",
+                dir.resolve("runtime").toString());
+    }
+
+    private static Path conf(final Map<String, String> env, final String text) throws Exception {
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        Files.createDirectories(conf.getParent());
+        return Files.writeString(conf, text);
     }
 
     /** Harm guarded: a manually started gate trusts stdin as an authenticated connection. */

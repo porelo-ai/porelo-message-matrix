@@ -18,7 +18,23 @@ final class GateFiles {
     static final String MODE = "PORELO_MATRIX_GATE";
     static final String INNER_PORT = "PORELO_MATRIX_INNER_PORT";
 
+    /** The container port the homeserver listens on, and one nothing there listens on. */
+    private static final String OPEN = "8008";
+
+    private static final String CLOSED = "8009";
+
     private GateFiles() {}
+
+    /**
+     * Whether the account's loopback port reaches the homeserver beside the gate, as {@code
+     * homeserver.conf} in {@code home} has the unit publish it: an inner port it does not name is
+     * the unit's own, the homeserver's, whether the file names gate mode or not.
+     */
+    static boolean portOpen(final Path home) throws IOException {
+        final Path conf = home.resolve("homeserver.conf");
+        final String inner = Files.exists(conf) ? HomeserverConf.setting(conf, INNER_PORT) : null;
+        return inner == null || inner.equals(OPEN);
+    }
 
     static Path directory(final Map<String, String> env) throws Failure {
         return HomeserverConf.directory(env).resolve("gate");
@@ -128,7 +144,33 @@ final class GateFiles {
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
     }
 
-    static void configure(final Map<String, String> env) throws IOException, Failure {
+    /**
+     * Whether the homeserver stood in this account before the gate, as its preparation wrote it: it
+     * and its rooms stay when the feature is taken out, so they are no reason to hold it.
+     */
+    static boolean adopted(final Map<String, String> env) throws IOException, Failure {
+        return enabled(env)
+                && OPEN.equals(
+                        HomeserverConf.setting(
+                                HomeserverConf.directory(env).resolve("homeserver.conf"),
+                                INNER_PORT));
+    }
+
+    /**
+     * Gate mode, with the account's loopback port closed, or left open for what already reaches the
+     * homeserver there, when it is to {@code adopt} it. Once adopted it stays so: a file that says
+     * closed while the running homeserver still publishes the port would have the gate admit
+     * others.
+     */
+    static void configure(final Map<String, String> env, final boolean adopt)
+            throws IOException, Failure {
+        final boolean open = adopt || adopted(env);
+        if (adopt && enabled(env) && !portOpen(HomeserverConf.directory(env))) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "this homeserver is behind its gate already, with its port closed: --adopt is"
+                            + " for one that stood before the gate; nothing was changed");
+        }
         final Path parent = HomeserverConf.directory(env);
         Files.createDirectories(parent);
         final Path file = parent.resolve("homeserver.conf");
@@ -141,7 +183,7 @@ final class GateFiles {
             }
         }
         result.add(MODE + "=1");
-        result.add(INNER_PORT + "=8009");
+        result.add(INNER_PORT + "=" + (open ? OPEN : CLOSED));
         if (!lines.equals(result)) {
             write(file, String.join("\n", result) + "\n", true);
         }

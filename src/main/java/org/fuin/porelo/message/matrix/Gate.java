@@ -42,6 +42,7 @@ final class Gate {
         service =
                 new GateService(
                         login,
+                        MatrixClient.runningAccount().getName(),
                         home,
                         group,
                         backend,
@@ -56,11 +57,15 @@ final class Gate {
             final PrintStream err)
             throws Failure {
         if (args.equals(List.of("--prepare"))) {
-            GatePreparation.run(env, out);
+            GatePreparation.run(env, null, out, err);
+            return;
+        }
+        if (args.equals(List.of("--prepare", "--adopt"))) {
+            GatePreparation.run(env, new PodmanUnit(env), out, err);
             return;
         }
         if (!args.isEmpty()) {
-            throw new Failure(Exit.USAGE, "usage: gate [--prepare]");
+            throw new Failure(Exit.USAGE, "usage: gate [--prepare [--adopt]]");
         }
         try {
             final var inherited = System.inheritedChannel();

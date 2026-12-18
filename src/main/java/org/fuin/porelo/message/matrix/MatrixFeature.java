@@ -75,6 +75,11 @@ final class MatrixFeature {
         return Expel.gated(env);
     }
 
+    /** Whether a holder stands beside it: none does for one that keeps its rooms without it. */
+    private static boolean held(final Map<String, String> env) throws Failure {
+        return behindTheGate(env) && !Expel.adopted(env);
+    }
+
     /** The installation's lock, or the one a test names. */
     static Path lock(final Map<String, String> env) {
         final String given = env.get(LOCK_VARIABLE);
@@ -96,7 +101,7 @@ final class MatrixFeature {
 
     /** Before {@code verb} changes anything: the holder holds, or the verb does not start. */
     static void before(final String verb, final Map<String, String> env) throws Failure {
-        if (!HOLD_FIRST.contains(verb) || !behindTheGate(env)) {
+        if (!HOLD_FIRST.contains(verb) || !held(env)) {
             return;
         }
         final JsonNode answer = ask(env, "hold");
@@ -120,7 +125,7 @@ final class MatrixFeature {
             final boolean done,
             final PrintStream err)
             throws Failure {
-        if (!RECOUNT_AFTER.contains(verb) || !behindTheGate(env)) {
+        if (!RECOUNT_AFTER.contains(verb) || !held(env)) {
             return;
         }
         final boolean whole = "clear".equals(verb) && !args.contains("--project");

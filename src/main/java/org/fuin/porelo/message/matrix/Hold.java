@@ -36,6 +36,10 @@ final class Hold {
     /** How long one wake's request may take to arrive whole. */
     private static final Duration REQUEST = Duration.ofSeconds(5);
 
+    private static final String ADOPTED =
+            "the homeserver stood here before the gate and keeps its rooms without it: nothing to"
+                    + " hold";
+
     private Hold() {}
 
     /** Counts the rooms the homeserver keeps; fails when it cannot. */
@@ -52,13 +56,18 @@ final class Hold {
         if (args.equals(List.of("--gate-only"))) {
             // systemd's ExecCondition: any exit from 1 to 254 skips the unit, 255 fails it.
             final boolean gated;
+            final boolean adopted;
             try {
                 gated = Expel.gated(env);
+                adopted = Expel.adopted(env);
             } catch (final Failure failure) {
                 throw new Failure(255, String.valueOf(failure.getMessage()), failure);
             }
             if (!gated) {
                 throw new Failure(1, "the homeserver is not behind the gate: nothing to hold");
+            }
+            if (adopted) {
+                throw new Failure(1, ADOPTED);
             }
             return;
         }
@@ -67,6 +76,9 @@ final class Hold {
         }
         if (!Expel.gated(env)) {
             throw new Failure(Exit.CONFIG, "hold is for the homeserver behind the gate");
+        }
+        if (Expel.adopted(env)) {
+            throw new Failure(Exit.CONFIG, ADOPTED);
         }
         final Path socket = socket(env);
         final Holder holder = new Holder(MatrixFeature.lock(env), Clock.systemUTC(), err);

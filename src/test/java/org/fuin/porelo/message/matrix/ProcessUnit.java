@@ -200,7 +200,7 @@ final class ProcessUnit implements Unit, AutoCloseable {
             throws Failure {
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         final int accountPort = HomeserverConf.port(conf);
-        final int port = gated() ? unusedPortBut(accountPort) : accountPort;
+        final int port = portClosed() ? unusedPortBut(accountPort) : accountPort;
         final List<String> command = new java.util.ArrayList<>(List.of(binary.toString()));
         command.addAll(args);
         final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
@@ -229,12 +229,16 @@ final class ProcessUnit implements Unit, AutoCloseable {
     }
 
     /**
-     * Behind the gate the unit forwards the account's port to a container port nothing listens on,
-     * so here too that port must not answer.
+     * The unit forwards the account's port to the inner port of {@code homeserver.conf}; nothing
+     * listens on any but 8008, so here too that port must not answer then.
      */
-    private boolean gated() throws Failure {
+    private boolean portClosed() throws Failure {
         try {
-            return GateFiles.enabled(env);
+            final String inner =
+                    HomeserverConf.setting(
+                            HomeserverConf.directory(env).resolve("homeserver.conf"),
+                            GateFiles.INNER_PORT);
+            return inner != null && !inner.equals("8008");
         } catch (final IOException ex) {
             throw new Failure(Exit.CONFIG, "cannot read homeserver.conf", ex);
         }

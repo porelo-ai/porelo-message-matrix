@@ -48,6 +48,9 @@ class GateTest {
         group = Files.writeString(dir.resolve("group"), "porelo-people:x:101:alice\n");
         GateFiles.privateDirectory(GateFiles.directory(env));
         GateFiles.write(GateFiles.directory(env).resolve("admin-token"), adminToken, false);
+        Files.writeString(
+                HomeserverConf.directory(env).resolve("homeserver.conf"),
+                "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n");
         gate =
                 new Gate(
                         "alice",

@@ -196,6 +196,34 @@ class HoldTest {
                 .contains("cannot check the lock of matrix");
     }
 
+    /**
+     * Harm guarded: the feature reads as held by rooms that outlast it, or a verb waits for no
+     * holder.
+     */
+    @Test
+    @DisplayName(
+            "A homeserver that stood before the gate is held by nothing: its rooms outlast the feature")
+    void anAdoptedHomeserverIsNotHeld() throws Exception {
+        final Path config =
+                Files.createDirectories(dir.resolve("adopted").resolve("porelo").resolve("matrix"));
+        Files.writeString(
+                config.resolve("homeserver.conf"),
+                "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+        final Map<String, String> env =
+                Map.of(
+                        "XDG_CONFIG_HOME",
+                        dir.resolve("adopted").toString(),
+                        "XDG_RUNTIME_DIR",
+                        dir.resolve("adopted-run").toString());
+        assertThatThrownBy(() -> Hold.run(List.of("--gate-only"), env, System.out, System.err))
+                .as("systemd skips the unit")
+                .isInstanceOfSatisfying(
+                        Failure.class, failure -> assertThat(failure.exitCode()).isEqualTo(1));
+        // No holder answers here, so asking one would refuse the verb.
+        MatrixFeature.before("keep-room", env);
+        MatrixFeature.after("clear", List.of(), env, true, System.err);
+    }
+
     /** Harm guarded: a broken configuration makes systemd skip the holder without a failure. */
     @Test
     @DisplayName(

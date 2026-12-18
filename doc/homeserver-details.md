@@ -168,15 +168,44 @@ A host shared by several people runs the homeserver as an account of its own.
    `"administrator":true`; repeating preparation retains the account and token.
 
 - **If `@porelo` already exists without an accepted token**, preparation exits 78: restore the original token to
-  `gate/admin-token` with mode 0600 and repeat preparation. It never resets that account's password.
+  `gate/admin-token` with mode 0600 and repeat preparation. Without `--adopt` it never resets that account's password.
+
+### Adopting a homeserver that already stands
+
+A homeserver of this package that already runs in a person's own account gets the gate with
+`gate --prepare --adopt`, in the same three steps, run as that account with its `HOME` and `XDG_RUNTIME_DIR`. Its
+accounts, rooms, server name and sessions stay.
+
+- **The gate's administrator session:** where `@porelo` exists and `gate/admin-token` holds no accepted token, the
+  command stops the unit, sets `@porelo` a new random password in one run of the account's own homeserver, starts the
+  unit and signs in once more over the private socket. It logs no other session out, so the token Porelo holds stays
+  valid; Porelo never keeps that account's password. With an accepted token it changes nothing.
+- **Who can run it:** only the account the homeserver runs as, through its own user session and podman. Nothing in the
+  gate or on the network reaches it. The password goes to the run through its environment and is kept nowhere; the
+  token is written to `gate/admin-token`, mode 0600, alone.
+- **The loopback port stays open beside the gate:** it writes `PORELO_MATRIX_INNER_PORT=8008`, since the projects
+  already there have accounts without a login in their names, which the gate refuses. Every local account reaches the
+  homeserver on that port without the gate, as before, and an account somebody else already has there stays usable.
+  What the gate refuses is open there: a login outside `porelo-people`, an expelled login, a name that is not the
+  caller's, and a project's alias. The answer names the port as `openPort`, and stderr says the same.
+- **While the port is open, the gate admits the homeserver's own account alone**; every other login gets 403, so
+  nobody gets an account through the gate and uses it past the gate.
+- **An adopted homeserver stays adopted** until the two lines below are gone: a later `gate --prepare` without the flag
+  leaves the port open too. A homeserver that is behind its gate already, its port closed, is refused (78) unchanged.
+- **Cut off halfway**, the same command finishes it: it starts a homeserver left stopped and makes the session anew.
+- **An earlier transport** ends the command with 64 and changes nothing.
+
+To take the gate off, stop its system socket first; then, as that account: stop `porelo-matrix-hold.service` if it
+runs, delete the lines `PORELO_MATRIX_GATE` and `PORELO_MATRIX_INNER_PORT` from `homeserver.conf`, restart the
+homeserver's unit and remove `gate/`. The homeserver then runs as before the gate.
 
 ### The homeserver's private socket
 
 - **Before every start**, `homeserver-token` creates `$XDG_RUNTIME_DIR/porelo-matrix-gate` with mode 0700. The unit
   mounts it at `/gate`; in gate mode `tls.env` sets `TUWUNEL_UNIX_SOCKET_PATH=/gate/homeserver.sock` and
   `TUWUNEL_UNIX_SOCKET_PERMS=600`.
-- **No host TCP port reaches that homeserver:** the container's TCP listener stays on 8008, while the host port
-  forwards to unused container port 8009.
+- **No host TCP port reaches that homeserver**, unless it was adopted: the container's TCP listener stays on 8008,
+  while the host port forwards to unused container port 8009.
 - **The gate verifies** the private directory and socket's ownership before sending credentials to it. Its own
   homeserver calls use the transport's Unix-socket HTTP client.
 
@@ -201,6 +230,8 @@ being taken out while the homeserver keeps conversation rooms.
   it cannot read fails the unit instead of skipping it. It runs
   `porelo-message-transport-matrix hold`, restarts after 2 seconds whenever it ends, and is not bound to the
   homeserver: rooms stay in the volume while the homeserver is down.
+- **An adopted homeserver is not held:** it and its rooms stay when the feature is taken out, so the unit is skipped
+  there, and no verb asks a holder.
 - **What it holds:** a shared `flock` on `/run/porelo-features/matrix.lock` with one record in
   `/run/porelo-features/matrix.d/`, holder `porelo-message-transport-matrix`, whose reason counts the rooms
   (`keeps 2 conversation rooms`) and never names one.

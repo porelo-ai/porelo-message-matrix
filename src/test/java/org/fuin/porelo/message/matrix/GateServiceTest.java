@@ -65,9 +65,13 @@ class GateServiceTest {
         group = Files.writeString(dir.resolve("group"), "porelo-people:x:101:alice\n");
         GateFiles.privateDirectory(GateFiles.directory(env));
         GateFiles.write(GateFiles.directory(env).resolve("admin-token"), adminToken, false);
+        Files.writeString(
+                HomeserverConf.directory(env).resolve("homeserver.conf"),
+                "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n");
         service =
                 new GateService(
                         "alice",
+                        "porelo-matrix",
                         HomeserverConf.directory(env),
                         group,
                         new GateService.Backend() {
@@ -337,6 +341,39 @@ class GateServiceTest {
         assertThat(calls.stream().filter(path -> path.endsWith("whoami")).count())
                 .as("old identity is evicted after 64 different tokens")
                 .isEqualTo(66);
+    }
+
+    /**
+     * Harm guarded: a second person gets an account through the gate and then acts past it over the
+     * port left open, where no lock, expulsion or alias rule holds.
+     */
+    @Test
+    void whileThePortIsOpenNobodyButTheHomeserversOwnAccountIsAdmitted() throws Exception {
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        assertThat(request("GET", "/_matrix/client/versions", "", ""))
+                .as("port closed")
+                .isEqualTo(200);
+        calls.clear();
+        for (final String open :
+                List.of(
+                        "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n",
+                        "PORELO_MATRIX_GATE=1\n",
+                        // The gate's lines taken out while a gate still runs.
+                        "PORELO_MATRIX_PORT=8008\n")) {
+            Files.writeString(conf, open);
+            assertThat(request("GET", "/_matrix/client/versions", "", ""))
+                    .as("port open by %s", open)
+                    .isEqualTo(403);
+            assertThat(
+                            request(
+                                    "POST",
+                                    "/_matrix/client/v3/register",
+                                    "",
+                                    "{\"username\":\"alice\"}"))
+                    .as("no account is made")
+                    .isEqualTo(403);
+        }
+        assertThat(calls).as("nothing reaches the homeserver").isEmpty();
     }
 
     /** Harm guarded: locking or expulsion leaves an open connection authorized. */
