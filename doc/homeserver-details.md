@@ -286,7 +286,8 @@ an SSH forward.
 - **The gate token:** SSO redirects to the client with a gate token valid for two minutes, usable once by that host
   login alone. Only its SHA-256, login and expiry are kept, under `gate/login-tokens/` with mode 0600.
 - **The token goes only to the homeserver's own clients:** Element Desktop's callback `element://vector/…`, or an
-  `http` page at the forward the request came in on, its `Host`, which the gate itself does not serve.
+  `http` page at the forward the request came in on, its `Host`, which the gate itself does not serve. What follows
+  the address's first `#` may hold a further one, as Element writes a room's alias (`#/room/#porelo-…`).
 - **Refused with 400, issuing no token:**
   - a redirect anywhere else, among them a client listening on a loopback port of its own, as some desktop clients do;
   - a request that carries an `Origin`: a sign-in is a navigation, and a page that fetches it could read where it was

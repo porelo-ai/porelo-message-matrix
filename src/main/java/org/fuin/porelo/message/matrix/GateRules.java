@@ -93,7 +93,7 @@ final class GateRules {
      */
     static boolean redirectAllowed(final String url, final String host) {
         try {
-            final URI uri = new URI(url);
+            final URI uri = new URI(oneFragment(url));
             // An opaque URI's query is no query to Java, so a login token in it would go unseen.
             if (!uri.isAbsolute()
                     || uri.isOpaque()
@@ -126,6 +126,17 @@ final class GateRules {
         } catch (final java.io.IOException ex) {
             return false;
         }
+    }
+
+    /**
+     * The address with every {@code #} after the first escaped. Element names a room by its alias
+     * behind its page's own {@code #}, as browsers take it; Java's parser refuses a second one.
+     */
+    private static String oneFragment(final String url) {
+        final int fragment = url.indexOf('#') + 1;
+        return fragment == 0
+                ? url
+                : url.substring(0, fragment) + url.substring(fragment).replace("#", "%23");
     }
 
     /**

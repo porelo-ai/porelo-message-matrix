@@ -641,6 +641,33 @@ class GateServiceTest {
                 headers);
     }
 
+    /**
+     * Harm guarded: Element opened at a room by its alias is sent back without its token, or with
+     * the token behind the first {@code #}, where its page does not look for one.
+     */
+    @Test
+    void ssoBackToARoomByItsAliasCarriesTheTokenBeforeTheRoom() throws Exception {
+        final String page = "element://vector/webapp/?element-desktop-ssoid=abc";
+        final String room = "#/room/#porelo-demo+plan-one:matrix.example.internal";
+
+        assertThat(sso(page + room, "127.0.0.1:8448", "")).as("SSO redirect").isEqualTo(302);
+
+        final String location =
+                lastAnswer
+                        .lines()
+                        .filter(line -> line.startsWith("Location: "))
+                        .findFirst()
+                        .orElseThrow()
+                        .substring(10);
+        assertThat(location)
+                .as("the page asked for, its token, then the room as it was written")
+                .startsWith(page + "&loginToken=")
+                .endsWith(room);
+        assertThat(location.substring(0, location.length() - room.length()))
+                .as("nothing of the token behind a #")
+                .doesNotContain("#");
+    }
+
     /** Harm guarded: password or token sign-in bypasses ownership when the homeserver disagrees. */
     @Test
     void ownSsoTokenIsConsumedAndReturnsOnlyThePersonsSession() throws Exception {

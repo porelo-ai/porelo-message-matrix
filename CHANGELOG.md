@@ -245,6 +245,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The host's gate signs Element in when it is opened at a room by its alias: it refused the return address with 400,
+  since Element writes the alias with a `#` of its own behind its page's. Scheme, host and path are judged as before.
 - A lifecycle verb given the same flag twice, such as `--project a --project b`, stops with 64 instead of acting on
   the last value.
 - When `systemctl` or `journalctl` cannot give the homeserver's state or log for the startup diagnostic, the

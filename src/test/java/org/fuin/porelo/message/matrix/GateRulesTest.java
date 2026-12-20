@@ -222,6 +222,49 @@ class GateRulesTest {
                 .isFalse();
     }
 
+    /**
+     * Harm guarded: a person who opens Element at a room by its alias, which Element writes with a
+     * further {@code #} into its page's own, is not signed in.
+     */
+    @Test
+    void aClientOpenedAtARoomByItsAliasGetsItsToken() {
+        final String forward = "127.0.0.1:8448";
+        for (final String url :
+                List.of(
+                        "element://vector/webapp/?element-desktop-ssoid=abc"
+                                + "#/room/#porelo-demo+plan-one:matrix.example.internal",
+                        "http://127.0.0.1:8448/#/room/#porelo-demo:matrix.example.internal")) {
+            assertThat(GateRules.redirectAllowed(url, forward))
+                    .as("the homeserver's own client at a room's alias %s", url)
+                    .isTrue();
+        }
+    }
+
+    /** Harm guarded: a further {@code #} hides a client elsewhere, which then gets the token. */
+    @Test
+    void aFurtherHashHidesNoClientElsewhere() {
+        for (final String url :
+                List.of(
+                        "https://example.org/#/room/#element://vector/webapp/",
+                        "http://example.org#@127.0.0.1:8448/#/room/#a:b",
+                        "http://127.0.0.1:9999/#/room/#a:b",
+                        "https://127.0.0.1:8448/#/room/#a:b",
+                        "io.element.desktop://vector/webapp/#/room/#a:b",
+                        "element://evil.example/webapp/#/room/#a:b",
+                        "element://evil.example#@vector/webapp/#/room/#a:b",
+                        "element://vector#/webapp/#/room/#a:b",
+                        "element://vector//evil.example/#/room/#a:b",
+                        "element:/vector/webapp/#/room/#a:b",
+                        "#element://vector/webapp/#/room/#a:b",
+                        "element://vector/webapp/?loginToken=old#/room/#a:b",
+                        "element://vector/webapp/#/room/#a:b%0d%0aX:y",
+                        "element://vector/webapp/#/room/#a:b%zz")) {
+            assertThat(GateRules.redirectAllowed(url, "127.0.0.1:8448"))
+                    .as("unsafe redirect %s", url)
+                    .isFalse();
+        }
+    }
+
     /** Harm guarded: a login token is sent to executable content or an ambiguous redirect. */
     @Test
     void redirectsRequireAnAbsoluteSafeUrl() {
