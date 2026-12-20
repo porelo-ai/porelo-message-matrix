@@ -290,7 +290,7 @@ final class SetupService {
      * was replaced: {@code poll} would refuse that position for good, and the rooms it is in are
      * read from their start. A relay still in one of those rooms goes on from its position.
      */
-    private static void forgetAPositionFromRoomsLeft(
+    static void forgetAPositionFromRoomsLeft(
             final Held held,
             final OwnHomeserver home,
             final MatrixClient nobody,
@@ -316,7 +316,7 @@ final class SetupService {
     }
 
     /** The socket's path, or host and port with the scheme's own port where the URL names none. */
-    private static String reaches(final URI url) {
+    static String reaches(final URI url) {
         if ("unix".equals(url.getScheme())) {
             return url.getPath();
         }
@@ -329,7 +329,7 @@ final class SetupService {
      * This person's provisioning account {@code @porelo.<login>}, registered or taken back through
      * {@link #derivedAccount}.
      */
-    private static Accounts.Session loginAccount(
+    static Accounts.Session loginAccount(
             final MatrixClient nobody,
             final String login,
             final String secret,

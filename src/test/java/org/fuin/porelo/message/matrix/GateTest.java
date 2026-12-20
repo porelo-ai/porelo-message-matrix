@@ -92,6 +92,21 @@ class GateTest {
                                         .write(out, false);
                                 return forwardStatus;
                             }
+
+                            @Override
+                            public MatrixClient client(final String token) throws Failure {
+                                return new MatrixClient(
+                                        new Config(
+                                                java.net.URI.create("http://127.0.0.1:1"),
+                                                token,
+                                                null,
+                                                true));
+                            }
+
+                            @Override
+                            public void hold() {
+                                calls.add("hold");
+                            }
                         },
                         new PrintStream(log, true, StandardCharsets.UTF_8));
     }

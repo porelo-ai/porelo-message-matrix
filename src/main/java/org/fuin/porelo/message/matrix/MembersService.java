@@ -107,7 +107,24 @@ final class MembersService {
         final MatrixClient nobody = client(url, "", settings);
         final MatrixClient asLogin = nobody.as(token);
         final String server = AdminRoom.server(loginId(nobody, asLogin, login));
-        final String configuredRoom = Objects.requireNonNull(settings.room());
+        return membersIn(
+                asLogin,
+                server,
+                options.project(),
+                login,
+                Objects.requireNonNull(settings.room()),
+                "@porelo-relay-" + options.project() + "." + login + ":" + server);
+    }
+
+    /** Who is in the room {@code configuredRoom} names, which must hold {@code relay}. */
+    static Answer membersIn(
+            final MatrixClient asLogin,
+            final String server,
+            final String project,
+            final String login,
+            final String configuredRoom,
+            final String relay)
+            throws Failure {
         final String room;
         if (configuredRoom.startsWith("#")) {
             final JsonNode found =
@@ -115,7 +132,7 @@ final class MembersService {
                             "/_matrix/client/v3/directory/room/"
                                     + MatrixClient.segment(configuredRoom));
             if (found == null) {
-                return Members.answer(configuredRoom, options.project(), server, login, List.of());
+                return Members.answer(configuredRoom, project, server, login, List.of());
             }
             room = roomId(found, configuredRoom);
         } else {
@@ -123,10 +140,9 @@ final class MembersService {
         }
         if (!joined(asLogin, room)) {
             // Out of the room, a member list would be the one of the moment the login left.
-            return Members.answer(configuredRoom, options.project(), server, login, List.of());
+            return Members.answer(configuredRoom, project, server, login, List.of());
         }
         checkCentralRoom(asLogin, configuredRoom, room, false);
-        final String relay = "@porelo-relay-" + options.project() + "." + login + ":" + server;
         final JsonNode relayIn =
                 asLogin.find(
                         "/_matrix/client/v3/rooms/"
@@ -138,13 +154,12 @@ final class MembersService {
                     Exit.CONFIG,
                     configuredRoom
                             + " is not the room of the project "
-                            + options.project()
+                            + project
                             + ": its relay "
                             + relay
                             + " is not in it");
         }
-        return Members.answer(
-                configuredRoom, options.project(), server, login, memberEvents(asLogin, room));
+        return Members.answer(configuredRoom, project, server, login, memberEvents(asLogin, room));
     }
 
     /** The room's joined and invited members' events, asked apart so no one who left comes. */

@@ -66,7 +66,7 @@ final class EnrollService {
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        refuseANameNoTask(options);
+        refuseANameNoTask(options.project(), options.task());
         if (settings.homeserver() != null) {
             return enrollCentral(options, settings, held, home);
         }
@@ -158,14 +158,13 @@ final class EnrollService {
      * Refuses a task name {@code members} would not read back as a task of the project, before
      * anything is made: such a task would get no line meant for it.
      */
-    private static void refuseANameNoTask(final Request options) throws Failure {
-        final String task = options.task();
-        if (!Members.task(task, options.project())) {
-            if (("porelo-" + options.project() + "-").startsWith("porelo-relay-")) {
+    static void refuseANameNoTask(final String project, final String task) throws Failure {
+        if (!Members.task(task, project)) {
+            if (("porelo-" + project + "-").startsWith("porelo-relay-")) {
                 throw new Failure(
                         Exit.CONFIG,
                         "project "
-                                + options.project()
+                                + project
                                 + " can enroll no task: porelo-relay-… names only a project's relay");
             }
             throw new Failure(
@@ -173,9 +172,9 @@ final class EnrollService {
                     "'"
                             + task
                             + "' is not a task name of project "
-                            + options.project()
+                            + project
                             + ": a task is enrolled as porelo-"
-                            + options.project()
+                            + project
                             + "-<task>, not ending in a dot");
         }
     }

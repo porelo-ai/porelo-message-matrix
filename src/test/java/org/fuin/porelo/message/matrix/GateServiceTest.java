@@ -61,6 +61,7 @@ class GateServiceTest {
 
     @BeforeEach
     void prepare() throws Exception {
+        behind = new FakeHomeserver();
         env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
         group = Files.writeString(dir.resolve("group"), "porelo-people:x:101:alice\n");
         GateFiles.privateDirectory(GateFiles.directory(env));
@@ -155,10 +156,102 @@ class GateServiceTest {
                                         .write(out, false);
                                 return 200;
                             }
+
+                            @Override
+                            public MatrixClient client(final String token) throws Failure {
+                                return new MatrixClient(
+                                        new Config(
+                                                java.net.URI.create(behind.url()),
+                                                token,
+                                                null,
+                                                true));
+                            }
+
+                            @Override
+                            public void hold() {
+                                calls.add("hold");
+                            }
                         },
                         new GateLoginTokens(
                                 GateFiles.directory(env).resolve("login-tokens"),
                                 java.time.Clock.systemUTC()));
+    }
+
+    /** Harm guarded: a task's token or a client's session makes or ends a conversation. */
+    @Test
+    void onlyThePorelosOwnAccountOpensOrClosesAConversation() throws Exception {
+        for (final String other :
+                java.util.List.of(
+                        "@alice:example.org",
+                        "@porelo-demo-worker.alice:example.org",
+                        "@porelo-relay-demo+plan-7.alice:example.org")) {
+            identity = other;
+            for (final String verb : java.util.List.of("open", "close")) {
+                assertThat(
+                                request(
+                                        "POST",
+                                        GateService.CONVERSATION + verb,
+                                        sessionToken,
+                                        CONVERSATION))
+                        .as("%s by %s", verb, other)
+                        .isEqualTo(403);
+            }
+        }
+        assertThat(behind.requests()).as("nothing done as the administrator").isEmpty();
+    }
+
+    /** Harm guarded: a room stands that nothing holds, or the caller names whom it lets in. */
+    @Test
+    void aConversationIsHeldFirstAndInvitesOnlyTheCaller() throws Exception {
+        identity = "@porelo.alice:example.org";
+        behind.answer(404, "{\"errcode\":\"M_NOT_FOUND\"}").answer(200, "{\"room_id\":\"!r\"}");
+
+        assertThat(
+                        request(
+                                "POST",
+                                GateService.CONVERSATION + "open",
+                                sessionToken,
+                                "{\"project\":\"demo\",\"conversation\":\"plan-7\","
+                                        + "\"invite\":[\"@bob:example.org\"],\"login\":\"bob\"}"))
+                .as("the conversation opened")
+                .isEqualTo(200);
+
+        assertThat(calls).as("the holder holds").contains("hold");
+        final JsonNode made = MatrixClient.JSON.readTree(behind.requests().getLast().body());
+        assertThat(made.path("invite"))
+                .as("who is let in")
+                .extracting(JsonNode::asText)
+                .containsExactly("@porelo.alice:example.org", "@alice:example.org");
+    }
+
+    /** Harm guarded: a name that is no conversation's reaches the administrator's requests. */
+    @Test
+    void aNameOfAnotherShapeIsRefusedBeforeAnything() throws Exception {
+        identity = "@porelo.alice:example.org";
+        for (final String name : java.util.List.of("", "a+b", "a/b", "Plan", "a:b", "7x")) {
+            assertThat(
+                            request(
+                                    "POST",
+                                    GateService.CONVERSATION + "open",
+                                    sessionToken,
+                                    "{\"project\":\"demo\",\"conversation\":\"" + name + "\"}"))
+                    .as("the conversation '%s'", name)
+                    .isEqualTo(400);
+        }
+        assertThat(request("POST", GateService.CONVERSATION + "drop", sessionToken, CONVERSATION))
+                .as("a verb the gate does not have is not forwarded")
+                .isEqualTo(404);
+        assertThat(behind.requests()).isEmpty();
+    }
+
+    private static final String CONVERSATION = "{\"project\":\"demo\",\"conversation\":\"plan-7\"}";
+
+    /** The homeserver as the administrator's client reaches it. */
+    private FakeHomeserver behind;
+
+    @org.junit.jupiter.api.AfterEach
+    void stop() {
+        behind.close();
     }
 
     private int request(

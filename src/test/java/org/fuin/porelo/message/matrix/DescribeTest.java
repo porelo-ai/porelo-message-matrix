@@ -80,6 +80,9 @@ class DescribeTest {
         assertThat(description.path("display").asBoolean(false))
                 .as("enroll takes --display")
                 .isTrue();
+        assertThat(description.path("conversations").asBoolean(false))
+                .as("setup takes --conversation, and there is close")
+                .isTrue();
         assertThat(description.path("secrets").asText())
                 .as("the secrets are taken on the input")
                 .isEqualTo("input");

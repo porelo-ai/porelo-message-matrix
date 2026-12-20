@@ -22,7 +22,13 @@ final class GateHomeserver implements GateService.Backend {
         this.env = env;
     }
 
-    MatrixClient client(final String token) throws Failure, IOException {
+    @Override
+    public void hold() throws Failure {
+        MatrixFeature.before("keep-room", env);
+    }
+
+    @Override
+    public MatrixClient client(final String token) throws Failure, IOException {
         final var owner = MatrixClient.runningAccount();
         return new MatrixClient(
                 new Config(

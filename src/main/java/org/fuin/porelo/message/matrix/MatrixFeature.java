@@ -43,6 +43,7 @@ final class MatrixFeature {
                     "part",
                     "clear",
                     "members",
+                    "close",
                     "expel",
                     "keep-room",
                     "drop-room",

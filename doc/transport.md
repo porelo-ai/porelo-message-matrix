@@ -102,6 +102,7 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 | `part --project P --person N [--loopback-only]` | Takes a person out of the project's room on the account's own homeserver | Prints `removed`, `kept` with a reason, or `{}` |
 | `members --project P [--login L] [--loopback-only]` | Lists the project's room members without changing anything | Prints the room and its members, or an empty member list |
 | `clear --project P [--login L]` | Clears the project's conversation and accounts as the homeserver permits | Prints `removed` and `kept`, each kept entry with `what` and `why` |
+| `close --project P --conversation N [--login L] [--loopback-only]` | Ends a conversation within the project; its room stays to read | Prints `{"closed":"<alias>"}` |
 | `clear [--login L]` | Removes the account's own homeserver once no project uses it | Prints the same `removed` and `kept` fields |
 | `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `instance`, `lent` and `person` |
 
@@ -134,6 +135,9 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 - Where nothing is refused and `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, it
   also prints `"feature": "matrix"`: the installation feature a conversation there needs, which porelod holds while
   it polls or enrolls in that conversation. No other draft prints `feature`.
+
+With `--conversation N`, `setup`, `enroll`, `retire`, `join`, `part` and `members` act in a conversation of its own
+within the project, as [A conversation within a project](#a-conversation-within-a-project) says.
 
 ### setup
 
@@ -287,19 +291,56 @@ On a start timeout of the local homeserver, its last error is filtered:
   - Reads no settings.
 - Both forms print `removed` (what went) and `kept` (each `what` and `why`).
 
+### A conversation within a project
+
+`--conversation N` names a conversation within the project, such as a plan's: a room of its own with a relay of its own,
+apart from the project's room and from every other conversation. `N` is a lower-case letter, then up to 47 lower-case
+letters, digits or hyphens; any other is a usage error (64). Without the option every verb stays as it is above.
+
+- **Only on the machine's homeserver behind its gate.** Settings that name no homeserver mean the one at
+  `/run/porelo-matrix/client.sock`; where that socket is missing the verb ends 78 naming the feature `matrix`. Any
+  other homeserver is refused (78). The settings' `room` is not used, and the project may be `default`.
+  `--login L` is needed, as on a central homeserver. A socket is not loopback, so an offline project
+  (`--loopback-only`) is refused.
+- **Names:** the room is `#porelo-P+N:<server>`, the relay `@porelo-relay-P+N.<login>`. No project's and no
+  conversation's name holds a `+`.
+- **`setup`** has the gate make the room, invite-only and unlisted, with `@L` and `@porelo.L` as its only members, and
+  admits the relay. Run again it keeps all of it. `conversation` is the room's id and `admitted` is `true`. A
+  conversation that has ended, and one this login is not in, are refused (78); only where Porelo kept no secret of the
+  person yet, `setup` answers not admitted instead, as on a central homeserver, so the secret it made is not lost. A
+  login let in by `join` runs `setup` itself before it enrolls its tasks.
+- **`enroll`** refuses (78) a task that is in or invited to another of Porelo's rooms, and leaves it and its token as they are: a
+  task is in one conversation. **`retire`** refuses the same.
+- **`join --person X`**, by a login that is in the conversation, invites `@X` and `@porelo.X`, a login of this
+  machine, where they are not in or invited already, and prints `login`, `invited` and `shown`; `--reset`, `--token` and `--display` are refused (64), since a
+  person signs in with their own login. X may be the login itself, which `setup`
+  invited: the first sign-in with "Your login on this host" makes the account, and the invitation stands.
+  **`part --person X`**, by the login that made the conversation, takes every account
+  of X out of it. It refuses the login itself (78). No task can let anybody in.
+- **`members`** lists this conversation's members alone.
+- **`close`** ends the conversation for good: nobody writes, invites or changes anything in it any more. Its people stay
+  and read all of it; the relays leave and their accounts are deactivated. Only the login that made the conversation
+  closes it. While a task is in it, `close` is refused (78) and changes nothing. Run again it changes nothing.
+- **`clear --project P`** takes this login's relays and tasks out of the project's conversations and logs them out, and
+  leaves every one of their rooms standing, named in `kept`: what was said there is archived nowhere, and its people
+  stay and read it. `@porelo.L` stays too.
+- **`keep-room --project P`** also takes a login it no longer names out of the project's conversations, and names its
+  accounts under `removed`; it invites nobody there. `drop-room` leaves their rooms standing.
+- A gate that does not know conversations ends the verb with 78 and says so.
+
 ### The installation's feature behind the gate
 
 On a machine whose installation carries the feature `matrix`, the homeserver behind the gate is that feature, and a
 removal of it is refused while anybody holds its lock `/run/porelo-features/matrix.lock` (Porelo's feature locks).
 
-- **`setup`, `enroll`, `retire`, `join`, `part`, `clear`, `members`, `expel`, `keep-room`, `drop-room`, `backup` and
-  `restore`, on a homeserver behind the gate, hold the feature for their own run**: a shared `flock` taken without
+- **`setup`, `enroll`, `retire`, `join`, `part`, `clear`, `members`, `close`, `expel`, `keep-room`, `drop-room`,
+  `backup` and `restore`, on a homeserver behind the gate, hold the feature for their own run**: a shared `flock` taken without
   waiting before anything reaches the homeserver, with no record. While a removal holds the lock they end 75 saying
   the feature is being taken out; without the lock file they end 69. On any other homeserver they do not look at it.
 - **The gate holds it for each request** and answers 503 `M_UNAVAILABLE` while the feature is being taken out or
   not installed, before the request reaches the homeserver.
 - **`keep-room` and `restore` first ask the homeserver's holder to hold** and do not start (69) when it does not
-  answer; after them, and after `drop-room` and a whole `clear`, the holder counts again. A homeserver adopted with
+  answer, and so does the gate before it makes a conversation's room; after them, and after `drop-room` and a whole `clear`, the holder counts again. A homeserver adopted with
   `gate --prepare --adopt` has no holder, and none is asked.
 
 ### Lifecycle settings and rules
@@ -536,7 +577,9 @@ and prints one JSON object.
   - `poll`.
   - `confirms: read`.
   - `max_bytes: 10240`.
-  - `shown: true`, `persons: true`, `direct: true`, `waits: true`, `mention: true`, `display: true`.
+  - `shown: true`, `persons: true`, `direct: true`, `waits: true`, `mention: true`, `display: true`,
+    `conversations: true`: `setup` to `members` take `--conversation`, and there is `close`, which no
+    list of functions names.
   - `takes: ["login"]`.
   - `secrets: "input"`.
   - Its credentials, the registration token lent to `setup` and `enroll`, and its lifecycle verbs.

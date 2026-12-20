@@ -37,7 +37,10 @@ final class Describe {
      * before it is committed. The host and room commands are not among them.
      */
     private static final List<String> LIFECYCLE =
-            Stream.concat(Lifecycle.VERBS.stream(), Stream.of("settings")).toList();
+            Stream.concat(
+                            Lifecycle.VERBS.stream().filter(verb -> !"close".equals(verb)),
+                            Stream.of("settings"))
+                    .toList();
 
     private Describe() {}
 
@@ -82,7 +85,11 @@ final class Describe {
                 // enroll takes --display <nickname>, and rename --display <nickname>
                 // changes it with the task's
                 // own token: the name the room and the direct chat show for the task.
-                .put("display", true);
+                .put("display", true)
+                // setup to members take --conversation, a room of its own within the project, and
+                // close ends one. Porelo refuses a transport naming a function its contract does
+                // not know, so close is said by this alone.
+                .put("conversations", true);
         // Porelo hands every secret on stdin, so none is in the environment, where /proc shows it
         // from the moment of exec; a Porelo that does not read this still hands them as below.
         description.put("secrets", "input");

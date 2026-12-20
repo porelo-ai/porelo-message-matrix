@@ -66,7 +66,16 @@ final class ClearService {
             final OwnHomeserver home)
             throws Failure {
         if (settings.homeserver() != null) {
-            return clearCentral(request, settings, held, home);
+            return clearCentral(request, settings, settings.homeserver(), held, home);
+        }
+        if (heldBehindTheGate(held)) {
+            // Settings that name no homeserver: only conversations were made there.
+            return clearCentral(
+                    request,
+                    settings,
+                    Config.homeserver(Objects.requireNonNull(held.homeserver())),
+                    held,
+                    home);
         }
         final String project = request.project();
         final ClearReport report = new ClearReport();
@@ -156,15 +165,31 @@ final class ClearService {
         return report.answer();
     }
 
+    /** Whether what Porelo holds was made behind a gate, as a conversation's always is. */
+    private static boolean heldBehindTheGate(final Held held) {
+        final String homeserver = held.homeserver();
+        if (homeserver == null || homeserver.isBlank()) {
+            return false;
+        }
+        try {
+            return Settings.hosted(Config.homeserver(homeserver));
+        } catch (final Failure notUsable) {
+            // No gate's address: the project's own room is said to be kept, with why.
+            return false;
+        }
+    }
+
     /**
      * Central {@code clear --project}: has this login's relay and tasks in the project's room that
      * are in no other room this login's account is in leave the room and log out every session,
      * each as itself with its derived password, and forgets the relay's poll position; leaves
-     * {@code @porelo.<login>}, the room, people and other logins' accounts alone.
+     * {@code @porelo.<login>}, the room, people and other logins' accounts alone. The project's
+     * conversations here are cleared the same way: each room stands with its content.
      */
     private static Answer clearCentral(
             final Request request,
             final Settings settings,
+            final URI url,
             final Held held,
             final OwnHomeserver home)
             throws Failure {
@@ -175,8 +200,6 @@ final class ClearService {
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");
         final String adminToken =
                 held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
-        final URI url = Objects.requireNonNull(settings.homeserver());
-        final String configuredRoom = Objects.requireNonNull(settings.room());
         final MatrixClient nobody = client(url, "", settings);
         final MatrixClient asLogin = nobody.as(adminToken);
         final ClearReport report = new ClearReport();
@@ -196,57 +219,112 @@ final class ClearService {
             return report.answer();
         }
         final String server = AdminRoom.server(loginId);
+        final OwnAccounts own = new OwnAccounts(nobody, asLogin, login, server, secret);
+        if (Settings.hosted(url)) {
+            clearConversations(project, own, home, report);
+        }
+        final String configuredRoom = settings.room();
+        if (configuredRoom == null) {
+            return report.answer();
+        }
         final String relay = "@porelo-relay-" + project + "." + login + ":" + server;
-        final String suffix = ":" + server;
-        final String loginSuffix = "." + login + suffix;
         try {
             final String room = resolveCentralRoom(asLogin, configuredRoom);
-            final Map<String, String> elsewhere = membersElsewhereCentral(asLogin, room);
-            for (final JsonNode member :
-                    asLogin.get(
-                                    "/_matrix/client/v3/rooms/"
-                                            + MatrixClient.segment(room)
-                                            + "/members")
-                            .path("chunk")) {
-                final String id = member.path("state_key").asText("");
-                final String membership = member.path("content").path("membership").asText("");
-                // Task and relay prefixes distinguish them from the person's own account.
-                if (!id.startsWith("@porelo-")
-                        || !id.endsWith(loginSuffix)
-                        || !("join".equals(membership) || "invite".equals(membership))) {
-                    continue;
-                }
-                final String localpart = id.substring(1, id.length() - suffix.length());
-                final String other = elsewhere.get(id);
-                if (other != null) {
-                    report.kept("the account " + id, "a member of " + other + " too");
-                    continue;
-                }
-                try {
-                    Accounts.retire(nobody, localpart, Accounts.password(secret, localpart), room);
-                    report.removed("the account " + id);
-                } catch (final Failure failure) {
-                    if (failure.exitCode() == Exit.TEMPORARY) {
-                        throw failure;
-                    }
-                    report.kept("the account " + id, failure.getMessage());
-                }
-            }
+            takeOutOwn(own, room, report);
         } catch (final Failure failure) {
             if (failure.exitCode() == Exit.TEMPORARY) {
                 throw failure;
             }
             report.kept("the room " + configuredRoom, failure.getMessage());
         }
+        forget(nobody, relay, home, report);
+        return report.answer();
+    }
+
+    /** One login's accounts on a central homeserver, and what signs them in. */
+    private record OwnAccounts(
+            MatrixClient nobody, MatrixClient asLogin, String login, String server, String secret) {
+
+        /** Never the secret its passwords derive from. */
+        @Override
+        public String toString() {
+            return "OwnAccounts[login=" + login + ", server=" + server + "]";
+        }
+    }
+
+    /** This login's relay and tasks out of {@code room}, each as itself; nobody else's. */
+    private static void takeOutOwn(
+            final OwnAccounts own, final String room, final ClearReport report) throws Failure {
+        final String suffix = ":" + own.server();
+        final String loginSuffix = "." + own.login() + suffix;
+        final Map<String, String> elsewhere = membersElsewhereCentral(own.asLogin(), room);
+        for (final JsonNode member :
+                own.asLogin()
+                        .get("/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/members")
+                        .path("chunk")) {
+            final String id = member.path("state_key").asText("");
+            final String membership = member.path("content").path("membership").asText("");
+            // Task and relay prefixes distinguish them from the person's own account.
+            if (!id.startsWith("@porelo-")
+                    || !id.endsWith(loginSuffix)
+                    || !("join".equals(membership) || "invite".equals(membership))) {
+                continue;
+            }
+            final String localpart = id.substring(1, id.length() - suffix.length());
+            final String other = elsewhere.get(id);
+            if (other != null) {
+                report.kept("the account " + id, "a member of " + other + " too");
+                continue;
+            }
+            try {
+                Accounts.retire(
+                        own.nobody(), localpart, Accounts.password(own.secret(), localpart), room);
+                report.removed("the account " + id);
+            } catch (final Failure failure) {
+                if (failure.exitCode() == Exit.TEMPORARY) {
+                    throw failure;
+                }
+                report.kept("the account " + id, failure.getMessage());
+            }
+        }
+    }
+
+    /**
+     * This login's relay and tasks out of each of the project's conversations. No room goes: what
+     * was said in it is archived nowhere, and its people stay and read it.
+     */
+    private static void clearConversations(
+            final String project,
+            final OwnAccounts own,
+            final OwnHomeserver home,
+            final ClearReport report)
+            throws Failure {
+        for (final ConversationService.Standing standing :
+                ConversationService.standing(own.asLogin(), own.server(), project)) {
+            takeOutOwn(own, standing.room(), report);
+            final String relay =
+                    "@" + standing.conversation().relay(own.login()) + ":" + own.server();
+            forget(own.nobody(), relay, home, report);
+            report.kept(
+                    "the conversation " + standing.conversation().alias(own.server()),
+                    "its content is archived nowhere; its people stay in it");
+        }
+    }
+
+    private static void forget(
+            final MatrixClient nobody,
+            final String relay,
+            final OwnHomeserver home,
+            final ClearReport report)
+            throws Failure {
         final Path stateDir;
         try {
             stateDir = home.stateDirectory();
         } catch (final Failure failure) {
             report.kept("the poll position of " + relay, failure.getMessage());
-            return report.answer();
+            return;
         }
         forgetPosition(
                 stateDir, PositionStore.key(nobody.config(), relay), relay, report, pollWait());
-        return report.answer();
     }
 }

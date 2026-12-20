@@ -33,6 +33,7 @@ public final class Main {
                     "part",
                     "clear",
                     "members",
+                    "close",
                     "expel",
                     "keep-room",
                     "drop-room");
@@ -145,7 +146,14 @@ public final class Main {
                         case "gate" -> Gate.run(rest, env, out, err);
                         case "hold" -> Hold.run(rest, env, out, err);
                         case "settings" -> SettingsCheck.run(rest, in, out);
-                        case "setup", "enroll", "retire", "join", "part", "clear", "members" ->
+                        case "setup",
+                                "enroll",
+                                "retire",
+                                "join",
+                                "part",
+                                "clear",
+                                "members",
+                                "close" ->
                                 Lifecycle.run(
                                         args[0], rest, env, in, out, err, new PodmanUnit(env));
                         case "expel" -> Expel.run(rest, env, out, new PodmanUnit(env), err);

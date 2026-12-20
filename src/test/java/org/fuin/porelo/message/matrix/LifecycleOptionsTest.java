@@ -79,4 +79,52 @@ class LifecycleOptionsTest {
                         JoinService.Request.class,
                         join -> assertThat(join.display()).isEqualTo("Ann"));
     }
+
+    /** Harm guarded: a conversation's verb acts on the project's room instead, or on no name. */
+    @Test
+    void aConversationIsTakenByEveryVerbButClear() throws Failure {
+        for (final List<String> args :
+                List.of(
+                        List.of("setup"),
+                        List.of("members"),
+                        List.of("close"),
+                        List.of("enroll", "--task", "porelo-a-t"),
+                        List.of("retire", "--task", "porelo-a-t"),
+                        List.of("join", "--person", "bob"),
+                        List.of("part", "--person", "bob"))) {
+            final List<String> rest = new java.util.ArrayList<>(args.subList(1, args.size()));
+            rest.addAll(List.of("--project", "a", "--conversation", "plan-7"));
+            assertThat(LifecycleOptions.request(args.getFirst(), rest))
+                    .as("%s", args)
+                    .isInstanceOfSatisfying(
+                            ConversationService.Request.class,
+                            request ->
+                                    assertThat(request.conversation())
+                                            .isEqualTo(new Conversation("a", "plan-7")));
+        }
+        for (final List<String> args :
+                List.of(
+                        List.of("clear", "--project", "a", "--conversation", "plan-7"),
+                        List.of("close", "--project", "a"),
+                        List.of("setup", "--project", "a", "--conversation", "a/b"),
+                        List.of("setup", "--project", "a", "--conversation", "Plan"),
+                        List.of(
+                                "join",
+                                "--project",
+                                "a",
+                                "--conversation",
+                                "plan-7",
+                                "--person",
+                                "bob",
+                                "--token"))) {
+            assertThatThrownBy(
+                            () ->
+                                    LifecycleOptions.request(
+                                            args.getFirst(), args.subList(1, args.size())))
+                    .as("%s", args)
+                    .isInstanceOfSatisfying(
+                            Failure.class,
+                            failure -> assertThat(failure.exitCode()).isEqualTo(Exit.USAGE));
+        }
+    }
 }

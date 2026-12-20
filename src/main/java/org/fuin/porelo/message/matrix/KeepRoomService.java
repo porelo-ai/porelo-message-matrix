@@ -149,7 +149,38 @@ final class KeepRoomService {
                         request.persons(),
                         request.byLogin(),
                         home);
-        return new Kept(alias, room, existing == null, changes.invited(), changes.removed());
+        final List<String> removed = new ArrayList<>(changes.removed());
+        removed.addAll(outOfConversations(admin, project, request.persons()));
+        return new Kept(alias, room, existing == null, changes.invited(), removed);
+    }
+
+    /**
+     * Every account of a login the project no longer names taken out of the project's
+     * conversations, ended ones too; nobody is invited there.
+     */
+    private static List<String> outOfConversations(
+            final AdminSession admin, final String project, final List<String> persons)
+            throws Failure {
+        final Set<String> kept = Set.copyOf(persons);
+        final List<String> removed = new ArrayList<>();
+        for (final JsonNode joined :
+                admin.client().get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+            final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(joined.asText());
+            final JsonNode canonical = admin.client().find(path + "/state/m.room.canonical_alias");
+            final String alias = canonical == null ? "" : canonical.path("alias").asText("");
+            if (Conversation.read(project, admin.server(), alias) != null) {
+                removed.addAll(
+                        takeOut(
+                                admin.client(),
+                                path,
+                                KeepRoom.members(admin.client(), path),
+                                alias,
+                                NOT_NAMED,
+                                "accounts of logins dropped",
+                                now -> left(now, kept, admin.server())));
+            }
+        }
+        return removed;
     }
 
     /**

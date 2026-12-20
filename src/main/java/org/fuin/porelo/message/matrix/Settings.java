@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -52,6 +53,24 @@ record Settings(
                                         .getHost()
                                         .toLowerCase(Locale.ROOT)
                                         .endsWith(".localhost")));
+    }
+
+    /**
+     * These settings for a conversation, kept only behind the machine's gate: the one they name, or
+     * the one at {@code socket} where they name no homeserver.
+     */
+    Settings behindTheGate(final Path socket) throws Failure {
+        if (homeserver != null) {
+            return this;
+        }
+        if (!Files.exists(socket)) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "a conversation needs this machine's Matrix homeserver, and "
+                            + socket
+                            + " is not there: install the feature matrix");
+        }
+        return new Settings(URI.create("unix:" + socket), caFile, verifyTls, room);
     }
 
     static final String HOMESERVER_WITHOUT_ROOM =

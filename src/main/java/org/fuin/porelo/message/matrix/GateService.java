@@ -22,17 +22,28 @@ import org.jspecify.annotations.Nullable;
 final class GateService {
     private static final String CLIENT = "/_matrix/client/";
     private static final String WHOAMI = CLIENT + "v3/account/whoami";
+
+    /** The gate's own requests for a conversation's room, never forwarded. */
+    static final String CONVERSATION = CLIENT + "unstable/org.fuin.porelo/conversation/";
+
+    static final String CLOSED = "ORG.FUIN.PORELO.CLOSED";
+
+    static final String TASKS_LEFT = "ORG.FUIN.PORELO.TASKS_LEFT";
+
     private static final ObjectMapper JSON =
             new ObjectMapper()
                     .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     /** The homeserver behind the gate, reached only by the homeserver account's private socket. */
-    interface Backend {
+    interface Backend extends GateConversations.Holder {
         GateResponse exchange(String token, String method, String path, @Nullable JsonNode body)
                 throws Failure, IOException;
 
         int forward(GateRequest request, OutputStream out) throws Failure, IOException;
+
+        /** A client of the homeserver itself, acting as {@code token}. */
+        MatrixClient client(String token) throws Failure, IOException;
 
         default GateResponse passwordLogin(final GateRequest request) throws Failure, IOException {
             return exchange("", request.method(), request.path(), body(request.body()));
@@ -263,7 +274,70 @@ final class GateService {
         if (token.isEmpty()) {
             return GateResponse.error(401, "M_MISSING_TOKEN");
         }
+        if (path.startsWith(CONVERSATION)) {
+            return conversation(request, token);
+        }
         return aliasRefusal(request, endpoint);
+    }
+
+    /**
+     * A conversation's room opened or closed for the caller, asked by its Porelo's own account
+     * alone: a task's token or a client's session changes no room here.
+     */
+    private GateResponse conversation(final Request request, final String token)
+            throws IOException, Failure {
+        final String verb = request.path().substring(CONVERSATION.length());
+        if (!request.method().equals("POST") || !Set.of("open", "close").contains(verb)) {
+            return GateResponse.error(404, "M_UNRECOGNIZED");
+        }
+        final JsonNode body;
+        try {
+            body = body(request.body());
+        } catch (final IOException ex) {
+            return GateResponse.error(400, "M_BAD_JSON");
+        }
+        final String project = body.path("project").asText("");
+        final String name = body.path("conversation").asText("");
+        if (!GateRules.project(project) || !Conversation.named(name)) {
+            return GateResponse.error(400, "M_INVALID_PARAM");
+        }
+        final Administrator admin = administrator();
+        final GateResponse identity = backend.exchange(token, "GET", WHOAMI, null);
+        if (identity.status() != 200) {
+            return identity;
+        }
+        if (!identity.json()
+                .path("user_id")
+                .asText("")
+                .equals("@porelo." + login + ":" + admin.server())) {
+            return forbidden();
+        }
+        final GateConversations conversations =
+                new GateConversations(
+                        backend.client(admin.token()), "@porelo:" + admin.server(), login);
+        final Conversation conversation = new Conversation(project, name);
+        final GateConversations.Outcome outcome;
+        // Two gates making one room, or one closing what another opens, go one after the other.
+        synchronized (Gate.class) {
+            try (var channel = GateFiles.lock(directory().resolve(".conversations.lock"));
+                    var held = channel.lock()) {
+                outcome =
+                        verb.equals("open")
+                                ? conversations.open(conversation, backend)
+                                : conversations.close(conversation);
+            }
+        }
+        return switch (outcome.state()) {
+            case OPEN -> room(outcome);
+            case CLOSED -> verb.equals("close") ? room(outcome) : GateResponse.error(409, CLOSED);
+            case REFUSED -> forbidden();
+            case TASKS_LEFT -> GateResponse.error(409, TASKS_LEFT);
+            case MISSING -> GateResponse.error(404, "M_NOT_FOUND");
+        };
+    }
+
+    private static GateResponse room(final GateConversations.Outcome outcome) {
+        return new GateResponse(200, JSON.createObjectNode().put("room_id", outcome.room()));
     }
 
     private static String endpoint(final String path) {

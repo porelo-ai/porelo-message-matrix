@@ -303,7 +303,7 @@ an SSH forward.
   it in with the supplied password.
 - **Names a caller may use:** only `@<login>` or `@<name>.<login>`, where `<name>` starts with a lower-case letter or
   digit and then contains lower-case letters, digits, dots, underscores, equals signs or hyphens, ending in no dot.
-  `@porelo` belongs to no caller.
+  `@porelo` belongs to no caller. A `+` stands only in a conversation's relay, `@porelo-relay-<P>+<N>.<login>`.
 - **Access tokens**, in the header or query, are bound with `whoami`; each connection caches at most 64 identities by
   token hash.
 
@@ -320,6 +320,11 @@ an SSH forward.
   person's and read its token.
 - **Room aliases `porelo-<project>` are reserved:** no client makes or takes one, and the host's helper keeps a
   project's room as the administrator (see [the transport](transport.md)).
+- **A conversation's room is made and closed by the gate itself**, on `POST
+  /_matrix/client/unstable/org.fuin.porelo/conversation/open` and `…/close` with `{"project","conversation"}`, for
+  `@porelo.<login>`'s own token alone (403 otherwise). It invites only the caller's `@<login>` and `@porelo.<login>`,
+  opens a standing room only for a login in it, and closes one only for the login that made it. Neither request is
+  forwarded.
 - **Refusal logs** contain only the login, method, path without its query, and status. The administrator token is
   read only for gate operations and is never returned to clients.
 

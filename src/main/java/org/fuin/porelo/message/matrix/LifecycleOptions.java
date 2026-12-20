@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** A lifecycle verb's options, read from its arguments and checked into the verb's own request. */
 final class LifecycleOptions {
@@ -29,6 +30,7 @@ final class LifecycleOptions {
         boolean loopbackOnly = false;
         String display = null;
         String login = null;
+        String conversation = null;
         final Set<String> given = new HashSet<>();
         for (int i = 0; i < args.size(); i++) {
             final String arg = args.get(i);
@@ -57,6 +59,12 @@ final class LifecycleOptions {
                 case "--task" -> task = name(value, "--task");
                 case "--person" -> person = name(value, "--person");
                 case "--login" -> login = Login.name(value);
+                case "--conversation" -> {
+                    if ("clear".equals(verb) || !Conversation.named(value)) {
+                        throw usage(verb);
+                    }
+                    conversation = value;
+                }
                 case "--display" -> {
                     if (!("enroll".equals(verb) || "join".equals(verb))) {
                         throw usage(verb);
@@ -72,10 +80,23 @@ final class LifecycleOptions {
                     case "enroll", "retire" -> task != null && person == null;
                     case "join", "part" -> person != null && task == null;
                     case "clear", "members" -> task == null && person == null;
+                    case "close" -> task == null && person == null && conversation != null;
                     default -> false;
                 };
         if (project == null || !ok) {
             throw usage(verb);
+        }
+        if (conversation != null) {
+            final Conversation within = new Conversation(project, conversation);
+            // A person signs in through the gate with their own login: no password, token or name
+            // is given to them here.
+            if (reset || token || "join".equals(verb) && display != null) {
+                throw new Failure(
+                        Exit.USAGE,
+                        "join --conversation takes no --reset, --token or --display: a person signs"
+                                + " in with their own login on this machine");
+            }
+            return inConversation(verb, within, task, person, display, login, loopbackOnly);
         }
         // The check above holds a task or a person for each verb that needs one.
         return switch (verb) {
@@ -99,6 +120,34 @@ final class LifecycleOptions {
                             project, Objects.requireNonNull(person), login, loopbackOnly);
             case "clear" -> new ClearService.Request(project, login);
             case "members" -> new MembersService.Request(project, login, loopbackOnly);
+            default -> throw usage(verb);
+        };
+    }
+
+    private static Lifecycle.Request inConversation(
+            final String verb,
+            final Conversation within,
+            final @Nullable String task,
+            final @Nullable String person,
+            final @Nullable String display,
+            final @Nullable String login,
+            final boolean loopbackOnly)
+            throws Failure {
+        return switch (verb) {
+            case "setup" -> new ConversationService.Setup(within, login, loopbackOnly);
+            case "enroll" ->
+                    new ConversationService.Enroll(
+                            within, Objects.requireNonNull(task), display, login, loopbackOnly);
+            case "retire" ->
+                    new ConversationService.Retire(within, Objects.requireNonNull(task), login);
+            case "join" ->
+                    new ConversationService.Join(
+                            within, Objects.requireNonNull(person), login, loopbackOnly);
+            case "part" ->
+                    new ConversationService.Part(
+                            within, Objects.requireNonNull(person), login, loopbackOnly);
+            case "members" -> new ConversationService.MembersOf(within, login, loopbackOnly);
+            case "close" -> new ConversationService.Close(within, login, loopbackOnly);
             default -> throw usage(verb);
         };
     }
@@ -134,18 +183,20 @@ final class LifecycleOptions {
                 "usage: "
                         + switch (verb) {
                             case "setup" ->
-                                    "setup --project <project> [--login <login>] [--loopback-only]";
+                                    "setup --project <project> [--conversation <name>] [--login <login>] [--loopback-only]";
                             case "enroll" ->
-                                    "enroll --project <project> --task <task> [--display <nickname>] [--login <login>] [--loopback-only]";
+                                    "enroll --project <project> [--conversation <name>] --task <task> [--display <nickname>] [--login <login>] [--loopback-only]";
                             case "retire" ->
-                                    "retire --project <project> --task <task> [--login <login>]";
+                                    "retire --project <project> [--conversation <name>] --task <task> [--login <login>]";
+                            case "close" ->
+                                    "close --project <project> --conversation <name> [--login <login>] [--loopback-only]";
                             case "clear" -> "clear [--project <project>] [--login <login>]";
                             case "members" ->
-                                    "members --project <project> [--login <login>] [--loopback-only]";
+                                    "members --project <project> [--conversation <name>] [--login <login>] [--loopback-only]";
                             case "part" ->
-                                    "part --project <project> --person <person> [--login <login>] [--loopback-only]";
+                                    "part --project <project> [--conversation <name>] --person <person> [--login <login>] [--loopback-only]";
                             default ->
-                                    "join --project <project> --person <person> [--reset] [--token] [--display <nickname>] [--login <login>] [--loopback-only]";
+                                    "join --project <project> [--conversation <name>] --person <person> [--reset] [--token] [--display <nickname>] [--login <login>] [--loopback-only]";
                         });
     }
 }

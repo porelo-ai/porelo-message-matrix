@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,7 +31,8 @@ final class Lifecycle {
                     JoinService.Request,
                     PartService.Request,
                     ClearService.Request,
-                    MembersService.Request {
+                    MembersService.Request,
+                    ConversationService.Request {
 
         String project();
 
@@ -48,10 +50,11 @@ final class Lifecycle {
                     JoinService.Answer,
                     PartService.Answer,
                     ClearService.Answer,
-                    MembersService.Answer {}
+                    MembersService.Answer,
+                    ConversationService.Closed {}
 
     static final List<String> VERBS =
-            List.of("setup", "enroll", "retire", "join", "part", "clear", "members");
+            List.of("setup", "enroll", "retire", "join", "part", "clear", "members", "close");
 
     static final String DEFAULT_PROJECT = "default";
 
@@ -85,8 +88,14 @@ final class Lifecycle {
             return;
         }
         final Request options = LifecycleOptions.request(verb, args);
-        refuseARoomForTheDefaultProject(verb, options.project());
-        final Settings settings = Settings.read(in).materialized(env);
+        final Settings read = Settings.read(in).materialized(env);
+        final Settings settings;
+        if (options instanceof ConversationService.Request) {
+            settings = read.behindTheGate(Path.of(Describe.CLIENT_SOCKET));
+        } else {
+            refuseARoomForTheDefaultProject(verb, options.project());
+            settings = read;
+        }
         // As loud as the environment's switch: said on every start, so it never goes unnoticed.
         if (!settings.verifyTls()) {
             err.println(Main.NAME + " " + verb + ": " + Settings.VERIFY_OFF_WARNING);
@@ -136,6 +145,8 @@ final class Lifecycle {
             case ClearService.Request clear -> new ClearService(held, home).answer(clear, settings);
             case MembersService.Request members ->
                     new MembersService(held, home).answer(members, settings);
+            case ConversationService.Request conversation ->
+                    new ConversationService(held, home).answer(conversation, settings);
         };
     }
 
@@ -211,6 +222,7 @@ final class Lifecycle {
                                                 .put("what", each.what())
                                                 .put("why", each.why()));
             }
+            case ConversationService.Closed closed -> node.put("closed", closed.room());
             case MembersService.Answer members -> {
                 if (members.room() != null) {
                     node.put("room", members.room());

@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A project's conversations, such as its plans', each have a room and a relay of their own on the machine's homeserver
+  behind its gate: `setup`, `enroll`, `retire`, `join`, `part` and `members` take `--conversation <name>`, and the new
+  verb `close` ends one, its room kept to read. The gate makes and closes the room for the login it reads from the
+  socket. `keep-room` takes a login it no longer names out of the project's conversations too, and `clear --project`
+  takes Porelo's own accounts out of them and leaves their rooms and content standing. `describe` answers
+  `"conversations": true`. Without the option the verbs do the rest as before.
 - `gate --prepare --adopt` puts the gate before a homeserver that already stands in a person's own account and keeps
   its accounts, rooms, server name and sessions: the gate gets an administrator session of its own, made by a run of
   that account's own homeserver. The account's loopback port stays open for the projects already there, which the

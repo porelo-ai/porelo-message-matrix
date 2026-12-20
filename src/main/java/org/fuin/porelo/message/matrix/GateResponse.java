@@ -107,6 +107,7 @@ final class GateResponse {
             case 401 -> "Unauthorized";
             case 403 -> "Forbidden";
             case 404 -> "Not Found";
+            case 409 -> "Conflict";
             default -> "Bad Gateway";
         };
     }

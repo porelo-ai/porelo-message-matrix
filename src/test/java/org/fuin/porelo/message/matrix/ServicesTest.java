@@ -123,6 +123,7 @@ class ServicesTest {
                     "JoinService",
                     "PartService",
                     "MembersService",
+                    "ConversationService",
                     "ClearService",
                     "RenameService",
                     "ReadService",

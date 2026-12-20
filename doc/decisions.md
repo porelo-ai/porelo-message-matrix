@@ -25,6 +25,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [After a restore, setup takes the administrator back](#after-a-restore-setup-takes-the-administrator-back) | Only behind `restore`'s mark, only on the account's own homeserver; the new password reaches the homeserver's run through podman's environment. |
 | [No administrator on a central homeserver](#no-administrator-on-a-central-homeserver) | Each person's Porelo acts only as the accounts of its login, with passwords derived by HMAC-SHA256 from the person's secret in `account`. |
 | [The host keeps a project's room; elsewhere a person does](#the-host-keeps-a-projects-room-elsewhere-a-person-does) | Behind the gate only the administrator makes and keeps it; on a homeserver elsewhere a person keeps it by hand. |
+| [A conversation within a project has a room of its own, made and ended by the gate](#a-conversation-within-a-project-has-a-room-of-its-own-made-and-ended-by-the-gate) | The gate makes it for the login on the socket, no task lets anybody in, ending it keeps its content, and no verb deletes it. |
 | [A task account of another project is refused, not renamed](#a-task-account-of-another-project-is-refused-not-renamed) | `enroll` and `retire` answer 78 for a task account in another project's room; an account's id stays its task's name. |
 
 ## The homeserver is Tuwunel
@@ -397,6 +398,29 @@ takes them out. A project with a homeserver of its own may also have an unused r
 not read that name. Moved to another host, a project starts with a new room; its conversation stays only in the host's
 copies. What would change the answer: a project on a homeserver elsewhere that loses people faster than a person
 there can follow.
+
+## A conversation within a project has a room of its own, made and ended by the gate
+
+**Decided:** each conversation within a project, such as a plan's, is a room of its own with a relay of its own, only on
+the machine's homeserver behind its gate. The gate makes the room as the homeserver's administrator for the login it
+reads from the socket and invites that login alone; the Porelo of a login in it lets others of the machine in, never a
+task, and only the maker's takes them out. The gate also ends it: read-only, its content kept. No verb deletes such a room: `clear --project` takes only
+Porelo's own accounts out.
+
+**Why:** what is said about one plan must reach neither another plan's agents nor people who are not in it, and only a
+room of its own makes the homeserver hold that. A login alone can make no room under a reserved alias, and the host's
+helper, which keeps a project's room, knows no plans. A request that named whom to invite would let one login bring
+another's account into a room, so it names nobody. The content is archived nowhere, so nothing may delete it.
+
+**The names** join project and conversation with `+`: the gate refuses a `/` in any path, escaped too, and a `-` would
+let two pairs share one name.
+
+**Risk accepted:** the gate knows logins, not a project's members, so any login of the host can open a conversation of
+a project's name first. It reads nothing by it; the login it took the name from is refused (78) and has to name
+another. In an ended room a person can still change the name they show, which the homeserver lets every member do.
+
+**What would change the answer:** an archive of a conversation's content, after which its room may go; a list of a
+project's members the gate can read.
 
 ## A task account of another project is refused, not renamed
 

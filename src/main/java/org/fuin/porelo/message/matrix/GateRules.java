@@ -15,6 +15,12 @@ final class GateRules {
     private static final Pattern TASK = Pattern.compile("[a-z0-9]([a-z0-9._=-]*[a-z0-9_=-])?");
     private static final Pattern PROJECT = Pattern.compile("[a-z0-9][a-z0-9._=-]{0,120}");
 
+    /** A name the transport takes for a task, with the login: far within a user id's 255 bytes. */
+    private static final int MAX_LOCALPART = 160;
+
+    /** A conversation's relay with the login, which names a project and a conversation. */
+    private static final int MAX_RELAY = 216;
+
     private GateRules() {}
 
     static boolean login(final String login) {
@@ -41,17 +47,16 @@ final class GateRules {
             return false;
         }
         final String local = localpart(account);
-        // A name the transport takes for a task, with the login: far within a user id's 255 bytes.
-        if (local.length() > 160) {
-            return false;
-        }
         if (local.equals(login)) {
             return true;
         }
         final int dot = local.lastIndexOf('.');
         return dot > 0
                 && local.substring(dot + 1).equals(login)
-                && TASK.matcher(local.substring(0, dot)).matches();
+                && (local.length() <= MAX_LOCALPART
+                                && TASK.matcher(local.substring(0, dot)).matches()
+                        || local.length() <= MAX_RELAY
+                                && Conversation.relayOfOne(local.substring(0, dot)));
     }
 
     static boolean admitted(final String login, final String group, final boolean expelled) {
