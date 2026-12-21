@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
@@ -259,5 +260,72 @@ class RoomRehearsalTest {
                 .as("no part of the session, and no line separator")
                 .doesNotContain("session-marker")
                 .doesNotContain("\u2028");
+    }
+
+    /** Harm guarded: the rehearsal looks for a project room the gate never makes. */
+    @Test
+    @DisplayName("The rehearsed room is the conversation's, on the person's server")
+    void theRoomIsTheConversations() {
+        assertThat(RoomRehearsal.alias("demo", "rehearsal", "@ann:matrix.example"))
+                .isEqualTo("#porelo-demo+rehearsal:matrix.example");
+    }
+
+    /** Harm guarded: a project with no conversation, or one no gate names, is rehearsed at all. */
+    @Test
+    @DisplayName("--project needs a conversation, named as the gate names one; --room takes none")
+    void aProjectNeedsAConversation() {
+        final String[] socket = {"--socket", "/run/rehearsal-sample/client.sock"};
+        for (final String[] args :
+                List.of(
+                        new String[] {"--project", "demo"},
+                        new String[] {"--project", "demo", "--conversation", "Rehearsal"},
+                        new String[] {"--project", "demo", "--conversation", "a+b"},
+                        new String[] {
+                            "--room", "!r:x", "--conversation", "rehearsal", "--task", "a=@a.l:x=Agent A",
+                            "--task", "b=@b.l:x=Agent B"
+                        })) {
+            final String[] all = concat(socket, args, new String[] {"--talk-log", "echo", "marker"});
+            assertThat(code(all)).as(String.join(" ", args)).isEqualTo(Exit.USAGE);
+        }
+        assertThat(
+                        code(
+                                concat(
+                                        socket,
+                                        new String[] {
+                                            "--project", "demo", "--conversation", "rehearsal"
+                                        },
+                                        new String[] {"--talk-log", "echo", "marker"})))
+                .as("a project and its conversation")
+                .isZero();
+        assertThatCode(
+                        () ->
+                                RoomRehearsal.Arguments.parse(
+                                        concat(
+                                                socket,
+                                                new String[] {
+                                                    "--room", "!r:x", "--task", "a=@a.l:x=Agent A",
+                                                    "--task", "b=@b.l:x=Agent B"
+                                                },
+                                                new String[] {"--talk-log", "echo", "marker"})))
+                .as("the same room and tasks without a conversation are taken")
+                .doesNotThrowAnyException();
+    }
+
+    private static int code(final String[] args) {
+        try {
+            final RoomRehearsal.Arguments given = RoomRehearsal.Arguments.parse(args);
+            assertThat(given.conversation()).isEqualTo("rehearsal");
+            return 0;
+        } catch (final Failure failure) {
+            return failure.exitCode();
+        }
+    }
+
+    private static String[] concat(final String[]... parts) {
+        final List<String> all = new ArrayList<>();
+        for (final String[] part : parts) {
+            all.addAll(List.of(part));
+        }
+        return all.toArray(String[]::new);
     }
 }

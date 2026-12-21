@@ -29,7 +29,9 @@ import org.jspecify.annotations.Nullable;
  * <@account> ...] --talk-log <command...>}; the task's name is appended to the {@code talk log}
  * command, which runs on the host as the person (for instance {@code ssh <person>@<host> porelo
  * talk log}). {@code --person} names a further person of the room, whose lines and membership are
- * no stranger's; with {@code --project}, {@code --person-login <login>} names one by the login
+ * no stranger's. In place of {@code --room} and the tasks, {@code --project <project> --conversation
+ * <name>} finds the conversation's room {@code #porelo-<project>+<name>} and its running tasks; with
+ * {@code --project}, {@code --person-login <login>} names one by the login
  * alone, as that login's account on the signed-in person's server, with that login's helpers. One
  * line per scenario, {@code OK} or {@code FAIL}, with what was asked and what came back; exit 0
  * only when every scenario held.
@@ -174,6 +176,16 @@ final class RoomRehearsal {
         }
     }
 
+    /** The conversation's room as the gate names it, on the server of the person's account. */
+    static String alias(final String project, final String conversation, final String user) {
+        return "#porelo-"
+                + project
+                + Conversation.SEPARATOR
+                + conversation
+                + ":"
+                + user.substring(user.indexOf(':') + 1);
+    }
+
     private static int rehearse(
             final RehearsalClient client, final Arguments given, final PrintStream out)
             throws Failure {
@@ -187,7 +199,8 @@ final class RoomRehearsal {
             tasks = given.tasks();
         } else {
             final String user = client.user();
-            final String alias = "#porelo-" + project + ":" + user.substring(user.indexOf(':') + 1);
+            final String alias =
+                    alias(project, java.util.Objects.requireNonNull(given.conversation()), user);
             room = client.roomNamed(alias);
             // Joined first: a person only invited may not read who is in the room.
             client.step("join " + room);
@@ -505,7 +518,7 @@ final class RoomRehearsal {
         return strangers.isEmpty() ? null : "answered by no task asked: " + strangers;
     }
 
-    /** Posts a line in the project's room, the first of them marking where the run began. */
+    /** Posts a line in the conversation's room, the first of them marking where the run began. */
     private String say(final String text, final List<String> mentions) throws Failure {
         final String event = room.say(roomId, text, mentions);
         if (firstLine == null) {
@@ -857,6 +870,7 @@ final class RoomRehearsal {
             Path socket,
             @Nullable String room,
             @Nullable String project,
+            @Nullable String conversation,
             List<Task> tasks,
             Set<String> persons,
             Set<String> personLogins,
@@ -868,6 +882,7 @@ final class RoomRehearsal {
             Path socket = null;
             String room = null;
             String project = null;
+            String conversation = null;
             final List<Task> tasks = new ArrayList<>();
             final Set<String> persons = new java.util.LinkedHashSet<>();
             final Set<String> personLogins = new java.util.LinkedHashSet<>();
@@ -881,6 +896,7 @@ final class RoomRehearsal {
                     case "--socket" -> socket = Path.of(once(socket, args, ++i));
                     case "--room" -> room = once(room, args, ++i);
                     case "--project" -> project = once(project, args, ++i);
+                    case "--conversation" -> conversation = once(conversation, args, ++i);
                     case "--task" -> tasks.add(Task.parse(value(args, ++i)));
                     case "--person" -> {
                         final String person = value(args, ++i);
@@ -916,6 +932,7 @@ final class RoomRehearsal {
             }
             final boolean byHand =
                     project == null
+                            && conversation == null
                             && room != null
                             && room.startsWith("!")
                             && tasks.size() >= 2
@@ -923,13 +940,16 @@ final class RoomRehearsal {
             final boolean byProject =
                     project != null
                             && PROJECT.matcher(project).matches()
+                            && conversation != null
+                            && Conversation.named(conversation)
                             && room == null
                             && tasks.isEmpty();
             if (socket == null || !(byHand || byProject) || talkLog.isEmpty()) {
                 throw new Failure(
                         Exit.USAGE,
                         "usage: RoomRehearsal --socket <path> (--room <!room-id> --task"
-                                + " <task>=<@account>=<display> (two or more) | --project <project>)"
+                                + " <task>=<@account>=<display> (two or more) | --project <project>"
+                                + " --conversation <name>)"
                                 + " [--answer-within <s>] [--quiet-for <s>] [--person <@account>...]"
                                 + " [--person-login <login>...] (with --project)"
                                 + " --talk-log <command...>");
@@ -941,6 +961,7 @@ final class RoomRehearsal {
                     socket,
                     room,
                     project,
+                    conversation,
                     tasks,
                     persons,
                     personLogins,

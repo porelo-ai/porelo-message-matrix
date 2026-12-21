@@ -81,7 +81,7 @@ final class GateRules {
         return PROJECT.matcher(project).matches();
     }
 
-    /** A project's alias is the host's helper's to make, as the administrator, never a client's. */
+    /** A conversation's alias is the gate's to make, as the administrator, never a client's. */
     static boolean aliasAllowed(final String alias) {
         return !alias.startsWith("porelo-");
     }

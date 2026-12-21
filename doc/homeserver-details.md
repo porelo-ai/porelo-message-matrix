@@ -267,17 +267,18 @@ an SSH forward.
 - **Refusal logs** contain only the login, method, path without its query, and status. The administrator token is
   read only for gate operations and is never returned to clients.
 
-## Rehearsing a project's room on a host
+## Rehearsing a conversation's room on a host
 
-Whether a host's tasks answer a person in the project's room as they should is rehearsed from the development
+Whether a host's tasks answer a person in a conversation's room as they should is rehearsed from the development
 machine, as one of the host's people, through the gate:
 
-    build/rehearse-busy-room.sh <login on the host> <host> <project> [<person>...]
+    build/rehearse-busy-room.sh <login on the host> <host> <project> <conversation> [<person>...]
 
 - **It needs nothing typed in.** As `<login>` it forwards the host's `/run/porelo-matrix/client.sock`, signs in
-  through the gate's sign-in as a browser does, finds the room `#porelo-<project>:<server>` in the homeserver's
-  directory and the project's running tasks among its members: each `@porelo-<project>-<task>.<login>:<server>`, by
-  the name the room shows. A stopped task has left the room and is not among them; two or more must run.
+  through the gate's sign-in as a browser does, finds the room `#porelo-<project>+<conversation>:<server>` in the
+  homeserver's directory and the project's running tasks among its members: each
+  `@porelo-<project>-<task>.<login>:<server>`, by the name the room shows. A stopped task has left the room and is not
+  among them; two or more must run.
 - **The project's other persons are named by their logins**, each a further `<person>`: their accounts and their
   helpers in the room are no stranger's. Any other member, or a line of one, fails the scenario of the room's order.
 - **It prints the room and the tasks it found, then one line per scenario**, `OK`, `FAIL` with what was asked and
@@ -299,5 +300,6 @@ machine, as one of the host's people, through the gate:
 - **A signal ends it without leaving**: on SIGINT or SIGTERM the JVM stops without logging the person out. In the rented-host run that is the hard stop, and the rental is deleted after it.
 - **The rented-host run's step**, `build/rehearse-steps/busy-room`, runs this call from a fresh clone of `main` in a
   scratch directory of its own, from `REHEARSAL_MATRIX_SOURCE` or the public repository, and writes in no checkout. It
-  names as further persons everyone the host's `org status` answer has active in the project, and stops (2) without
-  that answer.
+  rehearses the conversation `REHEARSAL_CONVERSATION`, in which the run's `tasks` step started its tasks, and stops (2)
+  without it. It names as further persons everyone the host's `org status` answer has active in the project, and
+  stops (2) without that answer.

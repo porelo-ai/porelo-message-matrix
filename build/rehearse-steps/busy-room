@@ -1,7 +1,7 @@
 #!/bin/sh
 # The busy-room step of porelo-host's rented-host run (build/rehearse-move.sh, build/rehearse-steps/busy-room there): the
-# project's room on the host rehearsed as the test person, after the `tasks` step started its tasks. Kept here, in
-# porelo-message-matrix, and copied into porelo-host as it is.
+# room of the project's conversation REHEARSAL_CONVERSATION on the host rehearsed as the test person, after the `tasks`
+# step started its tasks in it. Kept here, in porelo-message-matrix, and copied into porelo-host as it is.
 # It runs this repository's build/rehearse-busy-room.sh from a fresh clone of main in its own scratch directory, from
 # REHEARSAL_MATRIX_SOURCE (a URL, path or bundle; default the public repository over https), and writes in no checkout.
 # The project's other active persons come from the host's own answer, <report>/org-status.json, which the run's project
@@ -10,7 +10,7 @@
 # when too little time is left before the hard stop to wait for the tasks' answers.
 set -u
 for name in REHEARSAL_HOST REHEARSAL_PERSON REHEARSAL_PERSON_AGENT REHEARSAL_KNOWN_HOSTS REHEARSAL_PROJECT \
-    REHEARSAL_DEADLINE REHEARSAL_REPORT; do
+    REHEARSAL_CONVERSATION REHEARSAL_DEADLINE REHEARSAL_REPORT; do
     eval "value=\${$name:-}"
     # shellcheck disable=SC2154 # set by the eval above
     [ -n "$value" ] || {
@@ -75,7 +75,8 @@ export REHEARSAL_PERSON_AGENT REHEARSAL_KNOWN_HOSTS
 export MAVEN_ARGS="${MAVEN_ARGS:--o -Daether.enhancedLocalRepository.split=true -Daether.enhancedLocalRepository.localPrefix=installed/matrix}"
 
 PATH="$work/bin:$PATH" timeout --kill-after=10 $((left - 60)) \
-    "$work/matrix/build/rehearse-busy-room.sh" "$REHEARSAL_PERSON" "$REHEARSAL_HOST" "$REHEARSAL_PROJECT" "$@"
+    "$work/matrix/build/rehearse-busy-room.sh" "$REHEARSAL_PERSON" "$REHEARSAL_HOST" "$REHEARSAL_PROJECT" \
+    "$REHEARSAL_CONVERSATION" "$@"
 status=$?
 echo "busy-room: the rehearsal ended $status"
 # 77 is the run's SKIP, but from the rehearsal it is a refusal by the gate or the homeserver: a failure.

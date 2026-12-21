@@ -38,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   homeserver's account, `expel` and `hold` end with 78, and the gate forbids every caller (403), until
   `gate --prepare`, which always writes the closed inner port `8009`, closes it and the homeserver's unit is started
   again. Rooms, accounts and the administrator's token stay.
+- `build/rehearse-busy-room.sh` takes the conversation after the project and rehearses its room,
+  `#porelo-<project>+<conversation>`; its rented-host step `busy-room` passes `REHEARSAL_CONVERSATION` and stops (2)
+  without it.
 - `room read`, `room post` and `room wait` reach the machine's homeserver through its gate's client socket
   `/run/porelo-matrix/client.sock`, ending with 78 where it is missing, and ask the vault for the entry's token with
   `protocol=http` and `host=localhost`. A room position is kept per homeserver address, so one kept for a loopback
