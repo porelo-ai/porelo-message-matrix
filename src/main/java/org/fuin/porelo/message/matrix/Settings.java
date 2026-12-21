@@ -24,10 +24,6 @@ record Settings(@Nullable URI homeserver) {
 
     static final Set<String> KEYS = Set.of("homeserver");
 
-    static final String HOMESERVER_ONLY_FOR_A_CONVERSATION =
-            "a homeserver in the settings is this machine's, behind its gate, and serves only a"
-                    + " conversation (--conversation)";
-
     /**
      * A host's homeserver behind its gate, reached on a Unix socket or as a {@code *.localhost}: it
      * registers by the caller's login and is never handed a registration token.
@@ -151,8 +147,8 @@ record Settings(@Nullable URI homeserver) {
         final SequencedMap<String, String> env = new LinkedHashMap<>();
         env.put(Config.HOMESERVER, homeserverUrl.toString());
         env.put(Config.ACCESS_TOKEN, token);
-        // Empty unless a conversation account's: an inherited login must not make the account's own
-        // homeserver's poll take it for a conversation's.
+        // Empty unless a conversation account's: an inherited login must not make a poll of the
+        // homeserver take it for a conversation's.
         env.put(Config.LOGIN, "");
         return env;
     }

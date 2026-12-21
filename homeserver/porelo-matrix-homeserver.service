@@ -1,11 +1,11 @@
-# The homeserver of one account on loopback, or the host's behind its private gate. Shipped disabled: the
-# account enables it with `systemctl --user enable --now porelo-matrix-homeserver`. Its port and server
-# name come from porelo/matrix/homeserver.conf under $XDG_CONFIG_HOME (%E, ~/.config by default) when
-# set there, where the transport writes them. The image is filled in at build time from the FROM line of
-# homeserver/Dockerfile, the one place it is pinned. In gate mode its Unix socket is private to this
-# account; inner port 8009 has no listener, so no host TCP port reaches it.
+# The machine's homeserver, run by its homeserver account behind the transport's private gate. Shipped
+# disabled: that account enables it with `systemctl --user enable --now porelo-matrix-homeserver` once
+# `gate --prepare` has run. Its port, server name and gate mode come from porelo/matrix/homeserver.conf
+# under $XDG_CONFIG_HOME (%E, ~/.config by default) when set there. The image is filled in at build time
+# from the FROM line of homeserver/Dockerfile, the one place it is pinned. In gate mode its Unix socket is
+# private to this account; inner port 8009 has no listener, so no host TCP port reaches it.
 [Unit]
-Description=The Matrix homeserver Porelo's transport talks to, on loopback
+Description=The Matrix homeserver Porelo's transport talks to, behind its gate
 Wants=podman-user-wait-network-online.service porelo-matrix-hold.service
 After=podman-user-wait-network-online.service
 RequiresMountsFor=%t/containers

@@ -1,59 +1,45 @@
-# The local homeserver
+# The homeserver
 
-The local homeserver is the Matrix server your tasks talk on. It runs on your own machine, for your account alone,
-and only this machine reaches it.
+The homeserver is the Matrix server your tasks talk on. One runs on the machine, as an account of its own, behind a
+gate that knows each person by their login on the machine; only this machine reaches it. No verb for a project starts,
+makes or clears it.
 
 In detail: [the homeserver in detail](homeserver-details.md).
 
 ## You want it running
 
-Porelo starts it for you at a project's first task start. To start it yourself:
+The machine's installation sets it up in the homeserver's account, as
+[the homeserver in detail](homeserver-details.md#preparing-the-gate) says: `gate --prepare`, then the user unit
+`porelo-matrix-homeserver`, then `gate --prepare` again.
 
-    systemctl --user enable --now porelo-matrix-homeserver
-
-- **It needs the package** `porelo-matrix-homeserver`. Without it, the task start stops and says the unit is not
-  installed.
-- **After a reboot** it comes back by itself when lingering is on for your account.
-- **On a shared machine** every account gets a homeserver of its own, on its own port.
+- **It needs the package** `porelo-matrix-homeserver`. Without the gate's socket `/run/porelo-matrix/client.sock`, a
+  conversation's verbs stop with 78 and name the feature `matrix`.
+- **After a reboot** it comes back by itself when lingering is on for the homeserver's account.
+- **A gate configured with the homeserver's loopback port open is refused** until `gate --prepare` closes the port
+  and the unit is started again.
 
 ## You want to know where it keeps things
 
-- **Its settings** are in `$XDG_CONFIG_HOME/porelo/matrix/homeserver.conf`: the port (8008 unless taken) and the server
-  name.
+In the homeserver's account:
+
+- **Its settings** are in `$XDG_CONFIG_HOME/porelo/matrix/homeserver.conf`: the port (8008 where none is named), the
+  server name, and gate mode.
 - **Its database** is the podman volume `porelo-matrix-homeserver`.
-- **Its backups** are in `$XDG_STATE_HOME/porelo/matrix/backups`, readable by your account alone.
-
-## You want to start over
-
-You want an empty homeserver, with no rooms and no accounts:
-
-    porelo clear
-
-This stops the homeserver and removes its container, its database, its backups and its settings. The package stays
-installed, and the next task start sets it up anew.
-
-To empty only the database, by hand:
-
-1. Stop it and remove its database: `systemctl --user stop porelo-matrix-homeserver`, then
-   `podman volume rm porelo-matrix-homeserver`.
-2. Remove what Porelo keeps of it: `porelo vault remove transport/matrix/account`, and
-   `porelo vault remove transport/matrix/project/<project>` for each project.
-3. Remove the transport's state: `rm -r "$XDG_STATE_HOME/porelo/transports/matrix"`.
-
-The next task start registers Porelo's accounts again.
+- **Its backups** are in `$XDG_STATE_HOME/porelo/matrix/backups`, readable by that account alone.
+- **The gate's files** are in `$XDG_CONFIG_HOME/porelo/matrix/gate`, the administrator's token among them.
 
 ## You want to move to another machine
 
-You want the project's conversation on a new machine:
+You want the conversations on a new machine:
 
-1. On the old machine, while the homeserver runs: `porelo-message-transport-matrix backup <dir>`, into an empty
-   folder. It prints `{"backup": <id>}`.
-2. Copy that folder to the new machine.
-3. On the new machine, before the first task start: `porelo-message-transport-matrix restore <dir>`. It prints
-   `{"restore": <id>}`.
-4. Start a task. It takes the project's room back.
+1. On the old machine, as the homeserver's account, while the homeserver runs:
+   `porelo-message-transport-matrix backup <dir>`, into an empty folder. It prints `{"backup": <id>}`.
+2. Copy that folder to the new machine, and the gate's `gate/admin-token` beside it.
+3. On the new machine, as the homeserver's account, before the homeserver's first start:
+   `porelo-message-transport-matrix restore <dir>`. It prints `{"restore": <id>}`.
+4. Put `gate/admin-token` back, mode 0600, and prepare the gate as on any machine.
 
-Pictures and files sent in the room are not carried over.
+Pictures and files sent in the rooms are not carried over.
 
 ## You want to read along on a shared host
 

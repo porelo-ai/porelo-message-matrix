@@ -34,7 +34,8 @@ final class Keep {
     static final String WANTED = "keep.wanted";
 
     /**
-     * In the state directory: left by a restore, so the next setup takes the administrator back.
+     * In the state directory: left by a restore, so the administrator is taken back when the gate's
+     * token is not accepted.
      */
     static final String MARKER = "restored";
 
@@ -154,14 +155,14 @@ final class Keep {
     // --- after a restore
     // ------------------------------------------------------------------------------------------
 
-    /** Whether a restore left its marker, which only the next setup removes. */
+    /** Whether a restore left its marker. */
     static boolean restored(final Map<String, String> env) throws Failure {
         return Files.isRegularFile(StateDirectory.of(env).resolve(MARKER));
     }
 
     /**
-     * How the administrator is taken back, should the homeserver be the account's own and just
-     * restored from a copy: never where {@code local} is none.
+     * How the administrator is taken back, should the homeserver this account runs be just restored
+     * from a copy: never where {@code local} is none.
      */
     static Administrator.Retake retaking(
             final MatrixClient nobody,
@@ -211,9 +212,9 @@ final class Keep {
     }
 
     /**
-     * A new password for the administrator, set in a run of the account's own homeserver while its
-     * unit is stopped, and answered once the homeserver is up again on {@code url}. No session is
-     * ended here. {@code what} names the homeserver in the progress and the failure.
+     * A new password for the administrator, set in a run of the homeserver this account runs while
+     * its unit is stopped, and answered once the homeserver is up again on {@code url}. No session
+     * is ended here. {@code what} names the homeserver in the progress and the failure.
      */
     static String resetAdministrator(
             final URI url,

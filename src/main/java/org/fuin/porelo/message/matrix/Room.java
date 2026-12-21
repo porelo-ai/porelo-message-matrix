@@ -1,7 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
-import java.io.IOException;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -15,9 +15,18 @@ final class Room {
 
     private final VaultCredential vault;
 
-    /** The credential program is replaceable by a test's stand-in. */
+    /** The machine's homeserver: its client socket, or a test's stand-in. */
+    private final URI homeserver;
+
+    /** Reaches the machine's homeserver through its client socket. */
     Room(final Path porelo) {
+        this(porelo, URI.create("unix:" + Describe.CLIENT_SOCKET));
+    }
+
+    /** The credential program and the homeserver are replaceable by a test's stand-ins. */
+    Room(final Path porelo, final URI homeserver) {
         this.vault = new VaultCredential(porelo);
+        this.homeserver = homeserver;
     }
 
     /**
@@ -69,10 +78,14 @@ final class Room {
                         Exit.CONFIG, variable + " must be unset for room; use the vault entry");
             }
         }
-        final int port = port(env);
-        new RoomService(
-                        (entry, at) -> vault.token(entry, at, env, err),
-                        () -> StateDirectory.of(env))
+        if ("unix".equals(homeserver.getScheme()) && !Files.exists(Path.of(homeserver.getPath()))) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "the room is on this machine's Matrix homeserver, and "
+                            + homeserver.getPath()
+                            + " is not there: install the feature matrix");
+        }
+        new RoomService(entry -> vault.token(entry, env, err), () -> StateDirectory.of(env))
                 .run(
                         new RoomService.Request(
                                 RoomService.Verb.valueOf(
@@ -81,7 +94,7 @@ final class Room {
                                 options.room(),
                                 options.file(),
                                 options.all(),
-                                port),
+                                homeserver),
                         new RoomService.Lines() {
                             @Override
                             public void line(final String line) {
@@ -93,25 +106,6 @@ final class Room {
                                 return out.checkError();
                             }
                         });
-    }
-
-    /** Reads only an existing local configuration; a room command never chooses a new port. */
-    private static int port(final Map<String, String> env) throws Failure {
-        try {
-            final String value =
-                    HomeserverConf.setting(
-                            HomeserverConf.directory(env).resolve("homeserver.conf"),
-                            HomeserverConf.PORT);
-            if (value != null && value.matches("[0-9]{1,5}")) {
-                final int port = Integer.parseInt(value);
-                if (port > 0 && port <= 65_535) {
-                    return port;
-                }
-            }
-        } catch (final IOException ex) {
-            throw new Failure(Exit.CONFIG, "cannot read the local homeserver's port");
-        }
-        throw new Failure(Exit.CONFIG, "the local homeserver's configuration must name a port");
     }
 
     /** Rejects ambiguous command shapes before any credential can be read. */

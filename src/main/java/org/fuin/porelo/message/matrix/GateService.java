@@ -122,7 +122,6 @@ final class GateService {
     }
 
     private final String login;
-    private final String owner;
     private final Path home;
     private final Path group;
     private final Backend backend;
@@ -132,19 +131,16 @@ final class GateService {
     private final Set<String> bound = new LinkedHashSet<>();
 
     /**
-     * For the caller {@code login}, at the homeserver of the account {@code owner}, with the
-     * homeserver's directory {@code home}, which holds the gate's own and the expelled logins, and
-     * {@code group}, the file that names who is admitted.
+     * For the caller {@code login}, with the homeserver's directory {@code home}, which holds the
+     * gate's own and the expelled logins, and {@code group}, the file that names who is admitted.
      */
     GateService(
             final String login,
-            final String owner,
             final Path home,
             final Path group,
             final Backend backend,
             final GateLoginTokens tokens) {
         this.login = login;
-        this.owner = owner;
         this.home = home;
         this.group = group;
         this.backend = backend;
@@ -191,9 +187,9 @@ final class GateService {
         if (!GateRules.admitted(login, membership, expelled)) {
             return forbidden();
         }
-        // Over an open port an account acts past the gate, also once its login is locked: nobody
-        // but the homeserver's own account gets one here while it is open.
-        if (!login.equals(owner) && GateFiles.portOpen(home)) {
+        // Over an open port every account acts past the gate, also once its login is locked: the
+        // gate serves nobody while it is configured open, until gate --prepare closes it.
+        if (GateFiles.portOpen(home)) {
             return forbidden();
         }
         final String path = request.path();

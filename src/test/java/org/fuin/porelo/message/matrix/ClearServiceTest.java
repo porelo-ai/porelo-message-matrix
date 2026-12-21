@@ -15,14 +15,14 @@ class ClearServiceTest {
     /** What the verb's service answers, written as the entry point prints it. */
     private String out(final String settings, final Map<String, String> env, final String... args)
             throws Failure {
-        return LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+        return LifecycleServices.out(settings, env, args);
     }
 
     /** The reason a person reads, so a refusal is told from another that answers the same code. */
     private String reason(
             final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return "";
         } catch (final Failure failure) {
             return failure.exitCode() + " " + failure.getMessage();
@@ -31,7 +31,7 @@ class ClearServiceTest {
 
     private int exit(final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return Exit.OK;
         } catch (final Failure failure) {
             return failure.exitCode();
@@ -128,5 +128,30 @@ class ClearServiceTest {
                     .as("busy is temporary, worth trying again")
                     .isEqualTo(Exit.TEMPORARY);
         }
+    }
+
+    /**
+     * Harm guarded: clear with no project takes away a homeserver whole, its volume and the rooms
+     * of every account on it.
+     */
+    @Test
+    @org.junit.jupiter.api.DisplayName("clear with no project is a usage error, removing nothing")
+    void clearNeedsAProject() {
+        org.assertj.core.api.Assertions.assertThat(reason("{}", account(), "clear"))
+                .startsWith(Exit.USAGE + " usage: clear --project <project>");
+    }
+
+    /**
+     * Harm guarded: a project Porelo kept nothing for makes clear fail, so a host is never given
+     * back.
+     */
+    @Test
+    @org.junit.jupiter.api.DisplayName(
+            "clear of a project setup never ran for ends 0, saying nothing was made")
+    void clearBeforeSetupSaysNothingWasMade() throws Failure {
+        org.assertj.core.api.Assertions.assertThat(
+                        out("{}", account(), "clear", "--project", "demo"))
+                .contains("the project's conversations")
+                .contains("Porelo passed no secrets from setup, so none were made");
     }
 }

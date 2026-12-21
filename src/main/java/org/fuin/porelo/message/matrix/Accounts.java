@@ -98,9 +98,9 @@ final class Accounts {
     }
 
     /**
-     * Registers through the gate without a token, or completes the token challenge of the account's
-     * own homeserver. A host's gate, on a socket or a {@code *.localhost}, is never handed a token;
-     * only the gate's own homeserver is, on a socket whose listener the client checks.
+     * Registers through the gate without a token, or completes the token challenge of the
+     * homeserver behind it. A host's gate, on a socket or a {@code *.localhost}, is never handed a
+     * token; only the gate's own homeserver is, on a socket whose listener the client checks.
      */
     static Session register(
             final MatrixClient anybody,

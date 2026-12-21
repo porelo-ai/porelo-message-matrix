@@ -10,8 +10,9 @@ import java.util.Map;
 /**
  * {@code homeserver-token}: makes the local homeserver's registration token once, before its first
  * start, writes its environment file before every start, and reads the token back for its callers.
- * Not a verb of Porelo's transport contract - the homeserver's unit runs it. The places come from
- * the account's environment; what is made there is {@link HomeserverTokenService}'s.
+ * Run before every start, it also ends the wait of a port {@code gate --prepare} closed. Not a verb
+ * of Porelo's transport contract - the homeserver's unit runs it. The places come from the
+ * account's environment; what is made there is {@link HomeserverTokenService}'s.
  */
 final class HomeserverToken {
 
@@ -29,6 +30,8 @@ final class HomeserverToken {
             throw new Failure(Exit.USAGE, "usage: homeserver-token");
         }
         new HomeserverTokenService(places(env)).prepare();
+        // The homeserver starts from homeserver.conf as it now stands, so a port it closes is shut.
+        GateFiles.started(env);
     }
 
     /** The places the environment names, each resolved only when the service first asks. */

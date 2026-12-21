@@ -106,11 +106,16 @@ final class SettingsService {
         }
     }
 
-    /** An offline project reaches this machine's loopback alone, as setup holds it to. */
+    /**
+     * An offline project reaches this machine's loopback alone, as setup holds it to; with no
+     * homeserver named, the machine's gate on its Unix socket, which is no loopback either.
+     */
     private static void offline(final JsonNode node, final List<String> refused) {
         try {
-            final @Nullable URI homeserver = Settings.homeserver(node.path("homeserver"));
-            if (homeserver != null && !Lifecycle.loopback(homeserver)) {
+            final @Nullable URI named = Settings.homeserver(node.path("homeserver"));
+            final URI homeserver =
+                    named == null ? URI.create("unix:" + Describe.CLIENT_SOCKET) : named;
+            if (!Lifecycle.loopback(homeserver)) {
                 refused.add(
                         "the project may reach only this machine's loopback, and its homeserver is "
                                 + Config.shown(homeserver));

@@ -80,7 +80,6 @@ class GateServiceTest {
         service =
                 new GateService(
                         "alice",
-                        "porelo-matrix",
                         HomeserverConf.directory(env),
                         group,
                         new GateService.Backend() {
@@ -462,7 +461,7 @@ class GateServiceTest {
      * port left open, where no lock, expulsion or alias rule holds.
      */
     @Test
-    void whileThePortIsOpenNobodyButTheHomeserversOwnAccountIsAdmitted() throws Exception {
+    void whileThePortIsOpenNobodyIsAdmitted() throws Exception {
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         assertThat(request("GET", "/_matrix/client/versions", "", ""))
                 .as("port closed")
@@ -488,6 +487,72 @@ class GateServiceTest {
                     .isEqualTo(403);
         }
         assertThat(calls).as("nothing reaches the homeserver").isEmpty();
+    }
+
+    /**
+     * Harm guarded: the homeserver account's own login is served through a gate configured with the
+     * port open, so the gate stands as though it guarded a homeserver every local account reaches
+     * past it.
+     */
+    @Test
+    void whileThePortIsOpenTheHomeserversOwnAccountIsRefusedToo() throws Exception {
+        Files.writeString(group, "porelo-people:x:101:alice,matrix\n");
+        final List<String> reached = new ArrayList<>();
+        final GateService own =
+                new GateService(
+                        "matrix",
+                        HomeserverConf.directory(env),
+                        group,
+                        new GateService.Backend() {
+                            @Override
+                            public GateResponse exchange(
+                                    final String token,
+                                    final String method,
+                                    final String path,
+                                    final @Nullable JsonNode body) {
+                                reached.add(path);
+                                return new GateResponse(200, MatrixClient.JSON.createObjectNode());
+                            }
+
+                            @Override
+                            public int forward(final GateRequest request, final OutputStream out)
+                                    throws IOException {
+                                reached.add(request.path());
+                                new GateResponse(200, MatrixClient.JSON.createObjectNode())
+                                        .write(out, false);
+                                return 200;
+                            }
+
+                            @Override
+                            public MatrixClient client(final String token) {
+                                throw new AssertionError("no client of the homeserver is made");
+                            }
+
+                            @Override
+                            public void hold() {
+                                reached.add("hold");
+                            }
+                        },
+                        new GateLoginTokens(
+                                GateFiles.directory(env).resolve("login-tokens"),
+                                java.time.Clock.systemUTC()));
+        final GateService.Request versions =
+                record("GET", "/_matrix/client/versions", "", "", "localhost", "");
+        assertThat(own.answer(versions))
+                .as("the own account is served while the port is closed")
+                .isInstanceOf(GateService.Answer.Forwarded.class);
+
+        Files.writeString(
+                HomeserverConf.directory(env).resolve("homeserver.conf"),
+                "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+        reached.clear();
+
+        assertThat(own.answer(versions))
+                .as("the own account while the port is open")
+                .isInstanceOfSatisfying(
+                        GateService.Answer.Own.class,
+                        answer -> assertThat(answer.response().status()).isEqualTo(403));
+        assertThat(reached).as("nothing reaches the homeserver").isEmpty();
     }
 
     /** Harm guarded: locking or expulsion leaves an open connection authorized. */

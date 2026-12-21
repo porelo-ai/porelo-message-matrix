@@ -197,31 +197,53 @@ class HoldTest {
     }
 
     /**
-     * Harm guarded: the feature reads as held by rooms that outlast it, or a verb waits for no
-     * holder.
+     * Harm guarded: the holder starts beside a gate configured with the loopback port open, where
+     * every local account reaches the homeserver past the gate, or systemd skips it without a
+     * failure, so nothing says why no room is held.
      */
     @Test
-    @DisplayName(
-            "A homeserver that stood before the gate is held by nothing: its rooms outlast the feature")
-    void anAdoptedHomeserverIsNotHeld() throws Exception {
+    @DisplayName("The unit's condition fails the unit where the gate leaves the loopback port open")
+    void theConditionFailsWhereThePortIsOpen() throws Exception {
         final Path config =
-                Files.createDirectories(dir.resolve("adopted").resolve("porelo").resolve("matrix"));
+                Files.createDirectories(dir.resolve("open").resolve("porelo").resolve("matrix"));
         Files.writeString(
                 config.resolve("homeserver.conf"),
                 "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
         final Map<String, String> env =
                 Map.of(
                         "XDG_CONFIG_HOME",
-                        dir.resolve("adopted").toString(),
+                        dir.resolve("open").toString(),
                         "XDG_RUNTIME_DIR",
-                        dir.resolve("adopted-run").toString());
-        assertThatThrownBy(() -> Hold.run(List.of("--gate-only"), env, System.out, System.err))
-                .as("systemd skips the unit")
+                        dir.resolve("open-run").toString());
+
+        assertThatThrownBy(() -> Hold.run(List.of("--gate-only"), env, System.out, err))
                 .isInstanceOfSatisfying(
-                        Failure.class, failure -> assertThat(failure.exitCode()).isEqualTo(1));
-        // No holder answers here, so asking one would refuse the verb.
-        MatrixFeature.before("keep-room", env);
-        MatrixFeature.after("clear", List.of(), env, true, System.err);
+                        Failure.class,
+                        failure -> {
+                            assertThat(failure.exitCode())
+                                    .as("255 fails an ExecCondition; 1 to 254 skips it")
+                                    .isEqualTo(255);
+                            assertThat(failure.getMessage()).isEqualTo(Expel.OPEN_PORT);
+                        });
+        assertThatThrownBy(() -> Hold.run(List.of(), env, System.out, err))
+                .as("the holder itself does not start")
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
+        assertThat(dir.resolve("open-run")).as("no socket made").doesNotExist();
+    }
+
+    /** Harm guarded: a request with no count lets the hold go while rooms still stand. */
+    @Test
+    @DisplayName("A request to let go without a count is unknown and keeps the hold")
+    void aReleaseWithoutACountKeepsTheHold() throws Exception {
+        assertThat(ask(socket, "hold").path("held").asBoolean()).isTrue();
+
+        final JsonNode answer = ask(socket, "cleared");
+
+        assertThat(answer.path("error").asText()).isEqualTo("unknown request");
+        assertThat(answer.path("held").asBoolean()).isTrue();
+        assertThat(exclusiveTry(lock)).as("still held").isEqualTo(1);
     }
 
     /** Harm guarded: a broken configuration makes systemd skip the holder without a failure. */

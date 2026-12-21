@@ -30,9 +30,16 @@ final class RoomService {
     private static final DateTimeFormatter UTC =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm'Z'").withZone(ZoneOffset.UTC);
 
-    /** The room command, its vault entry and room, the file to post, and the homeserver's port. */
+    /**
+     * The room command, its vault entry and room, the file to post, and the machine's homeserver.
+     */
     record Request(
-            Verb verb, String entry, String room, @Nullable Path file, boolean all, int port) {
+            Verb verb,
+            String entry,
+            String room,
+            @Nullable Path file,
+            boolean all,
+            URI homeserver) {
 
         Request {
             if ((verb == Verb.POST) != (file != null)) {
@@ -59,11 +66,11 @@ final class RoomService {
         boolean failed();
     }
 
-    /** The account's token, read from the vault entry for the homeserver on the port. */
+    /** The account's token, read from the vault entry. */
     @FunctionalInterface
     interface Credential {
 
-        String token(String entry, int port) throws Failure;
+        String token(String entry) throws Failure;
     }
 
     /** One sync's complete text timeline and its next position. */
@@ -80,10 +87,8 @@ final class RoomService {
 
     /** Reads, posts or waits in the requested room. */
     void run(final Request request, final Lines lines) throws Failure {
-        final String token = credential.token(request.entry(), request.port());
-        final MatrixClient client =
-                new MatrixClient(
-                        new Config(URI.create("http://127.0.0.1:" + request.port()), token));
+        final String token = credential.token(request.entry());
+        final MatrixClient client = new MatrixClient(new Config(request.homeserver(), token));
         final String self =
                 get(client, "/_matrix/client/v3/account/whoami").path("user_id").asText("");
         if (self.isEmpty()) {

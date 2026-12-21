@@ -69,7 +69,7 @@ final class GateConversations {
         }
         final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
         final String path = path(room);
-        final Map<String, String> members = KeepRoom.members(admin, path);
+        final Map<String, String> members = RoomMembers.members(admin, path);
         final String person = person();
         final String porelo = porelo();
         if (!in(members, person) && !in(members, porelo)
@@ -114,7 +114,7 @@ final class GateConversations {
         if (power.path("users").path(porelo()).asInt(0) < MAKER) {
             return new Outcome(State.REFUSED, "");
         }
-        final Map<String, String> members = KeepRoom.members(admin, path);
+        final Map<String, String> members = RoomMembers.members(admin, path);
         // A run cut short after its mark is finished, though a task slipped in meanwhile.
         final boolean marked = admin.find(path + "/state/" + Conversation.CLOSED) != null;
         if (!marked && holdsATask(members, conversation.project())) {
@@ -150,7 +150,7 @@ final class GateConversations {
      * nothing: what was invited for it goes again.
      */
     private boolean stillIn(final String path, final String entitled) throws Failure {
-        final Map<String, String> now = KeepRoom.members(admin, path);
+        final Map<String, String> now = RoomMembers.members(admin, path);
         if (in(now, entitled)) {
             return true;
         }
@@ -235,7 +235,9 @@ final class GateConversations {
     private boolean holdsATask(final Map<String, String> members, final String project) {
         return members.entrySet().stream()
                 .anyMatch(
-                        member -> KeepRoom.in(member.getValue()) && task(member.getKey(), project));
+                        member ->
+                                RoomMembers.in(member.getValue())
+                                        && task(member.getKey(), project));
     }
 
     /** Any login's task of the project. */
@@ -266,7 +268,7 @@ final class GateConversations {
     }
 
     private static boolean in(final Map<String, String> members, final String id) {
-        return KeepRoom.in(members.getOrDefault(id, ""));
+        return RoomMembers.in(members.getOrDefault(id, ""));
     }
 
     private static boolean banned(final Map<String, String> members, final String id) {

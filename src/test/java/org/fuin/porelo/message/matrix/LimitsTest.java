@@ -117,19 +117,25 @@ class LimitsTest {
             members.put("@porelo:example.org", "join");
             members.put("@bob:example.org", "join");
             final String still = membership(members);
-            homeserver.answer(200, still);
             for (int round = 0; round < 5; round++) {
                 homeserver.answer(200, "{}").answer(200, still);
             }
 
             assertThatThrownBy(
                             () ->
-                                    KeepRoomService.keepTo(
+                                    RoomMembers.takeOut(
                                             admin,
-                                            "!r",
-                                            "#porelo-p:example.org",
-                                            "example.org",
-                                            List.of()))
+                                            "/_matrix/client/v3/rooms/!r",
+                                            members,
+                                            "#porelo-p+c:example.org",
+                                            "taken out",
+                                            "accounts",
+                                            now ->
+                                                    RoomMembers.in(
+                                                                    now.getOrDefault(
+                                                                            "@bob:example.org", ""))
+                                                            ? List.of("@bob:example.org")
+                                                            : List.of()))
                     .isInstanceOfSatisfying(
                             Failure.class,
                             failure -> assertThat(failure.exitCode()).isEqualTo(Exit.TEMPORARY))

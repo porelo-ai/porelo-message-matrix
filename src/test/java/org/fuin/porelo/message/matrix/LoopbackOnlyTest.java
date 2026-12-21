@@ -105,40 +105,12 @@ class LoopbackOnlyTest {
     }
 
     /**
-     * Harm guarded: the verbs after setup reach the homeserver Porelo kept from setup, and carry
-     * the admin token there; plain http to another host would send it readable.
-     */
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({
-        "'enroll --project p --task porelo-p-t'",
-        "'retire --project p --task porelo-p-t'",
-        "'join --project p --person n'"
-    })
-    @DisplayName(
-            "The kept homeserver in plain http on another host is refused with 78, before any request")
-    void keptPlainHttpElsewhereIsRefused(final String line) {
-        final int exit =
-                run(
-                        Map.of(
-                                Config.HOMESERVER,
-                                "http://matrix.example.org",
-                                Config.ADMIN_TOKEN,
-                                "a"),
-                        "{}",
-                        line.split(" "));
-
-        assertThat(exit).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.CONFIG);
-        assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .as("the refusal")
-                .contains("on another host");
-    }
-
-    /**
-     * Harm guarded as above; {@code clear} says in {@code kept} what it could not remove, and ends
-     * with 0, so the refusal is read there.
+     * Harm guarded: clear carries the admin token to the homeserver Porelo kept in plain http on
+     * another host, where it is sent readable; it says in {@code kept} what it left, and ends 0.
      */
     @Test
-    @DisplayName("clear keeps the project's room when the kept homeserver is plain http elsewhere")
+    @DisplayName(
+            "clear keeps the project's conversations when the kept homeserver is plain http elsewhere")
     void clearRefusesKeptPlainHttpElsewhere() {
         final ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
         final int exit =
@@ -156,37 +128,7 @@ class LoopbackOnlyTest {
         assertThat(exit).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
         assertThat(outBytes.toString(StandardCharsets.UTF_8))
                 .as("what clear kept, and why")
-                .contains("on another host");
-    }
-
-    /**
-     * Harm guarded: an offline project's verbs after setup reach the homeserver Porelo kept, not
-     * the settings' one; one elsewhere would be reached although the project may reach nothing.
-     */
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({"enroll --task t", "join --person n"})
-    @DisplayName("Under --loopback-only, a kept homeserver on a socket is refused with 78")
-    void keptHomeserverElsewhereIsRefusedOffline(final String rest) {
-        final String[] verb = rest.split(" ");
-        final int exit =
-                run(
-                        Map.of(
-                                Config.HOMESERVER,
-                                "unix:/run/gate-sample/client.sock",
-                                Config.ADMIN_TOKEN,
-                                "a"),
-                        "{}",
-                        verb[0],
-                        "--project",
-                        "p",
-                        verb[1],
-                        verb[2],
-                        "--loopback-only");
-
-        assertThat(exit).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.CONFIG);
-        assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .as("the refusal")
-                .contains("only this machine's loopback");
+                .contains("names no homeserver behind this machine's gate");
     }
 
     private int run(final Map<String, String> env, final String settings, final String... args) {
@@ -205,17 +147,19 @@ class LoopbackOnlyTest {
         "'--project p --task t'",
         "'--project p --person n'",
         "--project",
-        "'--task t'"
+        "'--task t'",
+        "'--project p --conversation c'"
     })
     @DisplayName(
-            "clear takes --project or nothing; any other shape is 64, and nothing is asked of a homeserver")
+            "clear takes --project and --login alone; any other shape is 64, and nothing is asked of a"
+                    + " homeserver")
     void clearShapes(final String rest) {
         final String[] args = ("clear " + rest).split(" ");
 
         assertThat(run("{\"homeserver\":\"" + homeserver.url() + "\"}", args))
                 .isEqualTo(Exit.USAGE);
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .contains("clear [--project <project>]");
+                .contains("clear --project <project> [--login <login>]");
         assertThat(homeserver.requests()).isEmpty();
     }
 }

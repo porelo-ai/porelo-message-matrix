@@ -1,22 +1,23 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Guards the token join's command shape before any credentials or network are needed. */
+/** Guards the lifecycle verbs' command shapes before any credentials or network are needed. */
 class LifecycleTest {
 
     /** Harm guarded: a display option conceals a mistaken lifecycle command. */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(
             strings = {
-                "setup --project demo", "retire --project demo --task t",
-                "part --project demo --person alice", "clear --project demo"
+                "setup --project demo --conversation c",
+                "retire --project demo --conversation c --task t",
+                "join --project demo --conversation c --person alice",
+                "part --project demo --conversation c --person alice",
+                "clear --project demo"
             })
     void displayIsRefusedOnOtherLifecycleVerbs(final String command) {
         final String[] args = (command + " --display Alice").split(" ");
@@ -25,181 +26,56 @@ class LifecycleTest {
                 .startsWith(Exit.USAGE + " usage: " + args[0]);
     }
 
-    @Test
-    void tokenAndDisplayReachConfigurationValidation() {
-        assertThatThrownBy(
-                        () ->
-                                Lifecycle.run(
-                                        "join",
-                                        List.of(
-                                                "--project",
-                                                "demo",
-                                                "--person",
-                                                "core",
-                                                "--token",
-                                                "--display",
-                                                "Agent Core"),
-                                        Map.of(),
-                                        InputStream.nullInputStream(),
-                                        System.out,
-                                        System.err,
-                                        new PodmanUnit(Map.of())))
-                .as(
-                        "valid token join options reach configuration, rather than unknown-option refusal")
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure ->
-                                org.assertj.core.api.Assertions.assertThat(failure.exitCode())
-                                        .as("configuration is missing")
-                                        .isEqualTo(Exit.CONFIG));
-    }
-
-    @Test
-    void joinDisplayHasTheSameValidationAsEnroll() {
-        assertThatThrownBy(
-                        () ->
-                                Lifecycle.run(
-                                        "join",
-                                        List.of(
-                                                "--project",
-                                                "demo",
-                                                "--person",
-                                                "core",
-                                                "--token",
-                                                "--display",
-                                                "Agent: Core"),
-                                        Map.of(),
-                                        InputStream.nullInputStream(),
-                                        System.out,
-                                        System.err,
-                                        new PodmanUnit(Map.of())))
-                .as("display validation runs before any state changes")
-                .isInstanceOf(Failure.class)
-                .hasMessageContaining("--display must be");
-    }
-
     @org.junit.jupiter.api.io.TempDir private java.nio.file.Path dir;
 
-    /** Answers every call as a unit that is not there, and records that it was asked. */
-    private static Unit recording(final List<String> calls) {
-        return (Unit)
-                java.lang.reflect.Proxy.newProxyInstance(
-                        Unit.class.getClassLoader(),
-                        new Class<?>[] {Unit.class},
-                        (proxy, method, args) -> {
-                            calls.add(method.getName());
-                            final Class<?> type = method.getReturnType();
-                            if (type == boolean.class) {
-                                return false;
-                            }
-                            if (type == String.class) {
-                                return "";
-                            }
-                            return type == List.class ? List.of() : null;
-                        });
-    }
-
     /**
-     * Harm guarded: a task of the project with no conversation joins a room, where it reads and is
-     * read by others, because one wrong call or a room peer left over reached the transport.
+     * Harm guarded: a verb with no conversation makes or reads a project's room, or reaches a
+     * homeserver, before it is refused.
      */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(
             strings = {
-                "setup --project default",
-                "enroll --project default --task t",
-                "join --project default --person p",
-                "members --project default"
+                "setup --project demo",
+                "enroll --project demo --task porelo-demo-t",
+                "retire --project demo --task porelo-demo-t",
+                "join --project demo --person p",
+                "part --project demo --person p",
+                "members --project demo",
+                "close --project demo"
             })
-    void theDefaultProjectGetsNoRoomOnAnyHomeserver(final String command) throws Exception {
-        final List<String> args = List.of(command.split(" "));
-        final List<String> unitCalls = new java.util.ArrayList<>();
+    void everyVerbButClearNeedsAConversation(final String command) throws Exception {
+        final String[] args = command.split(" ");
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            for (final String settings : List.of("{}", GATE)) {
-                assertThatThrownBy(
-                                () ->
-                                        Lifecycle.run(
-                                                args.getFirst(),
-                                                args.subList(1, args.size()),
-                                                centralAccount(),
-                                                new java.io.ByteArrayInputStream(
-                                                        settings.getBytes(
-                                                                java.nio.charset.StandardCharsets
-                                                                        .UTF_8)),
-                                                new java.io.PrintStream(
-                                                        java.io.OutputStream.nullOutputStream()),
-                                                new java.io.PrintStream(
-                                                        java.io.OutputStream.nullOutputStream()),
-                                                recording(unitCalls)))
-                        .as("%s with the settings %s is refused", command, settings)
-                        .isInstanceOfSatisfying(
-                                Failure.class,
-                                failure ->
-                                        org.assertj.core.api.Assertions.assertThat(
-                                                        failure.exitCode())
-                                                .as("the refusal is one of configuration")
-                                                .isEqualTo(Exit.CONFIG))
-                        .hasMessageContaining("default");
-            }
-            org.assertj.core.api.Assertions.assertThat(homeserver.requests())
+            final String settings =
+                    "{\"homeserver\":\""
+                            + homeserver.url().replace("127.0.0.1", "gate.localhost")
+                            + "\"}";
+            assertThat(reason(settings, centralAccount(), args))
+                    .as("%s is refused by its shape", command)
+                    .startsWith(Exit.USAGE + " usage: " + args[0]);
+            assertThat(homeserver.requests())
                     .as("no request reaches a homeserver before %s is refused", command)
                     .isEmpty();
         }
-        org.assertj.core.api.Assertions.assertThat(unitCalls)
-                .as("no homeserver is looked at or started before %s is refused", command)
-                .isEmpty();
     }
 
-    /** Harm guarded: a person left in a room under the name can never be taken out again. */
-    @Test
-    void aPersonLeftInARoomOfTheDefaultProjectCanStillBeTakenOut() throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}");
-            final Map<String, String> env = new java.util.HashMap<>(centralAccount());
-            env.put(Config.HOMESERVER, homeserver.url());
-            exit("{}", env, "part", "--project", "default", "--person", "p");
-            org.assertj.core.api.Assertions.assertThat(homeserver.requests())
-                    .as("part on the account's own homeserver reaches it")
-                    .isNotEmpty();
-        }
-    }
-
-    /** Harm guarded: a room left over under the name can never be taken away again. */
+    /** Harm guarded: a person is given a password or a token of an account of their own here. */
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {
-                "clear --project default",
-                "retire --project default --task porelo-default-t"
-            })
-    void whatIsLeftOverOfTheDefaultProjectCanStillGo(final String command) throws Exception {
-        final List<String> args = List.of(command.split(" "));
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}");
-            final Map<String, String> env = new java.util.HashMap<>(centralAccount());
-            env.put(Config.HOMESERVER, homeserver.url());
-            env.put(Config.LOGIN, "");
-            exit("{}", env, args.toArray(String[]::new));
-            org.assertj.core.api.Assertions.assertThat(homeserver.requests())
-                    .as("%s reaches the homeserver", command)
-                    .isNotEmpty();
-        }
-    }
-
-    private int exit(final String settings, final Map<String, String> env, final String... args) {
-        try {
-            Lifecycle.run(
-                    args[0],
-                    List.of(args).subList(1, args.length),
-                    env,
-                    new java.io.ByteArrayInputStream(
-                            settings.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                    new java.io.PrintStream(java.io.OutputStream.nullOutputStream()),
-                    new java.io.PrintStream(java.io.OutputStream.nullOutputStream()),
-                    new PodmanUnit(Map.of()));
-            return Exit.OK;
-        } catch (final Failure failure) {
-            return failure.exitCode();
-        }
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"--reset", "--token"})
+    void joinTakesNoPasswordOrTokenOption(final String option) {
+        assertThat(
+                        reason(
+                                GATE,
+                                centralAccount(),
+                                "join",
+                                "--project",
+                                "demo",
+                                "--conversation",
+                                "c",
+                                "--person",
+                                "alice",
+                                option))
+                .startsWith(Exit.USAGE + " usage: join");
     }
 
     /** The reason a person reads, so a refusal is told from another that answers the same code. */
@@ -212,9 +88,7 @@ class LifecycleTest {
                     env,
                     new java.io.ByteArrayInputStream(
                             settings.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                    new java.io.PrintStream(java.io.OutputStream.nullOutputStream()),
-                    new java.io.PrintStream(java.io.OutputStream.nullOutputStream()),
-                    new PodmanUnit(Map.of()));
+                    new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
             return "";
         } catch (final Failure failure) {
             return failure.exitCode() + " " + failure.getMessage();
@@ -238,7 +112,16 @@ class LifecycleTest {
         final String named = "{\"registration_token_file\":\"" + file + "\"}";
 
         org.assertj.core.api.Assertions.assertThat(
-                        reason(named, account(), "setup", "--project", "demo", "--login", "hosta"))
+                        reason(
+                                named,
+                                account(),
+                                "setup",
+                                "--project",
+                                "demo",
+                                "--conversation",
+                                "c",
+                                "--login",
+                                "hosta"))
                 .as("refused by name, with no homeserver reached")
                 .startsWith(Exit.CONFIG + " the project's settings name 'registration_token_file'");
     }
@@ -348,13 +231,22 @@ class LifecycleTest {
             })
     void enrollRefusesATaskNameMembersCannotReadBack(final String task) {
         org.assertj.core.api.Assertions.assertThat(
-                        reason("{}", account(), "enroll", "--project", "demo", "--task", task))
-                .as("the account's own homeserver refuses '%s' before it is started", task)
+                        reason(
+                                GATE,
+                                centralAccount(),
+                                "enroll",
+                                "--project",
+                                "demo",
+                                "--conversation",
+                                "c",
+                                "--task",
+                                task))
+                .as("'%s' is refused before any request", task)
                 .startsWith(Exit.CONFIG + " ")
                 .contains("porelo-demo-<task>");
     }
 
-    /** The name members reads as a task of its project, on both homeservers. */
+    /** The name members reads as a task of its project. */
     @Test
     void aTaskNameOfTheProjectIsATask() {
         assertThat(Members.task("porelo-demo-x", "demo")).as("the contract's form").isTrue();
@@ -374,7 +266,8 @@ class LifecycleTest {
             strings = {"--task t", "--person p", "--display D", "--reset", "--token"})
     void membersRefusesOptionsItHasNoUseFor(final String option) {
         final List<String> args =
-                new java.util.ArrayList<>(List.of("members", "--project", "demo"));
+                new java.util.ArrayList<>(
+                        List.of("members", "--project", "demo", "--conversation", "c"));
         args.addAll(List.of(option.split(" ")));
 
         assertThat(reason("{}", account(), args.toArray(String[]::new)))

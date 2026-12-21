@@ -102,15 +102,18 @@ class SettingsServiceTest {
     }
 
     /**
-     * Harm guarded: the account's own homeserver shares its kept account with a host's gate, or a
-     * refused draft is given an account at all.
+     * Harm guarded: settings with no homeserver are kept apart from the machine's gate they reach,
+     * so Porelo keeps two accounts for one server, or a refused draft is given an account at all.
      */
     @Test
-    @DisplayName(
-            "The account's own homeserver is a server of its own, and a refused draft has none")
-    void theOwnHomeserverIsAServerOfItsOwn() {
-        assertThat(check("{}", false).instance()).as("the account's own").isEqualTo("own");
-        assertThat(check("{}", true).instance()).as("an offline project").isEqualTo("own");
+    @DisplayName("No homeserver named is the machine's gate, and a refused draft has none")
+    void noHomeserverNamedIsTheMachinesGate() {
+        assertThat(check("{}", false).instance())
+                .as("no homeserver named")
+                .isEqualTo("unix:/run/porelo-matrix/client.sock");
+        assertThat(check("{}", true).instance())
+                .as("an offline project, which the gate's socket does not serve")
+                .isNull();
         assertThat(check("{\"zeta\":1}", false).instance()).as("an unknown key").isNull();
         assertThat(
                         check("{\"homeserver\":\"unix:/run/porelo-matrix/client.sock\"}", true)
@@ -159,6 +162,8 @@ class SettingsServiceTest {
 
         assertThat(answer.refused()).isEmpty();
         assertThat(answer.feature()).as("the feature for %s", homeserver).isEqualTo(feature);
-        assertThat(check("{}", false).feature()).as("the account's own homeserver").isNull();
+        assertThat(check("{}", false).feature())
+                .as("no homeserver named, which is the installation's behind its gate")
+                .isEqualTo("matrix");
     }
 }

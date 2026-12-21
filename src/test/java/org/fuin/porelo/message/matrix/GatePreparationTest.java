@@ -1,7 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -73,36 +72,104 @@ class GatePreparationTest {
     }
 
     /**
-     * Harm guarded: a later preparation without the flag writes the port closed while the running
-     * homeserver still publishes it, so the gate admits others, who then act past it.
+     * Harm guarded: a gate prepared over a homeserver.conf that names gate mode with the open inner
+     * port leaves the loopback port open beside the gate, where every local account reaches the
+     * homeserver past every rule of the gate.
      */
     @Test
-    void aPreparationWithoutTheFlagLeavesAnAdoptedHomeserverAdopted() throws Exception {
+    void preparationClosesAPortConfiguredOpen() throws Exception {
         final Map<String, String> env = env();
-        final Path conf = conf(env, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+        final Path conf =
+                conf(
+                        env,
+                        "# a setting to keep\nPORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n"
+                                + "PORELO_MATRIX_PORT=18008\n");
+        assertThat(GateFiles.portOpen(conf.getParent())).as("the port is open before").isTrue();
         final var bytes = new ByteArrayOutputStream();
-        GatePreparation.run(env, null, new PrintStream(bytes), new PrintStream(bytes));
-        assertThat(GateFiles.portOpen(conf.getParent())).as("the port is known open").isTrue();
-        assertThat(bytes.toString()).as("and the answer says it").contains("\"openPort\":8008");
+        final var out = new PrintStream(bytes);
+
+        assertThat(Main.run(new String[] {"gate", "--prepare"}, env, out, out))
+                .as("prepared: %s", bytes)
+                .isZero();
+
+        assertThat(Files.readAllLines(conf))
+                .as("gate mode with the port closed, the other settings kept")
+                .containsExactly(
+                        "# a setting to keep",
+                        "PORELO_MATRIX_PORT=18008",
+                        "PORELO_MATRIX_GATE=1",
+                        "PORELO_MATRIX_INNER_PORT=8009");
+        assertThat(bytes.toString()).as("the answer names no open port").doesNotContain("openPort");
+        assertThat(GateFiles.portOpen(conf.getParent()))
+                .as("still open while the running homeserver may publish the port it started with")
+                .isTrue();
+        assertThat(GateFiles.openPort(env))
+                .as("so expel, hold and the feature refuse too")
+                .isTrue();
+
+        // The homeserver's unit runs this before it starts from the file as it now stands.
+        assertThat(Main.run(new String[] {"homeserver-token"}, env, out, out))
+                .as("the unit's step before the start: %s", bytes)
+                .isZero();
+
+        assertThat(GateFiles.portOpen(conf.getParent())).as("closed once it started").isFalse();
+        assertThat(GateFiles.openPort(env)).as("closed for expel, hold and the feature").isFalse();
     }
 
     /**
-     * Harm guarded: adopting a shared host's homeserver opens its port and locks its people out.
+     * Harm guarded: a preparation that finds the port closed already has the gate refuse every
+     * caller until a restart nobody needs.
      */
     @Test
-    void aHomeserverBehindItsGateAlreadyIsNotAdopted() throws Exception {
+    void preparationOverAClosedPortLeavesItClosed() throws Exception {
         final Map<String, String> env = env();
-        final String gated = "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n";
-        final Path conf = conf(env, gated);
-        final var out = new PrintStream(new ByteArrayOutputStream());
-        // A unit that has no program: reached by mistake, it starts nothing.
-        final Unit unit = new ProcessUnit(env, dir.resolve("no-program"), dir.resolve("unit"));
-        assertThatThrownBy(() -> GatePreparation.run(env, unit, out, out))
-                .as("adopting what is gated")
-                .isInstanceOfSatisfying(
-                        Failure.class,
-                        failure -> assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG));
-        assertThat(Files.readString(conf)).as("unchanged").isEqualTo(gated);
+        final Path conf = conf(env, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n");
+        final var bytes = new ByteArrayOutputStream();
+
+        assertThat(
+                        Main.run(
+                                new String[] {"gate", "--prepare"},
+                                env,
+                                new PrintStream(bytes),
+                                System.err))
+                .as("prepared: %s", bytes)
+                .isZero();
+
+        assertThat(GateFiles.directory(env).resolve(GateFiles.PORT_CLOSING)).doesNotExist();
+        assertThat(GateFiles.portOpen(conf.getParent())).isFalse();
+    }
+
+    /**
+     * Harm guarded: gate mode whose file names no inner port, which the unit then publishes as the
+     * homeserver's own, is taken as closed by expel, hold and the feature while the gate refuses.
+     */
+    @Test
+    void gateModeWithoutAnInnerPortIsOpenForEveryCheck() throws Exception {
+        final Map<String, String> env = env();
+        final Path conf = conf(env, "PORELO_MATRIX_GATE=1\n");
+
+        assertThat(GateFiles.portOpen(conf.getParent())).as("for the gate").isTrue();
+        assertThat(GateFiles.openPort(env)).as("for expel, hold and the feature").isTrue();
+    }
+
+    /**
+     * Harm guarded: a flag no preparation knows is passed over, and a preparation runs that its
+     * caller did not ask for.
+     */
+    @Test
+    void preparationWithTheAdoptFlagIsAUsageError() throws Exception {
+        final Map<String, String> env = env();
+        final String open = "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n";
+        final Path conf = conf(env, open);
+        final var bytes = new ByteArrayOutputStream();
+        final var out = new PrintStream(bytes);
+
+        assertThat(Main.run(new String[] {"gate", "--prepare", "--adopt"}, env, out, out))
+                .as("refused: %s", bytes)
+                .isEqualTo(Exit.USAGE);
+
+        assertThat(Files.readString(conf)).as("nothing written").isEqualTo(open);
+        assertThat(GateFiles.directory(env)).as("no gate directory made").doesNotExist();
     }
 
     private Map<String, String> env() {

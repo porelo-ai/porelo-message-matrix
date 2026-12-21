@@ -18,9 +18,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The command {@code expel}: its input, the homeserver it reaches, and the answer it prints. */
 class ExpelTest {
 
-    /** Harm guarded: expel selects the gate socket instead of the local homeserver. */
+    /**
+     * Harm guarded: expel reaches a homeserver of the account's own where none stands behind the
+     * gate, or asks the account's own unit.
+     */
     @Test
-    void expelDoesNotUseTheGateWithoutItsConfigurationLine() throws Exception {
+    void expelWithoutTheGateIsRefusedBeforeAnyHomeserver() throws Exception {
         final var env =
                 Map.of("XDG_CONFIG_HOME", dir.toString(), Config.ADMIN_TOKEN, "fixture-token");
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
@@ -43,20 +46,42 @@ class ExpelTest {
                                         new PrintStream(PrintStream.nullOutputStream()),
                                         unit,
                                         System.err))
-                .as("ordinary configuration follows the local unit route before any request")
+                .as("no gate line, no homeserver to expel on")
                 .isInstanceOfSatisfying(
                         Failure.class,
                         failure -> {
                             assertThat(failure.exitCode())
-                                    .as("local installation refusal")
+                                    .as("refused as configuration")
                                     .isEqualTo(Exit.CONFIG);
                             assertThat(failure.getMessage())
-                                    .as(
-                                            "the local unit is missing, rather than gate runtime"
-                                                    + " configuration")
-                                    .contains("is not installed for this account");
+                                    .as("the refusal names the gate")
+                                    .contains("behind its gate", "gate --prepare");
                         });
-        assertThat(calls).as("expel consulted the local unit").containsExactly("installed");
+        assertThat(calls).as("no unit was asked").isEmpty();
+    }
+
+    /**
+     * Harm guarded: a gate configured with the loopback port open is taken as a gate, so the
+     * holder, expel and every guarded verb act on a homeserver every local account reaches past the
+     * gate's rules.
+     */
+    @Test
+    void aGateWithTheLoopbackPortOpenIsRefused() throws Exception {
+        final Map<String, String> env = Map.of("XDG_CONFIG_HOME", dir.toString());
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        Files.createDirectories(conf.getParent());
+        Files.writeString(conf, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Expel.gated(env))
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure -> {
+                            assertThat(failure.exitCode()).as("78").isEqualTo(Exit.CONFIG);
+                            assertThat(failure.getMessage()).isEqualTo(Expel.OPEN_PORT);
+                        });
+
+        Files.writeString(conf, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n");
+        assertThat(Expel.gated(env)).as("the same gate with the port closed").isTrue();
     }
 
     @TempDir private Path dir;
@@ -125,7 +150,7 @@ class ExpelTest {
                         "admin-token");
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
         Files.createDirectories(conf.getParent());
-        Files.writeString(conf, "PORELO_MATRIX_GATE=1\n");
+        Files.writeString(conf, "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n");
         final Path runtime = GateFiles.runtime(env);
         Files.createDirectories(runtime);
         Files.setPosixFilePermissions(runtime, PosixFilePermissions.fromString("rwx------"));

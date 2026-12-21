@@ -1,56 +1,20 @@
 package org.fuin.porelo.message.matrix;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** A project's one room: its alias, found or made, and taken only when it is Porelo's own. */
+/** A conversation's room, taken only when it is the one Porelo's own administrator made. */
 final class ProjectRoom {
 
     private ProjectRoom() {}
 
-    static String alias(final String project, final String server) {
-        return "#porelo-" + project + ":" + server;
-    }
-
-    /**
-     * The project's room: found by its alias, or made invite-only, closed to guests and unlisted.
-     */
-    static String room(
-            final MatrixClient admin,
-            final String adminId,
-            final String project,
-            final String server)
-            throws Failure {
-        final String alias = alias(project, server);
-        final JsonNode found =
-                admin.find("/_matrix/client/v3/directory/room/" + MatrixClient.segment(alias));
-        if (found != null) {
-            return ours(admin, adminId, alias, found.path("room_id").asText());
-        }
-        final ObjectNode request =
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("preset", "private_chat")
-                        .put("visibility", "private")
-                        .put("room_alias_name", "porelo-" + project)
-                        .put("name", "Porelo: " + project);
-        request.putArray("initial_state")
-                .addObject()
-                .put("type", "m.room.guest_access")
-                .put("state_key", "")
-                .putObject("content")
-                .put("guest_access", "forbidden");
-        return admin.post("/_matrix/client/v3/createRoom", request).path("room_id").asText();
-    }
-
     /**
      * The room an alias names, taken only if it is the one Porelo would have made: created by
      * Porelo's own administrator, invite-only and closed to guests. Anybody else able to claim the
-     * alias first - a person's account, or anyone on a shared homeserver - would otherwise have the
-     * project's tasks and people put into a room of their making.
+     * alias first - a person's account - would otherwise have the project's tasks and people put
+     * into a room of their making.
      */
     static String ours(
             final MatrixClient admin, final String adminId, final String alias, final String roomId)

@@ -13,7 +13,6 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -36,25 +35,11 @@ final class MatrixFeature {
      */
     static final Set<String> GUARDED =
             Set.of(
-                    "setup",
-                    "enroll",
-                    "retire",
-                    "join",
-                    "part",
-                    "clear",
-                    "members",
-                    "close",
-                    "expel",
-                    "keep-room",
-                    "drop-room",
-                    "backup",
-                    "restore");
+                    "setup", "enroll", "retire", "join", "part", "clear", "members", "close",
+                    "expel", "backup", "restore");
 
-    /** The verbs that can make a room or bring rooms back: the holder holds before they change. */
-    static final Set<String> HOLD_FIRST = Set.of("keep-room", "restore");
-
-    /** The verbs after which the holder counts again. */
-    static final Set<String> RECOUNT_AFTER = Set.of("keep-room", "drop-room", "restore", "clear");
+    /** The verbs that bring rooms back: the holder holds before they change, and counts after. */
+    static final Set<String> HOLD_FIRST = Set.of("restore");
 
     /** How long the holder may take to answer one wake, before {@code limits.services}. */
     private static final Duration ANSWER = Duration.ofSeconds(30);
@@ -62,7 +47,7 @@ final class MatrixFeature {
     private MatrixFeature() {}
 
     /**
-     * Whether this account's own homeserver is the one behind the gate. An account that names no
+     * Whether the homeserver this account runs is the one behind the gate. An account that names no
      * configuration directory has none of its own: a client of the gate, which the gate guards for
      * each request.
      */
@@ -76,9 +61,9 @@ final class MatrixFeature {
         return Expel.gated(env);
     }
 
-    /** Whether a holder stands beside it: none does for one that keeps its rooms without it. */
+    /** Whether a holder stands beside it, as beside every homeserver behind the gate. */
     private static boolean held(final Map<String, String> env) throws Failure {
-        return behindTheGate(env) && !Expel.adopted(env);
+        return behindTheGate(env);
     }
 
     /** The installation's lock, or the one a test names. */
@@ -102,7 +87,17 @@ final class MatrixFeature {
 
     /** Before {@code verb} changes anything: the holder holds, or the verb does not start. */
     static void before(final String verb, final Map<String, String> env) throws Failure {
-        if (!HOLD_FIRST.contains(verb) || !held(env)) {
+        if (HOLD_FIRST.contains(verb)) {
+            hold(env);
+        }
+    }
+
+    /**
+     * Before a room is made or brought back: the holder holds, or nothing changes. Nothing is asked
+     * where no holder stands beside the homeserver.
+     */
+    static void hold(final Map<String, String> env) throws Failure {
+        if (!held(env)) {
             return;
         }
         final JsonNode answer = ask(env, "hold");
@@ -116,25 +111,20 @@ final class MatrixFeature {
     }
 
     /**
-     * After {@code verb}: the holder counts again, or for a clear of the whole homeserver, learns
-     * that no room is left. A holder that cannot be told keeps the hold it has, which is said.
+     * After {@code verb}: the holder counts again. A holder that cannot be told keeps the hold it
+     * has, which is said.
      */
     static void after(
             final String verb,
-            final List<String> args,
             final Map<String, String> env,
             final boolean done,
             final PrintStream err)
             throws Failure {
-        if (!RECOUNT_AFTER.contains(verb) || !held(env)) {
-            return;
-        }
-        final boolean whole = "clear".equals(verb) && !args.contains("--project");
-        if ("clear".equals(verb) && !whole) {
+        if (!HOLD_FIRST.contains(verb) || !held(env)) {
             return;
         }
         try {
-            ask(env, whole && done ? "cleared" : "recount");
+            ask(env, "recount");
         } catch (final Failure failure) {
             if (done) {
                 throw new Failure(

@@ -3,7 +3,6 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -244,7 +243,7 @@ class ConversationIT {
     }
 
     private Map<String, String> membersOf(final Talk talk) throws Failure {
-        return KeepRoom.members(admin, path(talk));
+        return RoomMembers.members(admin, path(talk));
     }
 
     /**
@@ -320,7 +319,10 @@ class ConversationIT {
                 .containsExactlyInAnyOrder(WORKER, READER, "porelo-demo-half");
     }
 
-    /** Harm guarded: another login gets into a plan's chat, or ends it. */
+    /**
+     * Harm guarded: another login gets into a plan's chat, or ends it, or goes on in it with its
+     * accounts once taken out.
+     */
     @Test
     @Timeout(300)
     void anotherLoginIsLetInOnlyByWhoMadeIt() throws Exception {
@@ -382,36 +384,15 @@ class ConversationIT {
                 .isEqualTo(GateConversations.State.REFUSED);
 
         done(at(talk, "part", "--person", "bob"), "part");
+        assertThat(membersOf(talk))
+                .as("every account of bob's is out, this login's stays")
+                .containsEntry("@bob:localhost", "leave")
+                .containsEntry("@porelo.bob:localhost", "leave")
+                .containsEntry("@porelo-demo-helper.bob:localhost", "leave")
+                .containsEntry("@porelo." + login + ":localhost", "join");
         assertThat(bob.open(conversation, NO_HOLDER).state())
                 .as("bob is out again")
                 .isEqualTo(GateConversations.State.REFUSED);
-    }
-
-    /** Harm guarded: a login dropped from the project goes on reading its plans' chats. */
-    @Test
-    @Timeout(300)
-    void aLoginTheHostNoLongerNamesLeavesTheConversations() throws Exception {
-        final Talk talk = setup("plan-a");
-        done(at(talk, "join", "--person", "bob"), "join");
-        final ObjectNode input = MatrixClient.JSON.createObjectNode();
-        input.putObject("secrets").put(Config.ADMIN_TOKEN, adminToken);
-
-        done(
-                Transport.runWithInput(
-                        env,
-                        input.toString(),
-                        "keep-room",
-                        "--project",
-                        PROJECT,
-                        "--persons",
-                        login),
-                "keep-room");
-
-        assertThat(membersOf(talk))
-                .as("only the login still named")
-                .containsEntry("@bob:localhost", "leave")
-                .containsEntry("@porelo.bob:localhost", "leave")
-                .containsEntry("@porelo." + login + ":localhost", "join");
     }
 
     /** Harm guarded: an ended chat is spoken in, lost, or begun again under its name. */

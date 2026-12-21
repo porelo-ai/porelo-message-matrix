@@ -1,8 +1,5 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.RoomMembership.membersElsewhere;
-
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.SequencedMap;
 import org.jspecify.annotations.Nullable;
 
@@ -105,97 +102,5 @@ final class ProjectAccounts {
                             + login);
         }
         return id;
-    }
-
-    /**
-     * Refuses a task account another project's room has: two projects whose names run together give
-     * two tasks one name, and enrolling or retiring it here would take that task's account from it.
-     */
-    static void refuseAnotherProjects(final Place place, final String project, final String task)
-            throws Failure {
-        final String server = AdminRoom.server(place.adminId());
-        // A project cleared already has no room; then every project's room is another's.
-        final JsonNode own =
-                place.admin()
-                        .find(
-                                "/_matrix/client/v3/directory/room/"
-                                        + MatrixClient.segment(ProjectRoom.alias(project, server)));
-        final String other =
-                membersElsewhere(
-                                place.admin(),
-                                server,
-                                own == null ? "" : own.path("room_id").asText(""))
-                        .get("@" + task + ":" + server);
-        if (other != null) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "@"
-                            + task
-                            + ":"
-                            + server
-                            + " is a task of "
-                            + other
-                            + ", not of project "
-                            + project
-                            + ": two projects give one task name, and it is left as it is");
-        }
-    }
-
-    /**
-     * An account for {@code localpart}, a task or the relay of {@code project}: the one whose token
-     * Porelo holds, a new one, or - when it exists and its token is gone - the same one with a
-     * fresh password, used once to log in. Any other account is refused before the homeserver is
-     * asked anything, since taking one back resets its password.
-     */
-    static Accounts.Session account(
-            final MatrixClient nobody,
-            final MatrixClient admin,
-            final String adminId,
-            final String project,
-            final String localpart,
-            @Nullable final String token,
-            final String registrationToken)
-            throws Failure {
-        final String id = "@" + localpart + ":" + AdminRoom.server(adminId);
-        refuseNeitherTaskNorRelay(adminId, project, localpart, id);
-        if (token != null && !token.isBlank()) {
-            final MatrixClient.Answer answer =
-                    nobody.as(token).exchange("GET", "/_matrix/client/v3/account/whoami", null);
-            if (answer.status() == 200 && id.equals(answer.body().path("user_id").asText())) {
-                return new Accounts.Session(id, token);
-            }
-        }
-        final String password = Accounts.password();
-        if (Accounts.available(nobody, localpart)) {
-            return Accounts.register(nobody, localpart, password, registrationToken);
-        }
-        AdminRoom.of(admin, adminId).setPassword(id, password);
-        // Whoever held its lost token - a copy restored here holds every token it had - holds
-        // nothing now.
-        return Accounts.alone(nobody, localpart, password);
-    }
-
-    /**
-     * Refuses the administrator's own account, a login's, and any that is neither a task nor the
-     * relay of {@code project}: a person's account or another project's is never taken back here.
-     */
-    private static void refuseNeitherTaskNorRelay(
-            final String adminId, final String project, final String localpart, final String id)
-            throws Failure {
-        if (id.equals(adminId)
-                || Administrator.ADMIN.equals(localpart)
-                || localpart.startsWith(Administrator.ADMIN + ".")) {
-            throw new Failure(
-                    Exit.NOT_PERMITTED,
-                    id + " is the administrator's own account, never made or taken back here");
-        }
-        if (!Members.task(localpart, project) && !localpart.equals("porelo-relay-" + project)) {
-            throw new Failure(
-                    Exit.NOT_PERMITTED,
-                    id
-                            + " is neither a task nor the relay of project "
-                            + project
-                            + ", and is never made or taken back here");
-        }
     }
 }

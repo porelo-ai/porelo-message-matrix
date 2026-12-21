@@ -34,7 +34,7 @@ class MembersTest {
             final String alias,
             final String project,
             final String server,
-            final @Nullable String login,
+            final String login,
             final List<JsonNode> events) {
         try {
             return MatrixClient.JSON.readTree(
@@ -53,38 +53,10 @@ class MembersTest {
     }
 
     @Test
-    void onTheAccountsOwnHomeserverEachMemberHasItsKindStateAndName() {
+    void aTaskNamesItsLoginAndNoHelperPassesForAPerson() {
         final JsonNode answer =
                 answer(
-                        "#porelo-demo:" + SERVER,
-                        "demo",
-                        SERVER,
-                        null,
-                        List.of(
-                                event("@porelo:" + SERVER, "join", "Porelo (administrator)"),
-                                event("@porelo-relay-demo:" + SERVER, "join", "Porelo (delivery)"),
-                                event("@porelo-demo-pi:" + SERVER, "join", "Agent Pi"),
-                                event("@alice:" + SERVER, "join", "Alice"),
-                                event("@bob:" + SERVER, "invite", null),
-                                event("@carol:other.example", "join", "Carol")));
-
-        assertThat(answer.path("room").asText()).as("the room").isEqualTo("#porelo-demo:" + SERVER);
-        assertThat(rows(answer))
-                .as("task, persons, helpers, then others; each with its kind")
-                .containsExactly(
-                        "{\"id\":\"@porelo-demo-pi:s.example\",\"shown\":\"Agent Pi\",\"state\":\"join\",\"kind\":\"task\",\"task\":\"porelo-demo-pi\"}",
-                        "{\"id\":\"@bob:s.example\",\"shown\":\"@bob:s.example\",\"state\":\"invite\",\"kind\":\"person\"}",
-                        "{\"id\":\"@alice:s.example\",\"shown\":\"Alice\",\"state\":\"join\",\"kind\":\"person\"}",
-                        "{\"id\":\"@porelo:s.example\",\"shown\":\"Porelo (administrator)\",\"state\":\"join\",\"kind\":\"helper\"}",
-                        "{\"id\":\"@porelo-relay-demo:s.example\",\"shown\":\"Porelo (delivery)\",\"state\":\"join\",\"kind\":\"helper\"}",
-                        "{\"id\":\"@carol:other.example\",\"shown\":\"Carol\",\"state\":\"join\",\"kind\":\"other\"}");
-    }
-
-    @Test
-    void onACentralHomeserverATaskNamesItsLoginAndNoHelperPassesForAPerson() {
-        final JsonNode answer =
-                answer(
-                        "#porelo-demo:" + SERVER,
+                        "#porelo-demo+c:" + SERVER,
                         "demo",
                         SERVER,
                         "ada",
@@ -114,10 +86,10 @@ class MembersTest {
     void onlyJoinedAndInvitedMembersCountEachOnce() {
         final JsonNode answer =
                 answer(
-                        "#porelo-demo:" + SERVER,
+                        "#porelo-demo+c:" + SERVER,
                         "demo",
                         SERVER,
-                        null,
+                        "ada",
                         List.of(
                                 event("@left:" + SERVER, "leave", "Left"),
                                 event("@banned:" + SERVER, "ban", "Banned"),
@@ -139,10 +111,10 @@ class MembersTest {
     void aShownNameIsCleanedCutAndNeverEmpty() {
         final JsonNode answer =
                 answer(
-                        "#porelo-demo:" + SERVER,
+                        "#porelo-demo+c:" + SERVER,
                         "demo",
                         SERVER,
-                        null,
+                        "ada",
                         List.of(
                                 event("@a:" + SERVER, "join", "Ag\u0007ent‮ Pi"),
                                 event("@b:" + SERVER, "join", "x".repeat(200)),
@@ -171,10 +143,10 @@ class MembersTest {
     void anIdNoHomeserverGivesIsLeftOutAndAnotherServersIsOther() {
         final JsonNode answer =
                 answer(
-                        "#porelo-demo:" + SERVER,
+                        "#porelo-demo+c:" + SERVER,
                         "demo",
                         SERVER,
-                        null,
+                        "ada",
                         List.of(
                                 event("@spoof\u202E\u0007:" + SERVER, "join", null),
                                 event("@ab:", "join", null),
@@ -193,12 +165,12 @@ class MembersTest {
                         "{\"id\":\"@alice/bob:s.example\",\"shown\":\"Bob\",\"state\":\"join\",\"kind\":\"other\"}");
     }
 
-    /** Harm guarded: a central task's name that enroll never gives is taken for one. */
+    /** Harm guarded: a task's name that enroll never gives is taken for one. */
     @Test
-    void aCentralTaskOutsideTheNameRuleIsOther() {
+    void aTaskOutsideTheNameRuleIsOther() {
         final JsonNode answer =
                 answer(
-                        "#porelo-demo:" + SERVER,
+                        "#porelo-demo+c:" + SERVER,
                         "demo",
                         SERVER,
                         "ada",

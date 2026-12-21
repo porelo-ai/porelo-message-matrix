@@ -57,21 +57,6 @@ class RecordTextTest {
     }
 
     @Test
-    @DisplayName("A running homeserver's text says its token is set, never the token")
-    void aRunningHomeserversTextHidesItsToken() {
-        final String token = "registration-marker-7f3a";
-
-        final String text =
-                new LocalHomeserver.Running(URI.create("http://127.0.0.1:8008"), 8008, token)
-                        .toString();
-
-        assertThat(text).as("the registration token lets anyone register").doesNotContain(token);
-        assertThat(text)
-                .as("what the text still tells")
-                .contains("http://127.0.0.1:8008", "8008", "registrationToken=set");
-    }
-
-    @Test
     @DisplayName("An input's text names its variables, never their values")
     void anInputsTextHidesItsValues() {
         final String token = "access-marker-41d0";

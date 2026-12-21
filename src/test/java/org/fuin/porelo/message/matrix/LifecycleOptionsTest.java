@@ -15,23 +15,27 @@ class LifecycleOptionsTest {
 
     static Stream<Arguments> repeated() {
         return Stream.of(
-                Arguments.of("setup", List.of("--project", "a", "--project", "b")),
-                Arguments.of("members", List.of("--project", "a", "--project", "a")),
-                Arguments.of("enroll", List.of("--project", "a", "--task", "t", "--task", "u")),
-                Arguments.of("retire", List.of("--project", "a", "--task", "t", "--project", "b")),
-                Arguments.of("join", List.of("--project", "a", "--person", "p", "--person", "q")),
-                Arguments.of("part", List.of("--person", "p", "--project", "a", "--person", "p")),
+                Arguments.of("setup", conversation("--project", "a", "--project", "b")),
+                Arguments.of("members", conversation("--project", "a", "--project", "a")),
+                Arguments.of(
+                        "enroll", conversation("--project", "a", "--task", "t", "--task", "u")),
+                Arguments.of(
+                        "retire", conversation("--project", "a", "--task", "t", "--project", "b")),
+                Arguments.of(
+                        "join", conversation("--project", "a", "--person", "p", "--person", "q")),
+                Arguments.of(
+                        "part", conversation("--person", "p", "--project", "a", "--person", "p")),
                 Arguments.of("clear", List.of("--project", "a", "--project", "b")),
                 Arguments.of(
-                        "join", List.of("--project", "a", "--person", "p", "--reset", "--reset")),
-                Arguments.of(
-                        "join", List.of("--project", "a", "--person", "p", "--token", "--token")),
-                Arguments.of(
-                        "setup", List.of("--project", "a", "--loopback-only", "--loopback-only")),
+                        "setup",
+                        conversation("--project", "a", "--loopback-only", "--loopback-only")),
                 Arguments.of("clear", List.of("--project", "a", "--login", "x", "--login", "y")),
                 Arguments.of(
+                        "setup",
+                        List.of("--project", "a", "--conversation", "c", "--conversation", "d")),
+                Arguments.of(
                         "enroll",
-                        List.of(
+                        conversation(
                                 "--project",
                                 "a",
                                 "--task",
@@ -40,6 +44,13 @@ class LifecycleOptionsTest {
                                 "A",
                                 "--display",
                                 "B")));
+    }
+
+    /** {@code args} within a conversation, so only the repeated flag is wrong. */
+    private static List<String> conversation(final String... args) {
+        final List<String> all = new java.util.ArrayList<>(List.of(args));
+        all.addAll(List.of("--conversation", "c"));
+        return all;
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -60,24 +71,26 @@ class LifecycleOptionsTest {
     void eachFlagGivenOnceIsTaken() throws Failure {
         final Lifecycle.Request request =
                 LifecycleOptions.request(
-                        "join",
+                        "enroll",
                         List.of(
                                 "--project",
                                 "a",
-                                "--person",
-                                "p",
+                                "--conversation",
+                                "c",
+                                "--task",
+                                "t",
                                 "--display",
                                 "Ann",
-                                "--reset",
-                                "--token",
+                                "--login",
+                                "bob",
                                 "--loopback-only"));
 
         assertThat(request.project()).as("the one project given").isEqualTo("a");
         assertThat(request)
                 .as("the one display name given")
                 .isInstanceOfSatisfying(
-                        JoinService.Request.class,
-                        join -> assertThat(join.display()).isEqualTo("Ann"));
+                        ConversationService.Enroll.class,
+                        enroll -> assertThat(enroll.display()).isEqualTo("Ann"));
     }
 
     /** Harm guarded: a conversation's verb acts on the project's room instead, or on no name. */

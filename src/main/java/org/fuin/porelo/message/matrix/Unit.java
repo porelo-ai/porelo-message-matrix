@@ -4,10 +4,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What the transport asks of the account's own homeserver: whether it is installed and running, to
- * start and stop it, to make a backup, and one run of its program on its database while it is
- * stopped. The unit of the package answers through {@code systemctl --user} and podman; a test
- * answers with the homeserver's binary as a process.
+ * What the transport asks of the homeserver its homeserver account runs: whether it is installed
+ * and running, to start and stop it, to make a backup, and one run of its program on its database
+ * while it is stopped. The unit of the package answers through {@code systemctl --user} and podman;
+ * a test answers with the homeserver's binary as a process.
  */
 interface Unit {
 

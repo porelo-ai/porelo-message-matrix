@@ -7,7 +7,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [Identity by the host's login, registration by the gate](#identity-by-the-hosts-login-registration-by-the-gate) | A Unix-socket gate binds every client request to an admitted host login; only the gate provisions accounts. |
 | [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
 | [The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero](#the-homeserver-holds-its-feature-while-it-keeps-rooms-and-lets-go-only-at-a-counted-zero) | A holder of the homeserver's account holds `matrix` from its start until it counts no room; room-making verbs have it hold first. |
-| [A homeserver that stood before the gate keeps its sessions and its port](#a-homeserver-that-stood-before-the-gate-keeps-its-sessions-and-its-port) | `gate --prepare --adopt` makes the gate a session of its own and ends none; the loopback port stays open, and the gate then admits the homeserver's own account alone. |
+| [No open port beside the gate](#no-open-port-beside-the-gate) | A gate configured with the homeserver's loopback port open is refused until `gate --prepare` closes it; rooms, accounts and the administrator's token stay. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
 | [A message is a text event: a line for a person, the message and its signature beside it](#a-message-is-a-text-event-a-line-for-a-person-the-message-and-its-signature-beside-it) | One `m.text` event: the line for a person as its body, the message and its signature in fields of their own. |
@@ -18,21 +18,19 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [A receipt is looked up by the event's own room, and read means read up to](#a-receipt-is-looked-up-by-the-events-own-room-and-read-means-read-up-to) | The room comes from the event; a receipt on a later event means read. |
 | [Accepted risk: the homeserver holds the conversation unencrypted](#accepted-risk-the-homeserver-holds-the-conversation-unencrypted) | No end-to-end encryption on a homeserver the operator runs; the filter and Porelo's signatures carry the guarantees. |
 | [The packages are built beside the executable, in one module](#the-packages-are-built-beside-the-executable-in-one-module) | All four packages come from the native profile of the executable's module. |
-| [The local homeserver is chosen, never pulled in](#the-local-homeserver-is-chosen-never-pulled-in) | `Provides: porelo-homeserver`; the transport neither depends on it nor recommends it. |
+| [The homeserver is chosen, never pulled in](#the-homeserver-is-chosen-never-pulled-in) | `Provides: porelo-homeserver`; the transport neither depends on it nor recommends it. |
 | [The transport brings the filter](#the-transport-brings-the-filter) | The transport's package depends on `porelo-message-sluice-filter`. |
-| [Only this machine's homeserver](#only-this-machines-homeserver) | The transport reaches the account's own homeserver on loopback or the machine's behind its gate, never one elsewhere, and so needs no certificate and lends no registration token. |
-| [Tokens and passwords never travel or stay readable](#tokens-and-passwords-never-travel-or-stay-readable) | Plain `http` only on loopback and only to the account's own listener, the tokens on standard input, the running transport not dumpable, a password reset redacted at once, the project's room taken only if it is Porelo's. |
-| [After a restore, setup takes the administrator back](#after-a-restore-setup-takes-the-administrator-back) | Only behind `restore`'s mark, only on the account's own homeserver; the new password reaches the homeserver's run through podman's environment. |
+| [Only this machine's homeserver](#only-this-machines-homeserver) | The transport reaches the machine's homeserver behind its gate alone, never one of a person's own account or one elsewhere, and so starts none, needs no certificate and lends no registration token. |
+| [Tokens and passwords never travel or stay readable](#tokens-and-passwords-never-travel-or-stay-readable) | Plain `http` only on loopback and only to the caller's own listener, the tokens on standard input, the running transport not dumpable. |
 | [No administrator for a login's accounts behind the gate](#no-administrator-for-a-logins-accounts-behind-the-gate) | Each person's Porelo acts only as the accounts of its login, with passwords derived by HMAC-SHA256 from the person's secret in `account`. |
-| [The host keeps a project's room](#the-host-keeps-a-projects-room) | Behind the gate only the administrator makes and keeps it. |
 | [A conversation within a project has a room of its own, made and ended by the gate](#a-conversation-within-a-project-has-a-room-of-its-own-made-and-ended-by-the-gate) | The gate makes it for the login on the socket, no task lets anybody in, ending it keeps its content, and no verb deletes it. |
-| [A task account of another project is refused, not renamed](#a-task-account-of-another-project-is-refused-not-renamed) | `enroll` and `retire` answer 78 for a task account in another project's room; an account's id stays its task's name. |
+| [A task account in another conversation is refused, not renamed](#a-task-account-in-another-conversation-is-refused-not-renamed) | `enroll` and `retire` answer 78 for a task account in another of Porelo's rooms; an account's id stays its task's and login's name. |
 
 ## The homeserver is Tuwunel
 
-**Decided:** the minimum arrangement - one machine, the homeserver in rootless podman, loopback only,
-no federation - is built and tested against Tuwunel, pinned by digest in `homeserver/Dockerfile`. What
-it is configured with and what it was measured to do are in [the homeserver](homeserver.md).
+**Decided:** the minimum arrangement - one machine, the homeserver in rootless podman, reached only through its
+gate, no federation - is built and tested against Tuwunel, pinned by digest in `homeserver/Dockerfile`. What
+it is configured with and what it was measured to do are in [the homeserver in detail](homeserver-details.md).
 
 **What was weighed.** Three single-binary homeservers with an embedded database, each measured the same
 way against the calls the transport depends on:
@@ -74,7 +72,7 @@ for the whole room mentions nobody.
 The transport carries the line unread; only the line is ever cut, saying its full length; `poll` reads
 only this form.
 
-**Why:** the room is the project's conversation, and a person reads it with any Matrix client, which
+**Why:** the room is a conversation of the project, and a person reads it with any Matrix client, which
 shows the `body` and ignores a field it does not know. Shown the message itself, a person sees JSON,
 correct but not readable. The line is made after the filter, so only of
 what it checked, and never by a task. The cut is the transport's because only it knows the event's size.
@@ -92,8 +90,8 @@ nothing Porelo sends. A room with events of the earlier form is reset rather tha
 
 ## A person's words reach the tasks; whom they are meant for is what Matrix states
 
-**Decided:** a person talks with the tasks through messaging alone. A person writes in the project's
-room, and the tasks get it.
+**Decided:** a person talks with the tasks through messaging alone. A person writes in a conversation's
+room, and its tasks get it.
 - `poll --persons` (the relay) hands over a person's text in the room, as a file of its own kind beside the
   Porelo messages.
 - **Every task reads the whole room.** `to` only
@@ -189,9 +187,9 @@ receives every message, including the ones addressed to another task, and delive
 afterwards, by the receiving host.
 
 **Why it stays.**
-- **On one machine the exposure adds nothing.** The homeserver runs in podman beside Porelo, listening on
-  loopback only, with federation off - measured: the machine's own address gets no answer, and the
-  federation API refuses. The messages stay on the host, where Porelo's own mailboxes already hold them.
+- **On one machine the exposure adds nothing.** The homeserver runs in podman beside Porelo, reached only through
+  its gate, with federation off - measured: the machine's own address gets no answer, and the federation API
+  refuses. The messages stay on the host, where Porelo's own mailboxes already hold them.
 - **Authenticity never rested on Matrix.** Porelo signs every message and verifies it against the key
   listed for the peer; what arrives unverified is held, whatever the room says. So a homeserver can read
   messages but cannot forge one - room membership is not authorization.
@@ -204,12 +202,12 @@ afterwards, by the receiving host.
 
 **What would change the answer:** a homeserver somewhere the operator does not control - hosted by
 somebody else, or federating with servers the operator does not run. Then the filter's guarantee is the
-only one left, and the decision is taken again rather than inherited. Two projects whose tasks must not
-read each other's messages are two rooms, and therefore two projects, never two peers in one.
+only one left, and the decision is taken again rather than inherited. Two groups of tasks that must not
+read each other's messages are two rooms, and therefore two conversations, never two peers in one.
 
 ## The packages are built beside the executable, in one module
 
-**Decided:** all four packages - the transport's and the local homeserver's, each as `.deb` and `.rpm` -
+**Decided:** all four packages - the transport's and the homeserver's, each as `.deb` and `.rpm` -
 are built by the native profile of the one module that builds the executable, not by modules of their
 own.
 
@@ -222,17 +220,18 @@ second copy is the one that goes stale.
 **What would change the answer:** a second program to package, or a package that grows past a file or
 two; a module per package then pays for itself.
 
-## The local homeserver is chosen, never pulled in
+## The homeserver is chosen, never pulled in
 
 **Decided:** `porelo-matrix-homeserver` declares `Provides: porelo-homeserver`, and the transport's package
 neither depends on it nor recommends it. A machine's setup offers it as a kind of its own, beside the
 transports.
 
-**Why:** a machine whose people talk only in conversations on its homeserver behind the gate needs no local one,
-and a recommendation is installed by default; offered on its own, it is one deliberate choice in the same place as the transport, and a
-machine that chose Matrix alone is told by `setup`'s 78 what is missing.
+**Why:** the homeserver is what the machine's homeserver account runs behind its gate, the installation's feature
+`matrix`, and a recommendation is installed by default; offered on its own, it is one deliberate choice in the same
+place as the transport. A machine without it is told by a conversation's 78, naming the feature `matrix`, what is
+missing.
 
-**What would change the answer:** the local homeserver becoming the only arrangement Porelo supports.
+**What would change the answer:** the transport being installed only where the homeserver runs.
 
 ## The transport brings the filter
 
@@ -248,16 +247,18 @@ brings the filter.
 
 ## Only this machine's homeserver
 
-**Decided:** the transport reaches two homeservers only: the account's own, on loopback, and the machine's behind its
-gate, by its socket or a name under `.localhost`. A project's settings name nothing but `homeserver`, and only the
-gate, for a conversation. There is no `https`, no host elsewhere, no project's room on another server, no CA file, no
-switch for the certificate check and no registration token Porelo lends. A person writes to a task in the room; there
-is no direct chat.
+**Decided:** the transport reaches one homeserver only: the machine's, behind its gate, by its socket or a name under
+`.localhost`. No verb for a project starts, makes or clears a homeserver; there is none of a person's own account, and no project
+room beside a project's conversations. A project's settings name nothing but `homeserver`, and only the gate. There is
+no `https`, no host elsewhere, no CA file, no switch for the certificate check and no registration token Porelo lends.
+A person writes to a task in a conversation's room; there is no direct chat.
 
 **Why:** every conversation runs on the machine's homeserver, where the gate knows each person by their login on the
-host and registers by it. A homeserver elsewhere would need a certificate trusted by hand, a registration token kept
-in the vault and lent to two verbs, and a room a person keeps by hand, and each is a way for a token to leave the
-machine. A direct chat would be a second way into a task beside the room, with rules of its own for who may open one.
+host and registers by it. A homeserver of each account would be a second place for a conversation, with an
+administrator in each person's Porelo, a loopback port beside the gate and rooms whose people no login names. A
+homeserver elsewhere would need a certificate trusted by hand, a registration token kept in the vault and lent to two
+verbs, and a room a person keeps by hand, and each is a way for a token to leave the machine. A direct chat would be a
+second way into a task beside the room, with rules of its own for who may open one.
 
 **What would change the answer:** people of one project working on different machines, so the conversation has to
 cross the host boundary.
@@ -267,15 +268,12 @@ cross the host boundary.
 **Decided**, measured against Tuwunel:
 - **A homeserver is taken only on this machine: plain `http` on its loopback, or a Unix socket.** Any other,
   `https` among them, is refused (78), in the settings and in the environment, so no token leaves the machine.
-- **A token goes to a plain-`http` loopback port only when the account itself listens there.** Before every
+- **A token goes to a plain-`http` loopback port only when the caller's own uid listens there.** Before every
   request, the kernel's tables of listening sockets (`/proc/net/tcp`, `/proc/net/tcp6`) name the
   owner of the port, on its own address or a wildcard. Another uid is refused (78) before any request: while
-  the account's own homeserver is down, another account of the machine can take its port. Measured: the
-  local homeserver's loopback port belongs to the account itself (rootless podman's `pasta`), and a
-  listener in a user namespace of its own shows a sub-uid, as another account's would.
-- **A password reset is redacted from the admin room at once.** Tuwunel sets a password only through an
-  admin-room command, and the command and the server's reply both hold it. Both are redacted right after,
-  so no event the homeserver serves still holds the password.
+  a listener is down, another account of the machine can take its port. Measured: a homeserver's loopback port in
+  rootless podman belongs to the account that runs it (`pasta`), and a listener in a user namespace of its own shows
+  a sub-uid, as another account's would.
 - **The tokens come on standard input, never in the environment.** `describe` says `"secrets": "input"`, and
   Porelo then hands the secrets in one object on stdin (`doc/transport.md`), so they are never in
   `/proc/<pid>/environ`, which the kernel fills at `exec`, before the transport runs any code. With `secrets` on
@@ -284,14 +282,6 @@ cross the host boundary.
   of the account could read its memory while it runs - `poll --wait` up to 30 s. Its first step is
   `prctl(PR_SET_DUMPABLE, 0)`, read back, so its `/proc` files and memory belong to root; a machine that refuses
   it gets 78.
-- **The project's room is taken only if it is Porelo's.** It must have been made by Porelo's administrator,
-  be invite-only, and have guests forbidden. A room somebody else put under `#porelo-<project>` first, or
-  one opened since, is refused: tasks and people would otherwise be put into a room of somebody else's
-  making.
-
-**Risk accepted:** redaction strips an event as the homeserver serves it. Whether the original bytes
-leave the database at once, or only when RocksDB next compacts, is the homeserver's matter. The local
-homeserver's database is a podman volume of the account itself, readable by no other account.
 
 **Risk accepted:** a Porelo of the old way still hands the tokens as the environment, and the transport still
 takes them so. Between `exec` and the `prctl` call that environment is readable - 15 to 40 ms under `strace`; a
@@ -303,30 +293,7 @@ milliseconds. Another account cannot bind a port this account holds, so only a h
 window lets another account take the port before the request. A socket the account alone can open would
 close it, which changes porelo's and porelo-frontend's side too.
 
-**What would change the answer:** Tuwunel offering a way to set a password that is not a room event; it
-would then replace the command. No Porelo of the old way left to serve; the environment's fallback then goes.
-
-## After a restore, setup takes the administrator back
-
-**Decided:** the first `setup` after a `restore` takes `@porelo` back instead of refusing it: the unit
-stopped, one run of the homeserver's own program that sets a new password, the unit started, a login, and
-every other session of the account logged out. Only where `restore` left its mark, and only on the account's
-own homeserver; anywhere else an `@porelo` Porelo holds no token for is refused, as before. The relay and each
-task enrolled again are taken back by the admin room as before, their other sessions logged out too.
-
-**Why:** Porelo's vault is not copied with the conversation, so on a new machine nothing holds `@porelo`'s
-token, while the restored database has `@porelo`. Refusing loses the room at every new machine. Logging the
-other sessions out makes every token the copy holds worthless once its account is taken back.
-
-**Risk accepted:** the new password reaches the run in its environment - `TUWUNEL_ADMIN_EXECUTE`, which podman
-takes from its own environment, so it is on no command line - and the run repeats it on its standard output,
-which is discarded, with `--log-driver=none` keeping it out of the journal. For the run's second or so it is
-readable in the environment of podman and of the container, by the account alone. Whoever can run `restore`
-and `setup` becomes the restored homeserver's administrator, which that account is already, owning the
-database.
-
-**What would change the answer:** Tuwunel setting a password from a file or standard input, which would then
-replace the environment; Porelo's vault coming with the copy, which would make the taking back unneeded.
+**What would change the answer:** no Porelo of the old way left to serve; the environment's fallback then goes.
 
 ## A backup drains what came before it
 
@@ -353,16 +320,16 @@ it in `account` as `PORELO_MATRIX_MACHINE_SECRET`, kept in Porelo's vault as one
 every lifecycle verb of that login.
 
 **Why:**
-- **No person's Porelo may act on another person's accounts.** On the account's own homeserver, `@porelo` is the
-  server's administrator and resets passwords or deactivates accounts through the admin room. On the machine's
-  homeserver, shared by several persons, an administrator token in each person's Porelo would let any one of them
-  take over or deactivate another person's tasks and accounts.
+- **No person's Porelo may act on another person's accounts.** `@porelo` is the server's administrator and can
+  reset passwords or deactivate accounts through the admin room. On the machine's homeserver, shared by several
+  persons, an administrator token in each person's Porelo would let any one of them take over or deactivate another
+  person's tasks and accounts.
 - **Porelo hands a task's own secrets only to its `retire`.** `enroll` run again for a task receives no
   earlier task map, and `clear --project` receives only `setup`'s maps, never a task's. A random password
   printed in a task's `secrets` would be lost to both, so a task whose token was lost could not be taken back
   by `enroll` and a task Porelo forgot without a `retire` could not be removed by `clear --project`.
   Deriving each password from `PORELO_MATRIX_MACHINE_SECRET` lets `setup`, `enroll`, `retire` and
-  `clear --project` log in as any account of that login, leave the project's room and log out every session,
+  `clear --project` log in as any account of that login, leave the conversation's room and log out every session,
   so no administrator is needed and the name can be used again.
 
 **Risk accepted:** whoever holds a person's `account` (`PORELO_MATRIX_MACHINE_SECRET`) can derive the
@@ -376,17 +343,6 @@ under another login.
 too, so each account could have an independent random password of its own; or Matrix offering scoped
 provisioning credentials per login namespace.
 
-## The host keeps a project's room
-
-**Decided:** behind the gate the host's helper makes a project's room and keeps it to the persons the host names, as
-the homeserver's administrator; no client can make or take the alias.
-
-**Why:** a project's members live outside the host and the project admin need not be on it, so the host's helper is the
-one actor always present.
-
-**Risk accepted:** moved to another host, a project starts with a new room; its conversation stays only in the host's
-copies.
-
 ## A conversation within a project has a room of its own, made and ended by the gate
 
 **Decided:** each conversation within a project, such as a plan's, is a room of its own with a relay of its own, only on
@@ -396,8 +352,8 @@ task, and only the maker's takes them out. The gate also ends it: read-only, its
 Porelo's own accounts out.
 
 **Why:** what is said about one plan must reach neither another plan's agents nor people who are not in it, and only a
-room of its own makes the homeserver hold that. A login alone can make no room under a reserved alias, and the host's
-helper, which keeps a project's room, knows no plans. A request that named whom to invite would let one login bring
+room of its own makes the homeserver hold that. A login alone can make no room under a reserved alias. A request
+that named whom to invite would let one login bring
 another's account into a room, so it names nobody. The content is archived nowhere, so nothing may delete it.
 
 **The names** join project and conversation with `+`: the gate refuses a `/` in any path, escaped too, and a `-` would
@@ -410,17 +366,15 @@ another. In an ended room a person can still change the name they show, which th
 **What would change the answer:** an archive of a conversation's content, after which its room may go; a list of a
 project's members the gate can read.
 
-## A task account of another project is refused, not renamed
+## A task account in another conversation is refused, not renamed
 
-**Decided:** a task's account is `@<task>` on the account's own homeserver, named by the task alone. When `enroll` or
-`retire` meets an `@<task>` that is joined or invited in another project's room, it refuses with 78 before a
-password is set or the account is deactivated, and names the other room. An account in the project's own room, or
-in none, is taken back as before. A project cleared already has no room of its own, so every room counts as
-another's and retiring a task of it stays harmless.
+**Decided:** a task's account is `@<task>.<login>`, named by the task and the login. When `enroll` or `retire` meets
+one that is joined or invited in another of Porelo's rooms, it refuses with 78 before its sessions end, and names the
+other room. An account in the conversation's own room, or in none, is taken back.
 
-**Why:** taking such an account over would set a new password and log every other session out, so the first
-project's task would lose its token at once; retiring it would deactivate another project's task. Porelo names a
-task `porelo-<project>-<task>`, which two pairs no longer share, so a clash comes only from a Porelo that named tasks
+**Why:** a task is in one conversation. Taking such an account over would log every other session out, so the other
+conversation's task would lose its token at once; retiring it would take that task out of its room. Porelo names a
+task `porelo-<project>-<task>`, which two pairs never share, so a clash comes only from a Porelo that named tasks
 otherwise or a task named by hand. Naming the account by the pair instead would give every enrolled task a new
 address Porelo keeps, for a case the names already prevent.
 
@@ -432,7 +386,8 @@ to act as one account.
 to the host login obtained from `SO_PEERCRED`. The homeserver's socket and administrator token are
 private to its own account. The gate registers only that login's available names, creates the
 administrator before client registration, binds access tokens with `whoami`, and permits reserved
-project aliases for no client: the host's helper makes them as the administrator. Password sign-in remains available;
+aliases (`porelo-…`) for no client: the gate makes a conversation's room under its alias as the administrator.
+Password sign-in remains available;
 SSO trades the host login for a short-lived gate token and an administrator-issued session.
 
 **Why:** a shared TCP loopback port cannot identify the caller and can be taken by another account
@@ -479,39 +434,32 @@ client still pointed at it is the person's own choice.
 **What would change the answer:** a machine whose other accounts belong to other people, or a client that can
 authenticate the local socket itself (a Unix socket instead of TCP).
 
-## A homeserver that stood before the gate keeps its sessions and its port
+## No open port beside the gate
 
-**Decided:** `gate --prepare --adopt` puts the gate before a homeserver that already stands in a person's account. It
-gives the gate an administrator session of its own by a password reset in a run of that account's own homeserver, and
-ends no other session. The account's loopback port stays open beside the gate, and while it is open the gate admits
-that account alone. Such a homeserver is never held as the feature.
+**Decided:** behind the gate the homeserver's loopback port is closed: `gate --prepare` writes
+`PORELO_MATRIX_INNER_PORT=8009`, a container port nothing listens on. A `homeserver.conf` in gate mode that leaves the
+port open is refused: the gate forbids every caller, and the verbs run in the homeserver's account, `expel` and `hold`
+end 78, until `gate --prepare` closes it and the homeserver's unit is started again. Rooms, accounts and the
+administrator's token stay.
 
-**Why:** the token Porelo holds lies in the person's vault, which the installation cannot read, and ending it would
-break every project there, also after the gate is taken off again. The password is one nobody keeps, so a new one locks
-nobody out. The projects already there have accounts without a login in their names, which the gate refuses, and their
-transport knows only the port: closing it would stop every conversation. Over an open port a person acts past the gate
-with a token the gate gave them, also once their login is locked; so nobody else gets one. The homeserver serves its
-socket and its port at once, as measured on the pinned image. Its rooms outlast the feature, so they are no reason to
-keep the feature from being taken out.
+**Why:** an open port reaches the homeserver past every rule of the gate: a login outside `porelo-people`, an
+expelled login, a name that is not the caller's, a reserved alias. A person whose login is locked would act on with a
+token the gate gave them. The unit publishes the port when it starts, so only a start after `gate --prepare` closes
+it; refusing until then keeps the gate from serving anybody while the port stands open.
 
-**Accepted risk:** every local account reaches that homeserver's port without the gate, as it did before the
-installation; it needs a token or the registration token, which only the homeserver's account reads. An administrator
-session whose token file is deleted with `gate/` stays valid on the homeserver, though nobody holds its token.
-
-**What would change the answer:** the projects already there reaching the homeserver through its private socket, which
-would let the port close.
+**What would change the answer:** a homeserver unit that publishes no TCP port at all in gate mode.
 
 ## The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero
 
 **Decided:** behind the gate, a holder of the homeserver's account holds the installation's feature `matrix` from its
-start and lets go only when it has counted no room the administrator is joined to but its own admin room. Verbs that
-can make a room ask it to hold first; verbs that make or remove rooms have it count again. It is woken on a Unix
-socket in the account's runtime directory.
+start and lets go only when it has counted no room the administrator is joined to but its own admin room. The gate
+asks it to hold before it makes a conversation's room; `restore`, which brings rooms back, has it hold first and count
+again after. It is woken on a Unix socket in the account's runtime directory.
 
 **Why:** the rooms live in the homeserver's volume, so they exist while the homeserver is stopped, restarted or
 crashed; a hold bound to the running homeserver, or one that lets go when it cannot count, would let a removal take
-them away. Counting every joined room, not only those with a project's alias, keeps a room a crash left without its
-alias. Holding before a room is made closes the gap between the room and the next count. A socket answers when the
+them away. Counting every joined room, not only those with a conversation's alias, keeps a room a crash left without
+its alias. Holding before a room is made closes the gap between the room and the next count. A socket answers when the
 hold stands, which a signal cannot; only the account itself can open it.
 
 **Accepted risks:** while the holder restarts after a crash (2 seconds) nothing holds. An account that puts its own

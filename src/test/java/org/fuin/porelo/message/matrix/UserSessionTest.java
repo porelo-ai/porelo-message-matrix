@@ -4,9 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,10 +30,6 @@ class UserSessionTest {
 
     private Path calls;
 
-    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
-
-    private final ByteArrayOutputStream err = new ByteArrayOutputStream();
-
     @BeforeEach
     void standIns() throws IOException {
         // Under target, since a temporary folder in memory may not let a script run.
@@ -51,18 +45,21 @@ class UserSessionTest {
     }
 
     @Test
-    @DisplayName("A bare clear without the account's session ends 78 and launches nothing")
-    void aClearWithoutASessionLaunchesNothing() throws Exception {
-        final Map<String, String> env = environment();
-        final Path backup = Files.createDirectories(Keep.backups(env)).resolve("kept");
-        Files.writeString(backup, "a backup");
+    @DisplayName("Without the account's session the unit is refused 78 and launches nothing")
+    void withoutASessionNothingLaunches() throws Exception {
+        final PodmanUnit unit = new PodmanUnit(environment());
 
-        final int exit = clear(env);
-
-        assertThat(exit).as("refused as configuration, said: %s", said()).isEqualTo(Exit.CONFIG);
-        assertThat(said()).as("why").contains("XDG_RUNTIME_DIR");
+        assertThatThrownBy(unit::hasDatabase)
+                .as("the question without a session")
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure -> {
+                            assertThat(failure.exitCode())
+                                    .as("refused as configuration")
+                                    .isEqualTo(Exit.CONFIG);
+                            assertThat(failure.getMessage()).as("why").contains("XDG_RUNTIME_DIR");
+                        });
         assertThat(launched()).as("commands launched").isEmpty();
-        assertThat(backup).as("nothing deleted before the refusal").exists();
     }
 
     @Test
@@ -71,22 +68,26 @@ class UserSessionTest {
         final Map<String, String> env = environment();
         env.put("XDG_RUNTIME_DIR", "run/user");
 
-        final int exit = clear(env);
-
-        assertThat(exit).as("refused as configuration, said: %s", said()).isEqualTo(Exit.CONFIG);
+        assertThatThrownBy(() -> UserSession.of(env))
+                .isInstanceOfSatisfying(
+                        Failure.class,
+                        failure ->
+                                assertThat(failure.exitCode())
+                                        .as("refused as configuration")
+                                        .isEqualTo(Exit.CONFIG));
     }
 
     @Test
-    @DisplayName("A bare clear launches its commands from the given PATH, in the given session")
-    void aClearLaunchesInTheGivenSession() throws IOException {
-        final Map<String, String> env = environment();
-        final Path runtime = Files.createDirectories(dir.resolve("runtime"));
-        env.put("XDG_RUNTIME_DIR", runtime.toString());
+    @DisplayName("The unit launches its commands from the given PATH, in the given session")
+    void theUnitLaunchesInTheGivenSession() throws Exception {
+        final Map<String, String> env = session();
+        final PodmanUnit unit = new PodmanUnit(env);
 
-        final int exit = clear(env);
+        assertThat(unit.installed()).as("installed").isTrue();
+        assertThat(unit.active()).as("the stand-in's unit").isTrue();
+        assertThat(unit.hasDatabase()).as("the stand-in's volume").isTrue();
 
-        assertThat(exit).as("cleared, said: %s", said()).isEqualTo(Exit.OK);
-        final String in = " runtime=" + runtime;
+        final String in = " runtime=" + dir.resolve("runtime");
         assertThat(launched())
                 .as("each command, each in the given session")
                 .containsExactly(
@@ -94,11 +95,8 @@ class UserSessionTest {
                                 + LocalHomeserver.UNIT
                                 + " -p LoadState --value"
                                 + in,
-                        "systemctl --user is-enabled -q " + LocalHomeserver.UNIT + in,
                         "systemctl --user is-active -q " + LocalHomeserver.UNIT + in,
-                        "systemctl --user disable --now " + LocalHomeserver.UNIT + in,
-                        "podman volume exists " + LocalHomeserver.VOLUME + in,
-                        "podman volume rm -f " + LocalHomeserver.VOLUME + in);
+                        "podman volume exists " + LocalHomeserver.VOLUME + in);
     }
 
     @Test
@@ -134,76 +132,44 @@ class UserSessionTest {
     }
 
     @Test
-    @DisplayName("A clear that podman refuses reports podman's exit code and its own words")
-    void aClearReportsWhatPodmanSaid() throws Exception {
-        standIn(
-                dir.resolve("bin").resolve("podman"),
-                "podman",
-                "\"volume rm\"*) echo 'Error: volume porelo-homeserver is being used by the"
-                        + " following container: 1a2b' >&2; exit 2 ;;");
-
-        clear(session());
-
-        assertThat(said())
-                .as("the clear's report")
-                .contains("exited 2")
-                .contains("is being used by the following container: 1a2b");
-    }
-
-    @Test
-    @DisplayName("A clear that systemctl refuses reports systemctl's exit code and its own words")
-    void aClearReportsWhatSystemctlSaid() throws Exception {
-        standIn(
-                dir.resolve("bin").resolve("systemctl"),
-                "systemctl",
-                "*LoadState*) echo loaded ;; \"--user disable\"*) echo 'Failed to disable"
-                        + " unit: Access denied' >&2; exit 1 ;;");
-
-        clear(session());
-
-        assertThat(said())
-                .as("the clear's report")
-                .contains("exited 1")
-                .contains("Failed to disable unit: Access denied");
-    }
-
-    @Test
-    @DisplayName("A registration token podman repeats is withheld from the report")
-    void aTokenRepeatedByPodmanIsWithheld() throws Exception {
+    @DisplayName("A registration token systemctl repeats is withheld from the report")
+    void aTokenRepeatedBySystemctlIsWithheld() throws Exception {
         final Map<String, String> env = session();
         final Path token = HomeserverToken.file(env);
         Files.createDirectories(token.getParent());
         Files.writeString(token, "token-marker-9c2d\n");
         standIn(
-                dir.resolve("bin").resolve("podman"),
-                "podman",
-                "\"volume rm\"*) read -r t < '"
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) read -r t < '"
                         + token
-                        + "'; echo \"cannot remove, token $t\" >&2; exit 2 ;;");
+                        + "'; echo \"cannot show, token $t\" >&2; exit 2 ;;");
 
-        clear(env);
+        final PodmanUnit unit = new PodmanUnit(env);
 
-        assertThat(said())
-                .as("the clear's report")
-                .contains("exited 2", "cannot remove, token <withheld>")
-                .doesNotContain("token-marker-9c2d");
+        assertThatThrownBy(unit::installed)
+                .as("the question's failure")
+                .hasMessageContaining("exited 2")
+                .hasMessageContaining("cannot show, token <withheld>")
+                .hasMessageNotContaining("token-marker-9c2d");
     }
 
     @Test
     @DisplayName("Output past the bound is cut from its start, and the cut is said")
     void longOutputIsCutAndTheCutSaid() throws Exception {
         standIn(
-                dir.resolve("bin").resolve("podman"),
-                "podman",
-                "\"volume rm\"*) i=0; while [ $i -lt 40 ]; do echo \"line $i\" >&2;"
+                dir.resolve("bin").resolve("systemctl"),
+                "systemctl",
+                "*LoadState*) i=0; while [ $i -lt 40 ]; do echo \"line $i\" >&2;"
                         + " i=$((i+1)); done; exit 2 ;;");
 
-        clear(session());
+        final PodmanUnit unit = new PodmanUnit(session());
 
-        assertThat(said())
-                .as("the clear's report")
-                .contains("(earlier output cut)", "line 39")
-                .doesNotContain("line 0 ");
+        assertThatThrownBy(unit::installed)
+                .as("the question's failure")
+                .hasMessageContaining("(earlier output cut)")
+                .hasMessageContaining("line 39")
+                .hasMessageNotContaining("line 0 ");
     }
 
     @Test
@@ -330,24 +296,6 @@ class UserSessionTest {
     }
 
     @Test
-    @DisplayName("A clear whose systemctl cannot answer ends 78 with its words, disabling nothing")
-    void aClearWhoseSystemctlFailsEndsLoudly() throws Exception {
-        standIn(
-                dir.resolve("bin").resolve("systemctl"),
-                "systemctl",
-                "*LoadState*) echo 'Failed to connect to bus: No such file or directory' >&2;"
-                        + " exit 1 ;;");
-
-        final int exit = clear(session());
-
-        assertThat(exit).as("refused, said: %s", said()).isEqualTo(Exit.CONFIG);
-        assertThat(said()).as("why").contains("exited 1", "Failed to connect to bus");
-        assertThat(launched())
-                .as("commands launched")
-                .noneMatch(line -> line.contains("disable") || line.contains("volume rm"));
-    }
-
-    @Test
     @DisplayName("Whether the unit is installed is never answered by a systemctl that failed")
     void installedFailsWhenSystemctlFails() throws Exception {
         standIn(
@@ -371,7 +319,7 @@ class UserSessionTest {
         assertThat(unit.state())
                 .as("the state the startup diagnostic names")
                 .isEqualTo(
-                        "unknown: the account's own homeserver needs the account's user session:"
+                        "unknown: the homeserver's unit needs the account's user session:"
                                 + " XDG_RUNTIME_DIR is not set to an absolute path");
     }
 
@@ -457,7 +405,7 @@ class UserSessionTest {
     }
 
     @Test
-    @DisplayName("A unit systemctl does not know reads as not installed, and a clear goes on")
+    @DisplayName("A unit systemctl does not know reads as not installed")
     void aUnitNotFoundIsNotInstalled() throws Exception {
         standIn(
                 dir.resolve("bin").resolve("systemctl"),
@@ -465,7 +413,6 @@ class UserSessionTest {
                 "*LoadState*) echo not-found ;;");
 
         assertThat(new PodmanUnit(session()).installed()).as("installed").isFalse();
-        assertThat(clear(session())).as("the clear, said: %s", said()).isZero();
     }
 
     @Test
@@ -498,18 +445,6 @@ class UserSessionTest {
         env.put("XDG_STATE_HOME", dir.resolve("state").toString());
         env.put("XDG_CACHE_HOME", dir.resolve("cache").toString());
         return env;
-    }
-
-    private int clear(final Map<String, String> env) {
-        return Main.run(
-                new String[] {"clear"},
-                env,
-                new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8));
-    }
-
-    private String said() {
-        return out.toString(StandardCharsets.UTF_8) + err.toString(StandardCharsets.UTF_8);
     }
 
     private List<String> launched() throws IOException {

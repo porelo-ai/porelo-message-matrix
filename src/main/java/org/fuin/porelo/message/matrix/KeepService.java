@@ -279,7 +279,8 @@ final class KeepService {
                     Exit.CONFIG,
                     "the unit " + LocalHomeserver.UNIT + " is not installed for this account");
         }
-        // A homeserver here, restored by an earlier up or made by a setup, is never replaced.
+        // A homeserver here, restored by an earlier run or made by its first start, is never
+        // replaced.
         if (unit.hasDatabase()) {
             return Restored.found();
         }

@@ -7,15 +7,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,16 +36,21 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Guards against lost room lines, unread work leaving the account, and escaped credentials. */
-@Timeout(90)
+/**
+ * Guards against lost room lines, unread work leaving the account, and escaped credentials: the
+ * room tool's service against the real homeserver behind the real gate, reached on the test gate's
+ * socket, since the tool itself reaches only the machine's.
+ */
+@Timeout(180)
 class RoomIT {
 
     @TempDir private static Path bin;
     private static Path binary;
     @TempDir private Path dir;
-    private ProcessUnit unit;
+    private GateIT.Gated gated;
     private Map<String, String> env;
     private Map<String, String> kept;
+    private URI homeserver;
     private MatrixClient core;
     private MatrixClient matrix;
     private MatrixClient smith;
@@ -64,9 +65,44 @@ class RoomIT {
         binary = ProcessUnit.binary(bin);
     }
 
-    /** Each test owns its configuration, database and three members. */
+    /**
+     * Each test owns its homeserver behind its gate, a conversation, and three members: the login
+     * signed in as Element does, and two accounts made past the gate.
+     */
     @BeforeEach
     void setUp() throws Exception {
+        final Map<String, String> account =
+                GateIT.homeserverAccount(
+                        Files.createDirectories(dir.resolve("h")), System.getProperty("user.name"));
+        GateIT.prepareGateMode(account);
+        gated =
+                GateIT.Gated.start(
+                        account,
+                        new ProcessUnit(account, binary, dir.resolve("unit")),
+                        dir.resolve("client.sock"),
+                        dir.resolve("porelo"));
+        homeserver = gated.url();
+        final JsonNode setup =
+                done(
+                        gated.verb(
+                                Map.of(), "setup", "--project", "demo", "--conversation", "room"),
+                        "setup");
+        kept = new HashMap<>();
+        for (final String map : List.of("account", "secrets")) {
+            setup.path(map)
+                    .properties()
+                    .forEach(entry -> kept.put(entry.getKey(), entry.getValue().asText()));
+        }
+        room = setup.path("conversation").asText();
+        core = gated.direct(gated.signIn().config().accessToken());
+        named(core, "Agent Core");
+        core.post(
+                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                MatrixClient.JSON.createObjectNode());
+        // Never the login of the account the test runs in, which signs in as Agent Core.
+        matrix = member("mxagent", "Agent Matrix");
+        smith = member("smith", "Agent Smith");
+        self = Accounts.whoami(core);
         env =
                 new HashMap<>(
                         Map.of(
@@ -76,19 +112,6 @@ class RoomIT {
                                 dir.resolve("config").toString(),
                                 "XDG_STATE_HOME",
                                 dir.resolve("state").toString()));
-        unit = new ProcessUnit(env, binary, dir.resolve("unit"));
-        final JsonNode setup = lifecycle(env, "setup", "--project", "demo");
-        kept = new HashMap<>(env);
-        for (final String map : List.of("account", "secrets")) {
-            setup.path(map)
-                    .properties()
-                    .forEach(entry -> kept.put(entry.getKey(), entry.getValue().asText()));
-        }
-        room = setup.path("conversation").asText();
-        core = person("core", "Agent Core");
-        matrix = person("matrix", "Agent Matrix");
-        smith = person("smith", "Agent Smith");
-        self = Accounts.whoami(core);
         env.put("FIXTURE_TOKEN", core.config().accessToken());
         helper = dir.resolve("credential-helper");
         Files.writeString(
@@ -99,12 +122,51 @@ class RoomIT {
                 .isTrue();
     }
 
-    /** Ends only the homeserver this test started. */
+    /** Ends only the homeserver, gate and holder this test started. */
     @AfterEach
     void tearDown() throws Exception {
-        if (unit != null) {
-            unit.close();
+        if (gated != null) {
+            gated.close();
         }
+    }
+
+    private static JsonNode done(final Transport.Result result, final String what)
+            throws IOException {
+        assertThat(result.exit()).as("%s: %s", what, result.err()).isZero();
+        return MatrixClient.JSON.readTree(result.out());
+    }
+
+    /** The account's name, set before it joins, so the room shows it. */
+    private static void named(final MatrixClient account, final String display) throws Failure {
+        account.put(
+                "/_matrix/client/v3/profile/"
+                        + MatrixClient.segment(Accounts.whoami(account))
+                        + "/displayname",
+                MatrixClient.JSON.createObjectNode().put("displayname", display));
+    }
+
+    /** An account made past the gate, named, invited by the login's account, and joined. */
+    private MatrixClient member(final String name, final String display) throws Exception {
+        final MatrixClient nobody = gated.direct("");
+        final MatrixClient member =
+                nobody.as(
+                        Accounts.register(
+                                        nobody,
+                                        name,
+                                        Accounts.secret(),
+                                        HomeserverToken.registrationToken(gated.env()))
+                                .accessToken());
+        named(member, display);
+        gated.direct(kept.get(Config.ADMIN_TOKEN))
+                .post(
+                        "/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/invite",
+                        MatrixClient.JSON
+                                .createObjectNode()
+                                .put("user_id", Accounts.whoami(member)));
+        member.post(
+                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                MatrixClient.JSON.createObjectNode());
+        return member;
     }
 
     @Test
@@ -204,7 +266,7 @@ class RoomIT {
                 .isEqualTo(
                         MatrixClient.JSON
                                 .createArrayNode()
-                                .add("@matrix:localhost")
+                                .add("@mxagent:localhost")
                                 .add("@smith:localhost"));
         assertThat(content.path("m.mentions").path("room").asBoolean())
                 .as("All agents mentions the room")
@@ -214,13 +276,9 @@ class RoomIT {
     @ParameterizedTest
     @ValueSource(strings = {"head", "pill", "everybody"})
     void waitIgnoresOtherLinesAndWakesOnlyForAnAddressedLine(final String kind) throws Exception {
-        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
-        final String configuration = Files.readString(conf);
-        try (SyncGate gate = new SyncGate(matrix.config().homeserver())) {
-            Files.writeString(conf, HomeserverConf.PORT + "=" + gate.port() + "\n");
+        try (SyncGate gate = new SyncGate(gated.through(""))) {
+            homeserver = URI.create("http://127.0.0.1:" + gate.port());
             waitsForTheExpectedSender(kind, gate);
-        } finally {
-            Files.writeString(conf, configuration);
         }
     }
 
@@ -334,19 +392,21 @@ class RoomIT {
         assertThat(success("read").out()).as("the edit is not a new line").isEmpty();
     }
 
-    /** A transparent local proxy proves the waiter has entered each long sync. */
+    /**
+     * A transparent local proxy proves the waiter has entered each long sync; it passes each
+     * request on through the test's gate.
+     */
     private static final class SyncGate implements AutoCloseable {
-        private final URI backend;
+        private final MatrixClient backend;
         private final HttpServer server;
         private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-        private final HttpClient client = HttpClient.newHttpClient();
         private final BlockingQueue<CountDownLatch> arrivals = new LinkedBlockingQueue<>();
         private final AtomicBoolean open = new AtomicBoolean();
         private final List<CountDownLatch> releases =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
 
-        /** Runs only in this test's account, forwarding to its own Tuwunel. */
-        SyncGate(final URI backend) throws IOException {
+        /** Runs only in this test's account, forwarding to its own gate. */
+        SyncGate(final MatrixClient backend) throws IOException {
             this.backend = backend;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setExecutor(executor);
@@ -354,7 +414,7 @@ class RoomIT {
             server.start();
         }
 
-        /** The configured local port the Room client actually reaches. */
+        /** The local port the room service reaches. */
         int port() {
             return server.getAddress().getPort();
         }
@@ -366,7 +426,7 @@ class RoomIT {
             return release;
         }
 
-        /** Lets later requests reach Tuwunel while the test sends ordinary room activity. */
+        /** Lets later requests reach the gate while the test sends ordinary room activity. */
         void open() {
             open.set(true);
             releases.forEach(CountDownLatch::countDown);
@@ -384,19 +444,21 @@ class RoomIT {
                         throw new IOException("the test did not release its long sync");
                     }
                 }
-                final HttpRequest request =
-                        HttpRequest.newBuilder(URI.create(backend + path))
-                                .header(
-                                        "Authorization",
-                                        exchange.getRequestHeaders().getFirst("Authorization"))
-                                .GET()
-                                .build();
-                final HttpResponse<byte[]> response =
-                        client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-                exchange.sendResponseHeaders(response.statusCode(), response.body().length);
+                final String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                final Wire.Reply response =
+                        backend.as(
+                                        authorization == null
+                                                ? ""
+                                                : authorization.substring("Bearer ".length()))
+                                .rawExchange("GET", path, null);
+                final byte[] body = response.body();
+                exchange.sendResponseHeaders(
+                        response.statusCode(), body.length == 0 ? -1 : body.length);
                 try (var output = exchange.getResponseBody()) {
-                    output.write(response.body());
+                    output.write(body);
                 }
+            } catch (final Failure ex) {
+                throw new IOException("the gate was not reached: " + ex.getMessage(), ex);
             } catch (final InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 throw new IOException("the sync gate was interrupted");
@@ -411,7 +473,6 @@ class RoomIT {
             releases.forEach(CountDownLatch::countDown);
             server.stop(0);
             executor.shutdownNow();
-            client.close();
         }
     }
 
@@ -458,13 +519,16 @@ class RoomIT {
         assertThat(success("read").out()).as("non-text events are ignored").isEmpty();
     }
 
-    /** A position must never be borrowed from another person or another room. */
+    /**
+     * A position must never be borrowed from another account or another room. The other account is
+     * the login's own provisioning account: the gate lets the login use no other's token.
+     */
     @Test
     void eachPersonAndRoomNeedsItsOwnFirstRead() throws Exception {
         success("read");
-        env.put("FIXTURE_TOKEN", matrix.config().accessToken());
+        env.put("FIXTURE_TOKEN", kept.get(Config.ADMIN_TOKEN));
         assertThat(room("post", text("hello").toString()).exit())
-                .as("another person's position is no authority to post")
+                .as("another account's position is no authority to post")
                 .isEqualTo(Exit.CONFIG);
         success("read");
         env.put("FIXTURE_TOKEN", core.config().accessToken());
@@ -475,7 +539,7 @@ class RoomIT {
         success("read");
         try (var files = Files.list(StateDirectory.of(env).resolve("room"))) {
             assertThat(files.filter(path -> path.toString().endsWith(".since")).count())
-                    .as("two people and two rooms have three independent positions")
+                    .as("two accounts and two rooms have three independent positions")
                     .isEqualTo(3);
         }
     }
@@ -550,17 +614,24 @@ class RoomIT {
      */
     @Test
     void membersNamesEveryoneEnrolledAndJoinedUnderTheNamesTheyWereGiven() throws Exception {
-        lifecycle(
-                kept,
-                "enroll",
-                "--project",
-                "demo",
-                "--task",
-                "porelo-demo-pi",
-                "--display",
-                "Agent Pi");
+        done(
+                gated.verb(
+                        kept,
+                        "enroll",
+                        "--project",
+                        "demo",
+                        "--conversation",
+                        "room",
+                        "--task",
+                        "porelo-demo-pi",
+                        "--display",
+                        "Agent Pi"),
+                "enroll");
 
-        final JsonNode answer = lifecycle(kept, "members", "--project", "demo");
+        final JsonNode answer =
+                done(
+                        gated.verb(kept, "members", "--project", "demo", "--conversation", "room"),
+                        "members");
 
         final Map<String, String> byKind = new java.util.TreeMap<>();
         for (final JsonNode member : answer.path("members")) {
@@ -570,14 +641,16 @@ class RoomIT {
                     (a, b) -> a + ", " + b);
         }
         assertThat(answer.path("room").asText())
-                .as("the project's room")
-                .startsWith("#porelo-demo:");
+                .as("the conversation's room")
+                .startsWith("#porelo-demo+room:");
         assertThat(byKind)
                 .as("the task and each person under the name given, joined; nothing unknown")
                 .containsEntry("task", "Agent Pi join")
                 .containsEntry("person", "Agent Core join, Agent Matrix join, Agent Smith join")
-                .containsEntry("helper", "Porelo (administrator) join, Porelo (delivery) join")
                 .doesNotContainKey("other");
+        assertThat(byKind.get("helper"))
+                .as("the login's account and the relay under their names, joined")
+                .contains("Porelo (administrator) join", "Porelo (delivery) join");
         assertThat(answer.path("members").findValuesAsText("task"))
                 .as("the task by the name it was enrolled under")
                 .containsExactly("porelo-demo-pi");
@@ -596,51 +669,51 @@ class RoomIT {
         return id;
     }
 
-    /** A person joins through the token lifecycle used by Porelo. */
-    private MatrixClient person(final String name, final String display) throws Exception {
-        final JsonNode answer =
-                lifecycle(
-                        kept,
-                        "join",
-                        "--project",
-                        "demo",
-                        "--person",
-                        name,
-                        "--token",
-                        "--display",
-                        display);
-        return new MatrixClient(
-                new Config(
-                        java.net.URI.create(kept.get(Config.HOMESERVER)),
-                        answer.path("secrets").path(Config.ACCESS_TOKEN).asText()));
-    }
-
-    /** Runs the lifecycle with the test's own process unit. */
-    private JsonNode lifecycle(final Map<String, String> environment, final String... args)
-            throws Exception {
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Lifecycle.run(
-                args[0],
-                List.of(args).subList(1, args.length),
-                environment,
-                new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
-                new PrintStream(out),
-                System.err,
-                unit);
-        return MatrixClient.JSON.readTree(out.toByteArray());
-    }
-
-    /** Runs the credential pipe and conversation in this JVM with a stand-in helper path. */
+    /**
+     * Runs the room service in this JVM, its credential read through the stand-in helper, on the
+     * test's gate or the proxy before it.
+     */
     private Transport.Result room(final String... args) {
-        final List<String> command = new ArrayList<>(List.of(args));
-        command.addAll(List.of("--entry", "agent-core", "--room", room));
+        boolean all = false;
+        Path file = null;
+        for (final String arg : List.of(args).subList(1, args.length)) {
+            if ("--all".equals(arg)) {
+                all = true;
+            } else {
+                file = Path.of(arg);
+            }
+        }
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
+        final PrintStream lines = new PrintStream(out, true, StandardCharsets.UTF_8);
+        final PrintStream errors = new PrintStream(err, true, StandardCharsets.UTF_8);
         int exit = Exit.OK;
         try {
-            new Room(helper).run(command, env, new PrintStream(out), new PrintStream(err));
+            new RoomService(
+                            entry -> new VaultCredential(helper).token(entry, env, errors),
+                            () -> StateDirectory.of(env))
+                    .run(
+                            new RoomService.Request(
+                                    RoomService.Verb.valueOf(
+                                            args[0].toUpperCase(java.util.Locale.ROOT)),
+                                    "agent-core",
+                                    room,
+                                    file,
+                                    all,
+                                    homeserver),
+                            new RoomService.Lines() {
+                                @Override
+                                public void line(final String line) {
+                                    lines.println(line);
+                                }
+
+                                @Override
+                                public boolean failed() {
+                                    return lines.checkError();
+                                }
+                            });
         } catch (final Failure failure) {
-            exit = Main.reportFailure("room", failure, new PrintStream(err));
+            exit = Main.reportFailure("room", failure, errors);
         }
         return new Transport.Result(
                 exit, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));

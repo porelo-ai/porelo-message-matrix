@@ -36,7 +36,7 @@ final class Expel {
                     Exit.CONFIG,
                     "expel needs the homeserver administrator's token among the secrets on stdin");
         }
-        final MatrixClient nobody = homeserver(env, unit, err);
+        final MatrixClient nobody = homeserver(env);
         final ExpelService.Answer answer =
                 new ExpelService(
                                 nobody,
@@ -59,14 +59,15 @@ final class Expel {
     }
 
     /**
-     * Behind the gate only its private socket reaches the homeserver, which the host keeps running;
-     * without it, the account's own homeserver on its loopback port.
+     * The machine's homeserver, behind its gate: only its private socket reaches it, and only the
+     * homeserver account that runs it expels.
      */
-    private static MatrixClient homeserver(
-            final Map<String, String> env, final Unit unit, final PrintStream err) throws Failure {
+    private static MatrixClient homeserver(final Map<String, String> env) throws Failure {
         if (!gated(env)) {
-            final LocalHomeserver.Running local = LocalHomeserver.ensure(env, unit, err);
-            return new MatrixClient(new Config(local.url(), ""));
+            throw new Failure(
+                    Exit.CONFIG,
+                    "expel runs in the homeserver account, whose homeserver stands behind its gate"
+                            + " (gate --prepare)");
         }
         return behindGate(env);
     }
@@ -88,20 +89,24 @@ final class Expel {
         }
     }
 
-    /** Whether the gate stands before a homeserver that keeps its rooms when the gate goes. */
-    static boolean adopted(final Map<String, String> env) throws Failure {
-        try {
-            return GateFiles.adopted(env);
-        } catch (final IOException ex) {
-            throw new Failure(Exit.CONFIG, "cannot read homeserver.conf: " + ex.getMessage(), ex);
-        }
-    }
-
+    /**
+     * Whether the homeserver stands behind its gate; 78 where the gate is configured with the
+     * account's loopback port open beside it, which reaches the homeserver past the gate.
+     */
     static boolean gated(final Map<String, String> env) throws Failure {
         try {
+            if (GateFiles.openPort(env)) {
+                throw new Failure(Exit.CONFIG, OPEN_PORT);
+            }
             return GateFiles.enabled(env);
         } catch (final IOException ex) {
             throw new Failure(Exit.CONFIG, "cannot read homeserver.conf: " + ex.getMessage(), ex);
         }
     }
+
+    /** The refusal of a gate configured with the loopback port open. */
+    static final String OPEN_PORT =
+            "the homeserver's loopback port is configured open beside the gate, which reaches it past"
+                    + " every rule of the gate: run gate --prepare to close it, and start the"
+                    + " homeserver again";
 }

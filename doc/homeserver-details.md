@@ -1,38 +1,43 @@
 # The homeserver in detail
 
-How the local homeserver runs, where it keeps what, how it is reset, how logins work on the host's homeserver, and how
-a host's gate works. What a person does with it is on [the local homeserver](homeserver.md).
+How the machine's homeserver runs, where it keeps what, how it is reset, how logins work on it, and how its gate
+works. What a person does with it is on [the homeserver](homeserver.md).
 
 ## Where it runs
 
-- **One homeserver per account that runs Porelo**, beside it on the same machine: Tuwunel in rootless podman,
-  reachable on `127.0.0.1` only, not federating. Two accounts on one machine each get their own, on their own port.
-- **The package `porelo-matrix-homeserver` installs it as a systemd user unit, disabled.** A project's first task
-  start enables and starts it. Without the package, that start stops with "the unit porelo-matrix-homeserver is not
-  installed for this account". The `.rpm`s install the same way.
-- **With lingering on**, the homeserver comes back after a reboot without anybody logging in.
+- **One homeserver per machine**, run by an account of its own, the homeserver's account: Tuwunel in rootless
+  podman, not federating, reached only through its gate. No verb for a project starts, makes or clears it; only
+  the homeserver account's own `backup`, `restore` and `expel` stop or start it.
+- **The package `porelo-matrix-homeserver` installs it as a systemd user unit, disabled.** The homeserver's account
+  enables it once the gate is prepared, as [Preparing the gate](#preparing-the-gate) says. The `.rpm`s install the
+  same way.
+- **With lingering on** for the homeserver's account, the homeserver comes back after a reboot without anybody
+  logging in.
 - **With SELinux enforcing**, podman relabels the registration token's directory for the container, and the account
   still reads it.
 - **The image is pinned by digest** in `homeserver/Dockerfile`; it is about 107 MB and is pulled at the first start.
-- **The first account registered is the server's administrator**: Porelo's own, `@porelo`. It makes the project's
-  room and an account per task, and deactivates a task's account when the task is removed.
+- **The first account registered is the server's administrator**: Porelo's own, `@porelo`, which `gate --prepare`
+  registers. Through it the gate makes and ends a conversation's room, and `expel` deactivates a login's accounts.
 
 ## Settings and data
 
-`$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` name the account's configuration and state folders; where one is not set, it
-is the XDG default in the account's home directory.
+`$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` name the homeserver account's configuration and state folders; where one is
+not set, it is the XDG default in the account's home directory.
 
 | What | Where | Default |
 |---|---|---|
-| Port, on `127.0.0.1` only | `PORELO_MATRIX_PORT` in `$XDG_CONFIG_HOME/porelo/matrix/homeserver.conf` | the first free one from `8008` |
+| Port, on `127.0.0.1` only, published to the container's port `PORELO_MATRIX_INNER_PORT`, which in gate mode is `8009`, where nothing listens | `PORELO_MATRIX_PORT` in `$XDG_CONFIG_HOME/porelo/matrix/homeserver.conf` | `8008` |
+| Gate mode | `PORELO_MATRIX_GATE=1` and `PORELO_MATRIX_INNER_PORT=8009` in the same file, which `gate --prepare` writes | - |
 | Server name, part of every account id; fixed once the database exists | `PORELO_MATRIX_SERVER_NAME` in the same file | `localhost` |
 | Registration token, made on first start, readable by the account alone | `$XDG_CONFIG_HOME/porelo/matrix/tokens/registration-token`; the unit mounts the directory `tokens` | - |
 | Database | the podman volume `porelo-matrix-homeserver` | - |
 | Backups, up to 96, made on `SIGUSR2`, two for each `backup`; the account's alone, since they hold every token and password hash | `$XDG_STATE_HOME/porelo/matrix/backups` | - |
 | Container | `matrix-homeserver`, acted on only by the id in `$XDG_RUNTIME_DIR/porelo-matrix-homeserver.cid` | - |
 | Environment file the unit hands podman, written before every start: empty, or in gate mode the homeserver's private socket | `tls.env` beside `homeserver.conf` | - |
+| The gate's administrator token and login tokens | `gate/` beside `homeserver.conf` | - |
+| Expelled logins | `expelled-logins/` beside `homeserver.conf` | - |
 
-- **The container is acted on by its id, never by its name.** The unit and `clear` stop and remove the container by
+- **The container is acted on by its id, never by its name.** The unit stops and removes the container by
   the id podman gave the unit. A container somebody else named `matrix-homeserver` is neither replaced nor removed:
   the unit's start fails and the journal says the name is in use.
 
@@ -51,39 +56,23 @@ is the XDG default in the account's home directory.
 
 ## Resetting it
 
-### What `porelo clear` removes
-
-The transport's `clear` stops and disables the unit and removes:
-
-- its container, its database and its backups;
-- `homeserver.conf`, the registration token and `tls.env`;
-- the poll positions and `expelled-logins`;
-- the gate's `gate/` (its administrator's token and login tokens) and its socket directory under `$XDG_RUNTIME_DIR`.
-
-Porelo removes its own entries beside it. The package stays.
-
-### By hand
-
-While any part of an old database is left, the transport stops and says the homeserver "was reset". Starting from
-an empty database takes three steps:
+The transport clears no homeserver. Starting from an empty database takes three steps, as the homeserver's account:
 
 1. `systemctl --user stop porelo-matrix-homeserver` and `podman volume rm porelo-matrix-homeserver`;
-2. what Porelo keeps of the transport: `porelo vault remove transport/matrix/account` and
-   `porelo vault remove transport/matrix/project/<project>` for each project;
-3. the transport's state: `rm -r "$XDG_STATE_HOME/porelo/transports/matrix"`, with the folder written out where the
-   variable is not set.
+2. the gate's files of the old database: `$XDG_CONFIG_HOME/porelo/matrix/expelled-logins` and
+   `$XDG_CONFIG_HOME/porelo/matrix/gate`;
+3. `systemctl --user start porelo-matrix-homeserver`, then `gate --prepare` once the homeserver is up: until then
+   the gate holds no administrator token of the new database and refuses every registration and sign-in.
 
-- **`tokens/registration-token` and `homeserver.conf` stay.** The next task start registers `@porelo` again.
-- **A host behind its gate** also removes `$XDG_CONFIG_HOME/porelo/matrix/expelled-logins` and
-  `$XDG_CONFIG_HOME/porelo/matrix/gate` when its database is reset, and runs `gate --prepare` again once the
-  homeserver is up: until then the gate holds the old database's administrator token and refuses every registration
-  and sign-in.
+- **`tokens/registration-token` and `homeserver.conf` stay.** `gate --prepare` registers `@porelo` again.
+- **What each person's Porelo kept belongs to the old database**, and their conversations are set up again.
 
 ## Onto another machine
 
-`backup <dir>` and `restore <dir>` ([the contract](transport.md#keeping-the-conversation)) carry the conversation
-over: `backup` on the old machine while the homeserver runs, `restore` on the new one before the first task start,
-then that start's `setup` takes the room back. Media are not in a backup.
+`backup <dir>` and `restore <dir>` ([the contract](transport.md#keeping-the-conversation)) carry the conversations
+over, as the homeserver's account: `backup` on the old machine while the homeserver runs, `restore` on the new one
+before the homeserver's first start. The gate's `gate/admin-token` is not in the copy and comes over beside it, mode
+0600, before the gate is prepared there. Media are not in a backup.
 
 ## Logins on the host's homeserver
 
@@ -110,7 +99,7 @@ administrator token among the secrets on stdin: behind the gate, the token in `g
   nothing left to expel. An unknown login is left available.
 - **After it:** the gate refuses registrations for an expelled login; the person returns under a new login.
 - **Locking is not expelling.** Locking a login or one project's access deactivates nothing: the gate refuses a locked
-  login, and the host's `keep-room` takes a person it no longer names out of the project's room.
+  login.
 
 ## The host's homeserver behind its gate
 
@@ -140,44 +129,21 @@ A host shared by several people runs the homeserver as an account of its own.
    `"administrator":true`; repeating preparation retains the account and token.
 
 - **If `@porelo` already exists without an accepted token**, preparation exits 78: restore the original token to
-  `gate/admin-token` with mode 0600 and repeat preparation. Without `--adopt` it never resets that account's password.
-
-### Adopting a homeserver that already stands
-
-A homeserver of this package that already runs in a person's own account gets the gate with
-`gate --prepare --adopt`, in the same three steps, run as that account with its `HOME` and `XDG_RUNTIME_DIR`. Its
-accounts, rooms, server name and sessions stay.
-
-- **The gate's administrator session:** where `@porelo` exists and `gate/admin-token` holds no accepted token, the
-  command stops the unit, sets `@porelo` a new random password in one run of the account's own homeserver, starts the
-  unit and signs in once more over the private socket. It logs no other session out, so the token Porelo holds stays
-  valid; Porelo never keeps that account's password. With an accepted token it changes nothing.
-- **Who can run it:** only the account the homeserver runs as, through its own user session and podman. Nothing in the
-  gate or on the network reaches it. The password goes to the run through its environment and is kept nowhere; the
-  token is written to `gate/admin-token`, mode 0600, alone.
-- **The loopback port stays open beside the gate:** it writes `PORELO_MATRIX_INNER_PORT=8008`, since the projects
-  already there have accounts without a login in their names, which the gate refuses. Every local account reaches the
-  homeserver on that port without the gate, as before, and an account somebody else already has there stays usable.
-  What the gate refuses is open there: a login outside `porelo-people`, an expelled login, a name that is not the
-  caller's, and a project's alias. The answer names the port as `openPort`, and stderr says the same.
-- **While the port is open, the gate admits the homeserver's own account alone**; every other login gets 403, so
-  nobody gets an account through the gate and uses it past the gate.
-- **An adopted homeserver stays adopted** until the two lines below are gone: a later `gate --prepare` without the flag
-  leaves the port open too. A homeserver that is behind its gate already, its port closed, is refused (78) unchanged.
-- **Cut off halfway**, the same command finishes it: it starts a homeserver left stopped and makes the session anew.
-- **An earlier transport** ends the command with 64 and changes nothing.
-
-To take the gate off, stop its system socket first; then, as that account: stop `porelo-matrix-hold.service` if it
-runs, delete the lines `PORELO_MATRIX_GATE` and `PORELO_MATRIX_INNER_PORT` from `homeserver.conf`, restart the
-homeserver's unit and remove `gate/`. The homeserver then runs as before the gate.
+  `gate/admin-token` with mode 0600 and repeat preparation. It never resets that account's password.
+- **A `homeserver.conf` that leaves the loopback port open beside the gate** (`PORELO_MATRIX_INNER_PORT=8008`, or gate
+  mode with no inner port) reaches the homeserver past every rule of the gate. While it is open, the verbs in the
+  homeserver's account, `expel` and `hold` end 78 in gate mode, and the gate forbids every caller (403). `gate
+  --prepare` closes it in the file and leaves `gate/port-closing`, since the running homeserver still publishes the
+  port it started with: it stays open for all of these until the homeserver's unit starts again, whose step before
+  the start removes that file. Rooms, accounts and the administrator's token stay.
 
 ### The homeserver's private socket
 
 - **Before every start**, `homeserver-token` creates `$XDG_RUNTIME_DIR/porelo-matrix-gate` with mode 0700. The unit
   mounts it at `/gate`; in gate mode `tls.env` sets `TUWUNEL_UNIX_SOCKET_PATH=/gate/homeserver.sock` and
   `TUWUNEL_UNIX_SOCKET_PERMS=600`.
-- **No host TCP port reaches that homeserver**, unless it was adopted: the container's TCP listener stays on 8008,
-  while the host port forwards to unused container port 8009.
+- **No host TCP port reaches that homeserver:** the container's TCP listener stays on 8008, while the host port
+  forwards to unused container port 8009.
 - **The gate verifies** the private directory and socket's ownership before sending credentials to it. Its own
   homeserver calls use the transport's Unix-socket HTTP client.
 
@@ -198,12 +164,10 @@ being taken out while the homeserver keeps conversation rooms.
 
 - **The unit:** `porelo-matrix-hold.service`, a user unit in the homeserver's package, pulled in by
   `porelo-matrix-homeserver.service` (`Wants=`) and skipped by `ExecCondition=` (`adapter hold --gate-only`) unless
-  the account's `homeserver.conf` is in gate mode, so an account's own homeserver starts none; a `homeserver.conf`
+  the account's `homeserver.conf` is in gate mode, so an account not in gate mode starts none; a `homeserver.conf`
   it cannot read fails the unit instead of skipping it. It runs
   `porelo-message-transport-matrix hold`, restarts after 2 seconds whenever it ends, and is not bound to the
   homeserver: rooms stay in the volume while the homeserver is down.
-- **An adopted homeserver is not held:** it and its rooms stay when the feature is taken out, so the unit is skipped
-  there, and no verb asks a holder.
 - **What it holds:** a shared `flock` on `/run/porelo-features/matrix.lock` with one record in
   `/run/porelo-features/matrix.d/`, holder `porelo-message-transport-matrix`, whose reason counts the rooms
   (`keeps 2 conversation rooms`) and never names one.
@@ -214,7 +178,7 @@ being taken out while the homeserver keeps conversation rooms.
   a removal out, the record only says why.
 - **Counting:** every 60 seconds (`limits.polling`), and when a verb wakes it on
   `$XDG_RUNTIME_DIR/porelo-matrix-hold/hold.sock` (directory 0700, the account's alone) with one line: `hold` (hold
-  now, before a room is made), `recount`, or `cleared` (the whole homeserver was cleared: no room is left). It answers
+  now, before a room is made or brought back) or `recount`. It answers
   one JSON line, `{"rooms": <n>, "held": <bool>}`, or with `error`.
 - **Stopped** (SIGTERM), it removes its record and lets the lock go; a removal that must go on while rooms stand
   stops it first, which is the operator's decision.
@@ -253,15 +217,17 @@ an SSH forward.
 
 - **Clients see SSO named “Your login on this host” and token login.** Password login is accepted but not listed: the
   transport's accounts sign in with theirs, and nobody knows a person account's.
-- **SSO creates the person's `@<login>` account if missing**, under the same lock `keep-room` names accounts under,
-  and an account made meanwhile counts as there.
+- **SSO creates the person's `@<login>` account if missing**, under the gate's lock for making accounts, and an
+  account made meanwhile counts as there.
 - **The gate token:** SSO redirects to the client with a gate token valid for two minutes, usable once by that host
   login alone. Only its SHA-256, login and expiry are kept, under `gate/login-tokens/` with mode 0600.
-- **The token goes only to the homeserver's own clients:** Element Desktop's callback `element://vector/…`, or an
-  `http` page at the forward the request came in on, its `Host`, which the gate itself does not serve. What follows
-  the address's first `#` may hold a further one, as Element writes a room's alias (`#/room/#porelo-…`).
+- **The token goes only to the homeserver's own clients:** Element Desktop's callback `element://vector/…`, an
+  `http` page at the forward the request came in on, its `Host`, which the gate itself does not serve, or a listener
+  on the person's computer at `http://localhost:<port>` or `http://127.0.0.1:<port>` on any port, where clients such
+  as Nheko and FluffyChat receive it. What follows the address's first `#` may hold a further one, as Element writes a
+  room's alias (`#/room/#porelo-…`).
 - **Refused with 400, issuing no token:**
-  - a redirect anywhere else, among them a client listening on a loopback port of its own, as some desktop clients do;
+  - a redirect anywhere else;
   - a request that carries an `Origin`: a sign-in is a navigation, and a page that fetches it could read where it was
     sent;
   - a navigation whose `Sec-Fetch-Site` is other than `none` or `same-origin`, before any account is made: another
@@ -291,8 +257,8 @@ an SSH forward.
   refused with 403. The gate takes the ssh peer's login as who asks, so a page elsewhere, or on another local site such
   as the forge's web through the same tunnel, could otherwise read a sign-in answer or register a name of the
   person's and read its token.
-- **Room aliases `porelo-<project>` are reserved:** no client makes or takes one, and the host's helper keeps a
-  project's room as the administrator (see [the transport](transport.md)).
+- **Room aliases starting `porelo-` are reserved:** no client makes or takes one; the gate makes a conversation's
+  room under its alias as the administrator.
 - **A conversation's room is made and closed by the gate itself**, on `POST
   /_matrix/client/unstable/org.fuin.porelo/conversation/open` and `…/close` with `{"project","conversation"}`, for
   `@porelo.<login>`'s own token alone (403 otherwise). It invites only the caller's `@<login>` and `@porelo.<login>`,

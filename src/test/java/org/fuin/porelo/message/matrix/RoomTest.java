@@ -30,11 +30,11 @@ class RoomTest {
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         final VaultCredential room = new VaultCredential(helper);
         if (bytes == 65_536) {
-            assertThat(room.token("agent", 8123, Map.of(), new PrintStream(err)))
+            assertThat(room.token("agent", Map.of(), new PrintStream(err)))
                     .as("an answer exactly at the byte limit yields its credential")
                     .isEqualTo(token);
         } else {
-            assertThatThrownBy(() -> room.token("agent", 8123, Map.of(), new PrintStream(err)))
+            assertThatThrownBy(() -> room.token("agent", Map.of(), new PrintStream(err)))
                     .as("one excess byte is a private credential refusal")
                     .isInstanceOfSatisfying(
                             Failure.class,
@@ -159,7 +159,7 @@ class RoomTest {
     @Test
     void theFirstEmptyLineEndsTheCredentialAnswer() throws Exception {
         final Path helper = script("cat >/dev/null\nprintf 'password=fixture-value\\n\\n\\377'\n");
-        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", Map.of(), System.err))
                 .as("trailing bytes are outside the credential response")
                 .isEqualTo("fixture-value");
     }
@@ -171,7 +171,7 @@ class RoomTest {
                 script(
                         "cat >/dev/null\n/bin/dd if=/dev/zero bs=1024 count=128 >&2 2>/dev/null\nprintf 'password=fixture-value\\n'\n");
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
-        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), new PrintStream(err)))
+        assertThat(new VaultCredential(helper).token("agent", Map.of(), new PrintStream(err)))
                 .as("stderr overflow does not block a valid answer")
                 .isEqualTo("fixture-value");
         assertThat(err.size()).as("only the first 64 KiB of stderr is passed on").isEqualTo(65_536);
@@ -268,10 +268,10 @@ class RoomTest {
                 IFS= read -r protocol
                 IFS= read -r host
                 IFS= read -r blank
-                test "$protocol" = protocol=http && test "$host" = host=127.0.0.1:8123 && test -z "$blank" || exit 10
+                test "$protocol" = protocol=http && test "$host" = host=localhost && test -z "$blank" || exit 10
                 printf 'username=x-access-token\npassword=fixture-value\n'
                 """);
-        assertThat(new VaultCredential(helper).token("agent core", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent core", Map.of(), System.err))
                 .as("the password field alone is the token")
                 .isEqualTo("fixture-value");
     }
@@ -289,10 +289,7 @@ class RoomTest {
             })
     void malformedHelperAnswersNeverReachAnException(final String answer) throws Exception {
         final Path helper = script("cat >/dev/null\nprintf '%s' '" + answer + "'\n");
-        assertThatThrownBy(
-                        () ->
-                                new VaultCredential(helper)
-                                        .token("agent", 8123, Map.of(), System.err))
+        assertThatThrownBy(() -> new VaultCredential(helper).token("agent", Map.of(), System.err))
                 .as("untrusted helper output cannot become a diagnostic")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -323,7 +320,7 @@ class RoomTest {
         assertThatThrownBy(
                         () ->
                                 new VaultCredential(helper)
-                                        .token("agent", 8123, Map.of(), new PrintStream(err)))
+                                        .token("agent", Map.of(), new PrintStream(err)))
                 .as("a shut vault or nonzero helper exit stops the room")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -350,7 +347,10 @@ class RoomTest {
         return helper;
     }
 
-    /** Uses only the fake server's local configuration and a pipe credential fixture. */
+    /** The homeserver a room command reaches: the fake server a test started. */
+    private java.net.URI homeserver = java.net.URI.create("unix:/nonexistent/client.sock");
+
+    /** Points the room at the fake server, with a pipe credential fixture. */
     private Map<String, String> conversationEnvironment(final FakeHomeserver server)
             throws Exception {
         final Map<String, String> env =
@@ -359,11 +359,7 @@ class RoomTest {
                         dir.resolve("config").toString(),
                         "XDG_STATE_HOME",
                         dir.resolve("state").toString());
-        final Path config =
-                Files.createDirectories(HomeserverConf.directory(env)).resolve("homeserver.conf");
-        Files.writeString(
-                config,
-                HomeserverConf.PORT + "=" + java.net.URI.create(server.url()).getPort() + "\n");
+        homeserver = java.net.URI.create(server.url());
         script("cat >/dev/null\nprintf 'password=fixture-value\\n'\n");
         return env;
     }
@@ -392,7 +388,7 @@ class RoomTest {
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         int exit = Exit.OK;
         try {
-            new Room(dir.resolve("helper"))
+            new Room(dir.resolve("helper"), homeserver)
                     .run(command, env, new PrintStream(out), new PrintStream(err));
         } catch (final Failure failure) {
             exit = Main.reportFailure("room", failure, new PrintStream(err));
@@ -498,7 +494,6 @@ class RoomTest {
                 new VaultCredential(Path.of(args[0]))
                         .token(
                                 "agent",
-                                8123,
                                 args.length > 1
                                         ? Map.of("EXPECTED_MARKER", "supplied")
                                         : System.getenv(),
@@ -516,44 +511,38 @@ class RoomTest {
         }
     }
 
-    /** Harm guarded: wrong port bounds prevent vault-backed room access. */
-    @ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"0, false", "65535, true"})
-    void localPortBoundariesAreCheckedBeforeCredentials(final int port, final boolean accepted)
-            throws Exception {
-        final Map<String, String> env = Map.of("XDG_CONFIG_HOME", dir.toString());
-        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
-        Files.createDirectories(conf.getParent());
-        Files.writeString(conf, HomeserverConf.PORT + "=" + port + "\n");
+    /** Harm guarded: a room command reaches for the vault where no homeserver is installed. */
+    @Test
+    void aMissingClientSocketIsRefusedBeforeCredentials() throws Exception {
         final Path helper =
                 script("cat >/dev/null\nprintf 'fixture helper reached\\n' >&2\nexit 4\n");
         final ByteArrayOutputStream err = new ByteArrayOutputStream();
         assertThatThrownBy(
                         () ->
-                                new Room(helper)
+                                new Room(
+                                                helper,
+                                                java.net.URI.create(
+                                                        "unix:" + dir.resolve("absent.sock")))
                                         .run(
                                                 List.of(
                                                         "read", "--entry", "agent", "--room",
                                                         "!room"),
-                                                env,
+                                                Map.of(),
                                                 System.out,
                                                 new PrintStream(err)))
                 .isInstanceOfSatisfying(
                         Failure.class,
                         failure -> {
                             assertThat(failure.exitCode())
-                                    .as("port or credential configuration refusal")
+                                    .as("a missing homeserver is configuration")
                                     .isEqualTo(Exit.CONFIG);
                             assertThat(failure.getMessage())
-                                    .as("the failure identifies which boundary was reached")
-                                    .contains(
-                                            accepted
-                                                    ? "cannot read vault entry"
-                                                    : "must name a port");
+                                    .as("the socket is named")
+                                    .contains(dir.resolve("absent.sock") + " is not there");
                         });
-        assertThat(err.toString(StandardCharsets.UTF_8).contains("fixture helper reached"))
-                .as("only an accepted port reaches the vault helper")
-                .isEqualTo(accepted);
+        assertThat(err.toString(StandardCharsets.UTF_8))
+                .as("the vault helper is never reached")
+                .doesNotContain("fixture helper reached");
     }
 
     /** Harm guarded: a valid credential extension locks out the account. */
@@ -561,7 +550,7 @@ class RoomTest {
     void aOneCharacterExtensionFieldDoesNotDiscardThePassword() throws Exception {
         final Path helper =
                 script("cat >/dev/null\nprintf 'x=extension\\npassword=fixture-value\\n'\n");
-        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", Map.of(), System.err))
                 .as("unknown nonempty keys are permitted by the credential protocol")
                 .isEqualTo("fixture-value");
     }
@@ -572,7 +561,7 @@ class RoomTest {
         final Path helper =
                 script(
                         "cat >/dev/null\nprintf 'username=fixture-user\\r\\npassword=fixture-value\\r\\n\\r\\n\\377'\n");
-        assertThat(new VaultCredential(helper).token("agent", 8123, Map.of(), System.err))
+        assertThat(new VaultCredential(helper).token("agent", Map.of(), System.err))
                 .as("CRLF terminates the answer before invalid trailing bytes")
                 .isEqualTo("fixture-value");
     }
@@ -582,10 +571,7 @@ class RoomTest {
     void aNulByteDoesNotActAsEndOfFile() throws Exception {
         final Path helper =
                 script("cat >/dev/null\nprintf 'password=fixture-value\\n\\000broken\\n'\n");
-        assertThatThrownBy(
-                        () ->
-                                new VaultCredential(helper)
-                                        .token("agent", 8123, Map.of(), System.err))
+        assertThatThrownBy(() -> new VaultCredential(helper).token("agent", Map.of(), System.err))
                 .isInstanceOfSatisfying(
                         Failure.class,
                         failure -> {
@@ -638,16 +624,14 @@ class RoomTest {
     void aRoomIdAtItsUtf8LimitReachesTheCredentialCheck() throws Exception {
         final String id = "!" + "é".repeat(127);
         final Map<String, String> env = Map.of("XDG_CONFIG_HOME", dir.toString());
-        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
-        Files.createDirectories(conf.getParent());
-        Files.writeString(conf, HomeserverConf.PORT + "=8123\n");
+        final Path socket = Files.writeString(dir.resolve("client.sock"), "");
         final Path helper = script("cat >/dev/null\nexit 4\n");
         assertThat(id.getBytes(StandardCharsets.UTF_8))
                 .as("fixture occupies the complete byte limit")
                 .hasSize(255);
         assertThatThrownBy(
                         () ->
-                                new Room(helper)
+                                new Room(helper, java.net.URI.create("unix:" + socket))
                                         .run(
                                                 List.of("read", "--entry", "agent", "--room", id),
                                                 env,
@@ -736,7 +720,7 @@ class RoomTest {
 
             assertThatThrownBy(
                             () ->
-                                    new Room(dir.resolve("helper"))
+                                    new Room(dir.resolve("helper"), homeserver)
                                             .run(
                                                     List.of(
                                                             "read", "--entry", "agent", "--room",

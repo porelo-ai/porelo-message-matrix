@@ -18,14 +18,14 @@ class SetupServiceTest {
     /** What the verb's service answers, written as the entry point prints it. */
     private String out(final String settings, final Map<String, String> env, final String... args)
             throws Failure {
-        return LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+        return LifecycleServices.out(settings, env, args);
     }
 
     /** The reason a person reads, so a refusal is told from another that answers the same code. */
     private String reason(
             final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return "";
         } catch (final Failure failure) {
             return failure.exitCode() + " " + failure.getMessage();
@@ -34,7 +34,7 @@ class SetupServiceTest {
 
     private int exit(final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return Exit.OK;
         } catch (final Failure failure) {
             return failure.exitCode();
@@ -92,48 +92,35 @@ class SetupServiceTest {
         }
     }
 
-    /** Harm guarded: a project's room is looked for in a room the settings name elsewhere. */
+    /** Harm guarded: a room in the settings is taken for the conversation's, or ignored. */
     @Test
     @org.junit.jupiter.api.DisplayName("setup with a room in the settings is refused")
-    void setupWithARoomButNoHomeserverIsRefused() {
-        assertThat(reason("{\"room\":\"#p:example.org\"}", account(), "setup", "--project", "demo"))
+    void setupWithARoomInTheSettingsIsRefused() {
+        assertThat(
+                        reason(
+                                "{\"room\":\"#p:example.org\"}",
+                                account(),
+                                "setup",
+                                "--project",
+                                "demo",
+                                "--conversation",
+                                "c"))
                 .startsWith(Exit.CONFIG + " ");
     }
 
     /**
-     * Harm guarded: setup with no conversation sends the tokens Porelo kept from the machine's gate
-     * to the account's own homeserver, or starts it for them.
+     * Harm guarded: setup with no conversation makes a project's room, or starts a homeserver of
+     * the account's own for it.
      */
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"http://gate.localhost:1", "unix:/run/gate-sample/client.sock"})
+    @Test
     @org.junit.jupiter.api.DisplayName(
-            "setup with no conversation where the kept homeserver is the gate ends 78, starting nothing")
-    void setupOnAKeptGateNeedsAConversation(final String kept) {
-        final List<String> calls = new java.util.ArrayList<>();
-        final Unit recording =
-                (Unit)
-                        java.lang.reflect.Proxy.newProxyInstance(
-                                Unit.class.getClassLoader(),
-                                new Class<?>[] {Unit.class},
-                                (proxy, method, args) -> {
-                                    calls.add(method.getName());
-                                    throw new IllegalStateException("no unit is asked");
-                                });
+            "setup with no conversation is a usage error, before anything is read")
+    void setupNeedsAConversation() {
         final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.HOMESERVER, kept);
+        env.put(Config.HOMESERVER, "unix:/run/gate-sample/client.sock");
         env.put(Config.ADMIN_TOKEN, "admin-token");
-        String reason;
-        try {
-            LifecycleServices.out("{}", env, recording, "setup", "--project", "demo");
-            reason = "";
-        } catch (final Failure failure) {
-            reason = failure.exitCode() + " " + failure.getMessage();
-        } catch (final RuntimeException ex) {
-            reason = ex.toString();
-        }
 
-        assertThat(reason).startsWith(Exit.CONFIG + " ").contains("serves only a conversation");
-        assertThat(calls).as("no homeserver is looked at or started").isEmpty();
+        assertThat(reason("{}", env, "setup", "--project", "demo"))
+                .startsWith(Exit.USAGE + " usage: setup --project <project> --conversation <name>");
     }
 }

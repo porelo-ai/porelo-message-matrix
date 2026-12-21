@@ -3,11 +3,21 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.Channels;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +37,9 @@ class MatrixFeatureTest {
                 Files.createDirectories(dir.resolve("config").resolve("porelo").resolve("matrix"));
         Files.writeString(
                 config.resolve("homeserver.conf"),
-                gate ? "PORELO_MATRIX_GATE=1\n" : "PORELO_MATRIX_PORT=8008\n");
+                gate
+                        ? "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8009\n"
+                        : "PORELO_MATRIX_PORT=8008\n");
         final Path runtime = Files.createDirectories(dir.resolve("run"));
         final Map<String, String> env = new HashMap<>();
         env.put("HOME", dir.toString());
@@ -43,24 +55,11 @@ class MatrixFeatureTest {
     void theGuardedVerbsAreTheOnesThatReachTheHomeserver() {
         assertThat(MatrixFeature.GUARDED)
                 .containsExactlyInAnyOrder(
-                        "setup",
-                        "enroll",
-                        "retire",
-                        "join",
-                        "part",
-                        "clear",
-                        "members",
-                        "close",
-                        "expel",
-                        "keep-room",
-                        "drop-room",
-                        "backup",
-                        "restore");
+                        "setup", "enroll", "retire", "join", "part", "clear", "members", "close",
+                        "expel", "backup", "restore");
         assertThat(MatrixFeature.HOLD_FIRST)
-                .as("the verbs that can make a room or bring rooms back")
-                .containsExactlyInAnyOrder("keep-room", "restore");
-        assertThat(MatrixFeature.RECOUNT_AFTER)
-                .containsExactlyInAnyOrder("keep-room", "drop-room", "restore", "clear");
+                .as("the verbs that bring rooms back")
+                .containsExactly("restore");
     }
 
     @Test
@@ -107,7 +106,7 @@ class MatrixFeatureTest {
     void noLockIsNotInstalled() throws Exception {
         final Map<String, String> env = gated(true);
 
-        assertThatThrownBy(() -> MatrixFeature.guard("keep-room", env))
+        assertThatThrownBy(() -> MatrixFeature.guard("setup", env))
                 .isInstanceOfSatisfying(
                         Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69));
     }
@@ -125,13 +124,146 @@ class MatrixFeatureTest {
 
     @Test
     @DisplayName(
-            "A verb that can make a room does not start when no holder answers: 69, nothing changed")
+            "A verb that brings rooms back does not start when no holder answers: 69, nothing changed")
     void noHolderNoRoom() throws Exception {
         final Map<String, String> env = gated(true);
 
-        assertThatThrownBy(() -> MatrixFeature.before("keep-room", env))
+        assertThatThrownBy(() -> MatrixFeature.before("restore", env))
                 .isInstanceOfSatisfying(
                         Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69))
                 .hasMessageContaining("holder does not answer");
+        assertThatThrownBy(() -> MatrixFeature.hold(env))
+                .as("nor is a conversation's room made")
+                .isInstanceOfSatisfying(
+                        Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69));
+    }
+
+    /** Harm guarded: a conversation's room is made while nothing holds the feature. */
+    @Test
+    @DisplayName("Behind the gate, a room is made only once the holder says it holds")
+    void aRoomIsMadeOnlyOnceTheHolderHolds() throws Exception {
+        final Map<String, String> env = gated(true);
+        try (StandInHolder holder = new StandInHolder(env, "{\"held\":true}")) {
+            MatrixFeature.hold(env);
+
+            assertThat(holder.requests()).as("asked to hold").containsExactly("hold");
+        }
+    }
+
+    /** Harm guarded: a restore brings rooms back that nothing holds. */
+    @Test
+    @DisplayName("A restore asks the holder to hold before it changes anything")
+    void aRestoreIsHeldFirst() throws Exception {
+        final Map<String, String> env = gated(true);
+        try (StandInHolder holder = new StandInHolder(env, "{\"held\":true}")) {
+            MatrixFeature.before("restore", env);
+            MatrixFeature.before("setup", env);
+
+            assertThat(holder.requests())
+                    .as("restore asks once, setup not at all")
+                    .containsExactly("hold");
+        }
+    }
+
+    /** Harm guarded: a room is made on a holder's answer that it does not hold. */
+    @Test
+    @DisplayName("A holder that answers it does not hold refuses the room with its reason: 69")
+    void aHolderThatDoesNotHoldRefusesTheRoom() throws Exception {
+        final Map<String, String> env = gated(true);
+        final String refused = "{\"held\":false,\"error\":\"matrix is being taken out\"}";
+        try (StandInHolder holder = new StandInHolder(env, refused)) {
+            assertThatThrownBy(() -> MatrixFeature.hold(env))
+                    .isInstanceOfSatisfying(
+                            Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69))
+                    .hasMessageContaining("does not hold matrix")
+                    .hasMessageContaining("matrix is being taken out")
+                    .hasMessageContaining("nothing was changed");
+            assertThat(holder.requests()).containsExactly("hold");
+        }
+    }
+
+    /**
+     * Harm guarded: an account with no homeserver behind the gate waits for a holder it has not.
+     */
+    @Test
+    @DisplayName("Where no homeserver stands behind the gate, no holder is asked")
+    void withoutTheGateNoHolderIsAsked() throws Exception {
+        final Map<String, String> env = gated(false);
+
+        // No holder listens: asking one would fail with 69.
+        MatrixFeature.hold(env);
+        MatrixFeature.before("restore", env);
+    }
+
+    /**
+     * Harm guarded: a verb holds the feature and acts on a homeserver that every local account
+     * reaches past the gate over the loopback port left open beside it.
+     */
+    @Test
+    @DisplayName("Where the gate leaves the loopback port open, a guarded verb is refused: 78")
+    void anOpenPortRefusesTheVerb() throws Exception {
+        final Map<String, String> env = gated(true);
+        Files.writeString(
+                HomeserverConf.directory(env).resolve("homeserver.conf"),
+                "PORELO_MATRIX_GATE=1\nPORELO_MATRIX_INNER_PORT=8008\n");
+        Files.createFile(dir.resolve("matrix.lock"));
+
+        for (final String verb : List.of("setup", "restore")) {
+            assertThatThrownBy(() -> MatrixFeature.guard(verb, env))
+                    .as(verb)
+                    .isInstanceOfSatisfying(
+                            Failure.class, f -> assertThat(f.exitCode()).as("78").isEqualTo(78))
+                    .hasMessage(Expel.OPEN_PORT);
+        }
+        assertThatThrownBy(() -> MatrixFeature.hold(env))
+                .isInstanceOfSatisfying(
+                        Failure.class, f -> assertThat(f.exitCode()).as("78").isEqualTo(78));
+    }
+
+    /**
+     * A holder on the socket {@link Hold#socket} names: answers each request with {@code answer}
+     * and keeps the requests it read.
+     */
+    private static final class StandInHolder implements AutoCloseable {
+        private final ServerSocketChannel server;
+        private final List<String> requests = new CopyOnWriteArrayList<>();
+        private final Thread worker;
+
+        StandInHolder(final Map<String, String> env, final String answer) throws Exception {
+            final Path socket = Hold.socket(env);
+            Files.createDirectories(socket.getParent());
+            server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
+            server.bind(UnixDomainSocketAddress.of(socket));
+            worker = Thread.ofVirtual().start(() -> serve(answer));
+        }
+
+        private void serve(final String answer) {
+            try {
+                for (; ; ) {
+                    try (SocketChannel connection = server.accept()) {
+                        final BufferedReader in =
+                                new BufferedReader(
+                                        new InputStreamReader(
+                                                Channels.newInputStream(connection),
+                                                StandardCharsets.UTF_8));
+                        requests.add(String.valueOf(in.readLine()));
+                        Channels.newOutputStream(connection)
+                                .write((answer + "\n").getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (final IOException closed) {
+                // Closed at the test's end.
+            }
+        }
+
+        List<String> requests() {
+            return requests;
+        }
+
+        @Override
+        public void close() throws Exception {
+            server.close();
+            worker.join(5_000);
+        }
     }
 }

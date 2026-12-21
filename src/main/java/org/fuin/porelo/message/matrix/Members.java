@@ -10,8 +10,8 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Who is in a project's room, as {@code members} answers it: each joined or invited account with
- * the name the room shows for it and what it is, read from its id alone.
+ * Who is in a conversation's room, as {@code members} answers it: each joined or invited account
+ * with the name the room shows for it and what it is, read from its id alone.
  */
 final class Members {
 
@@ -37,14 +37,14 @@ final class Members {
     private Members() {}
 
     /**
-     * The answer for {@code project}'s room on {@code server}, from its member events; {@code
-     * login} is the caller's in a conversation, {@code null} on the account's own homeserver.
+     * The answer for {@code project}'s conversation room on {@code server}, from its member events;
+     * {@code login} is the caller's.
      */
     static MembersService.Answer answer(
             final String alias,
             final String project,
             final String server,
-            final @Nullable String login,
+            final String login,
             final List<JsonNode> events) {
         final Map<String, Member> members = new LinkedHashMap<>();
         for (final JsonNode event : events) {
@@ -67,7 +67,7 @@ final class Members {
                             id,
                             shown(id, event.path("content").path("displayname").asText("")),
                             state,
-                            kind(id, project, server, login != null)));
+                            kind(id, project, server)));
         }
         final List<Member> ordered = new ArrayList<>(members.values());
         ordered.sort(
@@ -100,8 +100,7 @@ final class Members {
     }
 
     /** What an account is, read from its id: helpers first, so none passes for a task or person. */
-    private static Kind kind(
-            final String id, final String project, final String server, final boolean ofALogin) {
+    private static Kind kind(final String id, final String project, final String server) {
         final int colon = id.indexOf(':');
         if (!server.equals(id.substring(colon + 1))) {
             return new Kind("other", null, null);
@@ -112,24 +111,16 @@ final class Members {
                 || localpart.startsWith("porelo-relay-")) {
             return new Kind("helper", null, null);
         }
-        if (ofALogin) {
-            final int dot = localpart.lastIndexOf('.');
-            if (dot > 0) {
-                final String task = localpart.substring(0, dot);
-                final String owner = localpart.substring(dot + 1);
-                if (task(task, project) && Login.valid(owner)) {
-                    return new Kind("task", task, owner);
-                }
+        final int dot = localpart.lastIndexOf('.');
+        if (dot > 0) {
+            final String task = localpart.substring(0, dot);
+            final String owner = localpart.substring(dot + 1);
+            if (task(task, project) && Login.valid(owner)) {
+                return new Kind("task", task, owner);
             }
-            return Login.person(id, server)
-                    ? new Kind("person", null, null)
-                    : new Kind("other", null, null);
         }
-        if (task(localpart, project)) {
-            return new Kind("task", localpart, null);
-        }
-        // join gives a person a name of the transport's, never one starting so.
-        return named(localpart) && !localpart.startsWith(Administrator.ADMIN)
+        // A person is shown as one only under a name a login can have.
+        return Login.person(id, server) && Login.valid(localpart)
                 ? new Kind("person", null, null)
                 : new Kind("other", null, null);
     }

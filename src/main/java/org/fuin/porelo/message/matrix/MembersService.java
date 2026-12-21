@@ -1,7 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.fuin.porelo.message.matrix.LoginRooms.checkRoom;
-import static org.fuin.porelo.message.matrix.Place.place;
 import static org.fuin.porelo.message.matrix.Place.roomId;
 import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
@@ -10,14 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** {@code members}: who is in the project's room, read only. */
+/** {@code members --conversation}: who is in the conversation's room, read only. */
 final class MembersService {
-
-    /**
-     * What {@code members} is asked: the project, and a login, checked by its rule but unused here.
-     */
-    record Request(String project, @Nullable String login, boolean loopbackOnly)
-            implements Lifecycle.Request {}
 
     /** One member as Porelo shows it: a task and a login only where the id names them. */
     record Row(
@@ -28,53 +21,10 @@ final class MembersService {
             @Nullable String task,
             @Nullable String login) {}
 
-    /** The project's room and who is in it; no room before setup made one. */
+    /** The conversation's room and who is in it; no room before setup made one. */
     record Answer(@Nullable String room, List<Row> members) implements Lifecycle.Answer {}
 
-    private final Held held;
-
-    private final OwnHomeserver home;
-
-    MembersService(final Held held, final OwnHomeserver home) {
-        this.held = held;
-        this.home = home;
-    }
-
-    /** The answer Porelo keeps, for the project and the settings handed on stdin. */
-    Answer answer(final Request request, final Settings settings) throws Failure {
-        return members(request, settings, held, home);
-    }
-
-    /**
-     * Who is in the project's room, read and never changed: on the account's own homeserver as its
-     * administrator in the administrator's own room.
-     */
-    private static Answer members(
-            final Request options,
-            final Settings settings,
-            final Held held,
-            final OwnHomeserver home)
-            throws Failure {
-        final String token = java.util.Objects.requireNonNullElse(held.adminToken(), "").strip();
-        if (token.isEmpty()
-                || java.util.Objects.requireNonNullElse(held.homeserver(), "").isBlank()) {
-            // No setup yet: nobody is in a room that has not been made, nor is its name known.
-            return new Answer(null, List.of());
-        }
-        final Place place = place(held);
-        final String server = AdminRoom.server(place.adminId());
-        final String alias = ProjectRoom.alias(options.project(), server);
-        final JsonNode found =
-                place.admin()
-                        .find("/_matrix/client/v3/directory/room/" + MatrixClient.segment(alias));
-        if (found == null) {
-            return Members.answer(alias, options.project(), server, null, List.of());
-        }
-        final String room =
-                ProjectRoom.ours(place.admin(), place.adminId(), alias, roomId(found, alias));
-        return Members.answer(
-                alias, options.project(), server, null, memberEvents(place.admin(), room));
-    }
+    private MembersService() {}
 
     /** Who is in the room {@code configuredRoom} names, which must hold {@code relay}. */
     static Answer membersIn(

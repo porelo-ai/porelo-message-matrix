@@ -20,9 +20,9 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * The account's user session, as the verb was given it: {@code systemctl --user} and podman reach
- * the account's own homeserver through it, so they start from the verb's environment alone, never
- * the one this process inherited. A verb given no session reaches no unit, which keeps a test that
- * runs a verb from stopping the machine's own homeserver.
+ * the machine's homeserver through it, in its homeserver account, so they start from the verb's
+ * environment alone, never the one this process inherited. A verb given no session reaches no unit,
+ * which keeps a test that runs a verb from stopping the machine's own homeserver.
  */
 final class UserSession {
 
@@ -64,7 +64,7 @@ final class UserSession {
         if (runtime == null || runtime.isBlank() || !Path.of(runtime).isAbsolute()) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the account's own homeserver needs the account's user session:"
+                    "the homeserver's unit needs the account's user session:"
                             + " XDG_RUNTIME_DIR is not set to an absolute path");
         }
         final Map<String, String> environment = new LinkedHashMap<>();

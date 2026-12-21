@@ -24,17 +24,16 @@ class RoomServiceTest {
 
     private Path state;
 
-    /** A service on the stand-in's port, its token handed over as the vault would. */
+    /** A service on the stand-in, its token handed over as the vault would. */
     private RoomService service(final FakeHomeserver server) {
         state = dir.resolve("state");
-        return new RoomService((entry, port) -> "fixture-value", () -> state);
+        return new RoomService(entry -> "fixture-value", () -> state);
     }
 
     private static RoomService.Request request(
             final FakeHomeserver server, final RoomService.Verb verb, final Path file) {
-        final int port =
-                Integer.parseInt(server.url().substring(server.url().lastIndexOf(':') + 1));
-        return new RoomService.Request(verb, "agent", "!room", file, false, port);
+        return new RoomService.Request(
+                verb, "agent", "!room", file, false, java.net.URI.create(server.url()));
     }
 
     /** The lines a run printed, and its failure as the exit code it becomes. */

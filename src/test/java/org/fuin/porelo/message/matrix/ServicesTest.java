@@ -134,18 +134,16 @@ class ServicesTest {
                     "GateService",
                     "HomeserverTokenService",
                     "ExpelService",
-                    "KeepRoomService",
                     "KeepService");
 
     /** What the services share, held to the same rule as a service. */
     private static final List<String> COLLABORATORS =
             List.of(
-                    "OwnHomeserver",
                     "ProjectAccounts",
                     "PollPositions",
                     "Place",
-                    "OptionChecks",
                     "RoomMembership",
+                    "RoomMembers",
                     "LoginRooms");
 
     /**
@@ -364,29 +362,6 @@ class ServicesTest {
                                         .check(CLASSES))
                 .isInstanceOf(AssertionError.class);
         assertThat(commandLineMembers(Main.class)).isNotEmpty();
-    }
-
-    /**
-     * Harm guarded: the homeserver the services take keeps the environment and stderr again, and no
-     * check sees it, because none holds the collaborators or none finds what they keep.
-     */
-    @Test
-    @DisplayName("The checks hold the own homeserver and find the one made from the environment")
-    void theChecksHoldTheOwnHomeserverAndFindItsImplementation() {
-        assertThat(inAService().test(CLASSES.get(OwnHomeserver.class)))
-                .as("the own homeserver held to the rule")
-                .isTrue();
-        assertThatThrownBy(
-                        () ->
-                                reachesTheProcess(
-                                                JavaClass.Predicates.belongToAnyOf(
-                                                        EnvironmentHomeserver.class))
-                                        .check(CLASSES))
-                .as("the rule on the homeserver made from the environment")
-                .isInstanceOf(AssertionError.class);
-        assertThat(commandLineMembers(EnvironmentHomeserver.class))
-                .as("members of the homeserver made from the environment taking the command line")
-                .isNotEmpty();
     }
 
     /** One line for each way of reaching the process; read as bytecode, never run. */

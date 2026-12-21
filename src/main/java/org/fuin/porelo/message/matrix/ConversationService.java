@@ -84,9 +84,9 @@ final class ConversationService {
 
     private final Held held;
 
-    private final OwnHomeserver home;
+    private final StateDirectory home;
 
-    ConversationService(final Held held, final OwnHomeserver home) {
+    ConversationService(final Held held, final StateDirectory home) {
         this.held = held;
         this.home = home;
     }
@@ -292,7 +292,7 @@ final class ConversationService {
             final JsonNode member =
                     at.asLogin()
                             .find(path(other) + "/state/m.room.member/" + MatrixClient.segment(id));
-            if (member == null || !KeepRoom.in(member.path("membership").asText(""))) {
+            if (member == null || !RoomMembers.in(member.path("membership").asText(""))) {
                 continue;
             }
             final String alias = alias(at.asLogin(), other);
@@ -334,11 +334,11 @@ final class ConversationService {
         final String person = Login.name(request.person());
         final Reached at = reached(request.conversation(), settings, login);
         final String room = openRoom(at);
-        final Map<String, String> members = KeepRoom.members(at.asLogin(), path(room));
+        final Map<String, String> members = RoomMembers.members(at.asLogin(), path(room));
         final String id = "@" + person + ":" + at.server();
         for (final String each :
                 List.of(id, "@" + Administrator.ADMIN + "." + person + ":" + at.server())) {
-            if (!KeepRoom.in(members.getOrDefault(each, ""))) {
+            if (!RoomMembers.in(members.getOrDefault(each, ""))) {
                 at.asLogin()
                         .post(
                                 path(room) + "/invite",
@@ -363,16 +363,14 @@ final class ConversationService {
         final String room = resolveRoom(at.asLogin(), at.alias());
         checkRoom(at.asLogin(), at.alias(), room);
         final List<String> removed =
-                KeepRoomService.takeOut(
+                RoomMembers.takeOut(
                         at.asLogin(),
                         path(room),
-                        KeepRoom.members(at.asLogin(), path(room)),
+                        RoomMembers.members(at.asLogin(), path(room)),
                         at.alias(),
                         "Taken out of the conversation",
                         "accounts of " + person,
-                        now ->
-                                KeepRoomService.accounts(
-                                        now, Set.of(person), Set.of(), at.server()));
+                        now -> RoomMembers.accounts(now, Set.of(person), Set.of(), at.server()));
         return removed.isEmpty()
                 ? new PartService.Answer.Absent()
                 : new PartService.Answer.Removed("@" + person + ":" + at.server());
@@ -412,7 +410,7 @@ final class ConversationService {
         final String relay = "@" + conversation.relay(login) + ":" + at.server();
         final ClearReport report = new ClearReport();
         forgetPosition(
-                home.stateDirectory(),
+                home.path(),
                 PositionStore.key(at.nobody().config(), relay),
                 relay,
                 report,

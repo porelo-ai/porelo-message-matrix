@@ -2,47 +2,62 @@ package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.HashMap;
+import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** The {@code retire} verb's use case, called on its service with no stdin or stdout. */
 class RetireServiceTest {
 
-    @org.junit.jupiter.api.io.TempDir private java.nio.file.Path dir;
+    /** The machine's gate, which these tests never reach: each refusal comes before any request. */
+    private static final String GATE = "{\"homeserver\":\"unix:/run/gate-sample/client.sock\"}";
 
-    /**
-     * Harm guarded: retire on the account's own homeserver deactivates a person's account, or the
-     * administrator's, named as the task.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"alice", "porelo", "porelo-relay-demo", "porelo-other-t"})
-    @DisplayName("retire on the own homeserver refuses a name that is no task of the project")
-    void retireRefusesANameThatIsNoTask(final String name) throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final Map<String, String> env = new HashMap<>();
-            env.put("HOME", dir.toString());
-            env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
-            env.put(Config.HOMESERVER, homeserver.url());
-            env.put(Config.ADMIN_TOKEN, "admin-token");
-            try {
-                LifecycleServices.out(
-                        "{}",
-                        env,
-                        new PodmanUnit(Map.of()),
-                        "retire",
-                        "--project",
-                        "demo",
-                        "--task",
-                        name);
-                org.assertj.core.api.Assertions.fail("retired " + name);
-            } catch (final Failure failure) {
-                assertThat(failure.exitCode()).isEqualTo(Exit.CONFIG);
-                assertThat(failure.getMessage()).contains("is not a task name of project demo");
-            }
-            assertThat(homeserver.requests()).as("nothing is asked of the homeserver").isEmpty();
+    @TempDir private Path dir;
+
+    private Map<String, String> account() {
+        return Map.of("HOME", dir.toString(), "XDG_CONFIG_HOME", dir.resolve("config").toString());
+    }
+
+    /** The reason a person reads, so a refusal is told from another that answers the same code. */
+    private String reason(final String settings, final String... args) {
+        try {
+            LifecycleServices.out(settings, account(), args);
+            return "";
+        } catch (final Failure failure) {
+            return failure.exitCode() + " " + failure.getMessage();
         }
+    }
+
+    /** Harm guarded: the verb acts in a project's room, which only a conversation has now. */
+    @Test
+    @DisplayName("retire without a conversation is a usage error, before anything is read")
+    void retireNeedsAConversation() {
+        assertThat(reason(GATE, "retire", "--project", "demo", "--task", "porelo-demo-t"))
+                .startsWith(
+                        Exit.USAGE + " usage: retire --project <project> --conversation <name>");
+    }
+
+    /** Harm guarded: a person's or the machinery's account is retireed as a task of the project. */
+    @ParameterizedTest
+    @ValueSource(strings = {"alice", "porelo", "porelo-relay-demo", "porelo-demo-t."})
+    @DisplayName("retire refuses a name that is no task of the project, asking nothing")
+    void retireRefusesANameThatIsNoTask(final String name) {
+        assertThat(
+                        reason(
+                                GATE,
+                                "retire",
+                                "--project",
+                                "demo",
+                                "--conversation",
+                                "c",
+                                "--task",
+                                name,
+                                "--login",
+                                "alice"))
+                .startsWith(Exit.CONFIG + " '" + name + "' is not a task name of project demo");
     }
 }

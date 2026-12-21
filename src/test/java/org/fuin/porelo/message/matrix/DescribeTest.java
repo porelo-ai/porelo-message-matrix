@@ -147,10 +147,40 @@ class DescribeTest {
     void lifecycleVerbsTakeLogin() {
         for (final String[] args :
                 new String[][] {
-                    {"setup", "--project", "p", "--login", "node-1"},
-                    {"enroll", "--project", "p", "--task", "porelo-p-t", "--login", "node-1"},
-                    {"retire", "--project", "p", "--task", "t", "--login", "node-1"},
-                    {"join", "--project", "p", "--person", "n", "--login", "node-1"},
+                    {"setup", "--project", "p", "--conversation", "c", "--login", "node-1"},
+                    {
+                        "enroll",
+                        "--project",
+                        "p",
+                        "--conversation",
+                        "c",
+                        "--task",
+                        "porelo-p-t",
+                        "--login",
+                        "node-1"
+                    },
+                    {
+                        "retire",
+                        "--project",
+                        "p",
+                        "--conversation",
+                        "c",
+                        "--task",
+                        "t",
+                        "--login",
+                        "node-1"
+                    },
+                    {
+                        "join",
+                        "--project",
+                        "p",
+                        "--conversation",
+                        "c",
+                        "--person",
+                        "n",
+                        "--login",
+                        "node-1"
+                    },
                     {"clear", "--project", "p", "--login", "node-1"}
                 }) {
             final ByteArrayOutputStream err = new ByteArrayOutputStream();
@@ -213,7 +243,16 @@ class DescribeTest {
     void partReachesTheLifecycle() {
         final int exit =
                 Main.run(
-                        new String[] {"part", "--project", "p", "--person", "n", "--loopback-only"},
+                        new String[] {
+                            "part",
+                            "--project",
+                            "p",
+                            "--conversation",
+                            "c",
+                            "--person",
+                            "n",
+                            "--loopback-only"
+                        },
                         Map.of(),
                         new ByteArrayInputStream("{".getBytes(StandardCharsets.UTF_8)),
                         new PrintStream(outBytes, true, StandardCharsets.UTF_8),
@@ -222,26 +261,6 @@ class DescribeTest {
         assertThat(exit)
                 .as("valid part arguments reach the malformed settings")
                 .isEqualTo(Exit.CONFIG);
-    }
-
-    /** Harm guarded: part must never kick or lock a machinery account. */
-    @Test
-    @DisplayName("part refuses a person's name beginning with porelo")
-    void partRefusesAMachineryName() {
-        final int exit =
-                Main.run(
-                        new String[] {"part", "--project", "p", "--person", "porelo-admin"},
-                        Map.of(),
-                        new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
-                        new PrintStream(outBytes, true, StandardCharsets.UTF_8),
-                        new PrintStream(errBytes, true, StandardCharsets.UTF_8));
-
-        assertThat(exit)
-                .as("a machinery name is refused before provisioning")
-                .isEqualTo(Exit.USAGE);
-        assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .as("the refusal explains the protected namespace")
-                .contains("a person's name must not begin with 'porelo'");
     }
 
     @Test

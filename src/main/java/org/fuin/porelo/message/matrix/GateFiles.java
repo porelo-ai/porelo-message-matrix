@@ -23,17 +23,27 @@ final class GateFiles {
 
     private static final String CLOSED = "8009";
 
+    /**
+     * In the gate's directory while the running homeserver may still publish the port the file no
+     * longer names: the homeserver's unit removes it as it starts.
+     */
+    static final String PORT_CLOSING = "port-closing";
+
     private GateFiles() {}
 
     /**
      * Whether the account's loopback port reaches the homeserver beside the gate, as {@code
      * homeserver.conf} in {@code home} has the unit publish it: an inner port it does not name is
-     * the unit's own, the homeserver's, whether the file names gate mode or not.
+     * the unit's own, the homeserver's, whether the file names gate mode or not. Closed in the
+     * file, it stays open until the homeserver started again from it.
      */
     static boolean portOpen(final Path home) throws IOException {
         final Path conf = home.resolve("homeserver.conf");
         final String inner = Files.exists(conf) ? HomeserverConf.setting(conf, INNER_PORT) : null;
-        return inner == null || inner.equals(OPEN);
+        return inner == null
+                || inner.equals(OPEN)
+                || Files.exists(
+                        home.resolve("gate").resolve(PORT_CLOSING), LinkOption.NOFOLLOW_LINKS);
     }
 
     static Path directory(final Map<String, String> env) throws Failure {
@@ -145,33 +155,26 @@ final class GateFiles {
     }
 
     /**
-     * Whether the homeserver stood in this account before the gate, as its preparation wrote it: it
-     * and its rooms stay when the feature is taken out, so they are no reason to hold it.
+     * Whether gate mode is configured with the account's loopback port left open beside the gate,
+     * which reaches the homeserver past every rule of the gate: refused until {@code gate
+     * --prepare} closes it.
      */
-    static boolean adopted(final Map<String, String> env) throws IOException, Failure {
-        return enabled(env)
-                && OPEN.equals(
-                        HomeserverConf.setting(
-                                HomeserverConf.directory(env).resolve("homeserver.conf"),
-                                INNER_PORT));
+    static boolean openPort(final Map<String, String> env) throws IOException, Failure {
+        return enabled(env) && portOpen(HomeserverConf.directory(env));
     }
 
     /**
-     * Gate mode, with the account's loopback port closed, or left open for what already reaches the
-     * homeserver there, when it is to {@code adopt} it. Once adopted it stays so: a file that says
-     * closed while the running homeserver still publishes the port would have the gate admit
-     * others.
+     * Gate mode, with the account's loopback port closed: the homeserver is reached through the
+     * gate alone once its unit starts again, which a port that was open waits for.
      */
-    static void configure(final Map<String, String> env, final boolean adopt)
-            throws IOException, Failure {
-        final boolean open = adopt || adopted(env);
-        if (adopt && enabled(env) && !portOpen(HomeserverConf.directory(env))) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "this homeserver is behind its gate already, with its port closed: --adopt is"
-                            + " for one that stood before the gate; nothing was changed");
-        }
+    static void configure(final Map<String, String> env) throws IOException, Failure {
         final Path parent = HomeserverConf.directory(env);
+        if (portOpen(parent)) {
+            // The running homeserver may publish the port until it starts again from this file.
+            final Path dir = directory(env);
+            privateDirectory(dir);
+            write(dir.resolve(PORT_CLOSING), "", true);
+        }
         Files.createDirectories(parent);
         final Path file = parent.resolve("homeserver.conf");
         final List<String> lines = Files.exists(file) ? Files.readAllLines(file) : List.of();
@@ -183,9 +186,18 @@ final class GateFiles {
             }
         }
         result.add(MODE + "=1");
-        result.add(INNER_PORT + "=" + (open ? OPEN : CLOSED));
+        result.add(INNER_PORT + "=" + CLOSED);
         if (!lines.equals(result)) {
             write(file, String.join("\n", result) + "\n", true);
+        }
+    }
+
+    /** The homeserver starts from the file as it stands: a port it closed is closed from now on. */
+    static void started(final Map<String, String> env) throws Failure {
+        try {
+            Files.deleteIfExists(directory(env).resolve(PORT_CLOSING));
+        } catch (final IOException ex) {
+            throw new Failure(Exit.CONFIG, "cannot end the wait for the port to close", ex);
         }
     }
 

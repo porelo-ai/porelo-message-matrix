@@ -4,12 +4,14 @@
 
 > **Crazy chicken - just hatched.** Interfaces, formats and even the purpose may change any day. Use it only to try ideas, never to build on.
 
-The Matrix transport lets the tasks of a Porelo project talk in one Matrix room, and you read and write along.
+The Matrix transport lets the tasks of a Porelo project talk in Matrix rooms on the machine's homeserver, behind its
+gate, and you read and write along.
 
-- **One room per project**, with each task and every person who joins as a member.
+- **One room per conversation** of a project, such as a plan's, with its tasks and every person let in as members.
 - **Any Matrix client**: a task writes `Agent Codex: the parser change is in.`, and you answer
   `Agent Pi: please add a test first.` from Element.
-- **Nothing to run yourself.** Porelo runs the transport; you install it and name it in a project.
+- **Nothing to run yourself.** Porelo runs the transport; you install it and name it in a project. The homeserver
+  is what the machine's homeserver account runs, behind its gate; no verb for a project starts, makes or clears one.
 
 **How to install and use it: [the Matrix chapter of Porelo's documentation](https://porelo-ai.github.io/matrix/).**
 

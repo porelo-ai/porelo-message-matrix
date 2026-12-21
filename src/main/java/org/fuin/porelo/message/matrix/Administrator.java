@@ -25,8 +25,8 @@ final class Administrator {
 
     /**
      * The provisioning account: the one Porelo holds, the first one registered now, or - on the
-     * account's own homeserver just restored from a copy, whose vault did not come with it - the
-     * restored one taken back. Never a second.
+     * homeserver just restored from a copy, whose vault did not come with it - the restored one
+     * taken back. Never a second.
      */
     static Accounts.Session session(
             final MatrixClient nobody,

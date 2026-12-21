@@ -24,7 +24,7 @@ final class GateHomeserver implements GateService.Backend {
 
     @Override
     public void hold() throws Failure {
-        MatrixFeature.before("keep-room", env);
+        MatrixFeature.hold(env);
     }
 
     @Override

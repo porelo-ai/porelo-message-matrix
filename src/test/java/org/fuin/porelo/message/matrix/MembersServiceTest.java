@@ -18,14 +18,14 @@ class MembersServiceTest {
     /** What the verb's service answers, written as the entry point prints it. */
     private String out(final String settings, final Map<String, String> env, final String... args)
             throws Failure {
-        return LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+        return LifecycleServices.out(settings, env, args);
     }
 
     /** The reason a person reads, so a refusal is told from another that answers the same code. */
     private String reason(
             final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return "";
         } catch (final Failure failure) {
             return failure.exitCode() + " " + failure.getMessage();
@@ -34,29 +34,11 @@ class MembersServiceTest {
 
     private int exit(final String settings, final Map<String, String> env, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, env, args);
             return Exit.OK;
         } catch (final Failure failure) {
             return failure.exitCode();
         }
-    }
-
-    private static Unit recording(final List<String> calls) {
-        return (Unit)
-                java.lang.reflect.Proxy.newProxyInstance(
-                        Unit.class.getClassLoader(),
-                        new Class<?>[] {Unit.class},
-                        (proxy, method, args) -> {
-                            calls.add(method.getName());
-                            final Class<?> type = method.getReturnType();
-                            if (type == boolean.class) {
-                                return false;
-                            }
-                            if (type == String.class) {
-                                return "";
-                            }
-                            return type == List.class ? List.of() : null;
-                        });
     }
 
     private Map<String, String> loginAccount() {
@@ -73,13 +55,6 @@ class MembersServiceTest {
     }
 
     private static final String ALIAS = "#porelo-demo+c:example.org";
-
-    private Map<String, String> ownAccount(final FakeHomeserver homeserver) {
-        final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.HOMESERVER, homeserver.url());
-        env.put(Config.ADMIN_TOKEN, "admin-token");
-        return env;
-    }
 
     private static final String NOT_FOUND = "{\"errcode\":\"M_NOT_FOUND\",\"error\":\"none\"}";
 
@@ -235,27 +210,15 @@ class MembersServiceTest {
         }
     }
 
-    /** Harm guarded: asking who is in starts a homeserver or makes a room before setup. */
+    /** Harm guarded: asking who is in makes a room before setup. */
     @Test
     @org.junit.jupiter.api.DisplayName("members before setup answers nobody, asking no homeserver")
     void membersBeforeSetupAnswersNobody() throws Exception {
-        final List<String> unitCalls = new java.util.ArrayList<>();
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            assertThat(
-                            LifecycleServices.out(
-                                    "{}",
-                                    account(),
-                                    recording(unitCalls),
-                                    "members",
-                                    "--project",
-                                    "demo"))
-                    .as("on the account's own homeserver, an empty list")
-                    .isEqualTo("{\"members\":[]}\n");
             assertThat(
                             LifecycleServices.out(
                                     gate(homeserver.url()),
                                     account(),
-                                    recording(unitCalls),
                                     "members",
                                     "--project",
                                     "demo",
@@ -266,29 +229,6 @@ class MembersServiceTest {
                     .as("in a conversation, an empty list")
                     .isEqualTo("{\"members\":[]}\n");
             assertThat(homeserver.requests()).as("no homeserver is asked").isEmpty();
-        }
-        assertThat(unitCalls).as("no homeserver is looked at or started").isEmpty();
-    }
-
-    /**
-     * Harm guarded: a missing room on the account's own homeserver is made, or ends in an error.
-     */
-    @Test
-    @org.junit.jupiter.api.DisplayName(
-            "members on the account's own homeserver with no room answers nobody")
-    void membersWithNoRoomOnTheOwnHomeserverAnswersNobody() throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(200, "{\"user_id\":\"@porelo:example.org\"}").answer(404, NOT_FOUND);
-            final Map<String, String> env = new java.util.HashMap<>(account());
-            env.put(Config.HOMESERVER, homeserver.url());
-            env.put(Config.ADMIN_TOKEN, "admin-token");
-
-            assertThat(out("{}", env, "members", "--project", "demo"))
-                    .as("an empty list under the project's alias")
-                    .isEqualTo("{\"room\":\"#porelo-demo:example.org\",\"members\":[]}\n");
-            assertThat(homeserver.requests())
-                    .as("only read")
-                    .allSatisfy(request -> assertThat(request.method()).isEqualTo("GET"));
         }
     }
 
@@ -347,38 +287,26 @@ class MembersServiceTest {
         }
     }
 
-    /** Harm guarded: a room under the project's alias that someone else made is answered. */
-    @Test
-    @org.junit.jupiter.api.DisplayName(
-            "members on the account's own homeserver in a room someone else made ends 78")
-    void membersRefusesARoomTheAdministratorDidNotMake() throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver
-                    .answer(200, "{\"user_id\":\"@porelo:example.org\"}")
-                    .answer(200, "{\"room_id\":\"!other:example.org\"}")
-                    .answer(
-                            200,
-                            "{\"chunk\":[{\"type\":\"m.room.create\",\"sender\":\"@eve:example.org\"}]}")
-                    .answer(200, "{\"join_rule\":\"invite\"}")
-                    .answer(200, "{\"guest_access\":\"forbidden\"}");
-
-            assertThat(reason("{}", ownAccount(homeserver), "members", "--project", "demo"))
-                    .as("not Porelo's room")
-                    .startsWith(Exit.CONFIG + " ")
-                    .contains("@eve:example.org");
-        }
-    }
-
     /** Harm guarded: a homeserver's broken answer is taken for a room nobody is in. */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members where the homeserver names no room for the alias ends 76")
+            "members where the homeserver names no room for the conversation's alias ends 76")
     void membersRefusesAnAliasAnsweredWithNoRoom() throws Exception {
         for (final String found : List.of("{}", "{\"room_id\":null}", "{\"room_id\":\"\"}")) {
             try (FakeHomeserver homeserver = new FakeHomeserver()) {
-                homeserver.answer(200, "{\"user_id\":\"@porelo:example.org\"}").answer(200, found);
+                homeserver
+                        .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                        .answer(200, found);
 
-                assertThat(reason("{}", ownAccount(homeserver), "members", "--project", "demo"))
+                assertThat(
+                                reason(
+                                        gate(homeserver.url()),
+                                        loginAccount(),
+                                        "members",
+                                        "--project",
+                                        "demo",
+                                        "--conversation",
+                                        "c"))
                         .as("the alias answered %s", found)
                         .startsWith(Exit.PROTOCOL + " ");
             }
@@ -402,20 +330,6 @@ class MembersServiceTest {
                 .as("no login at all")
                 .startsWith(Exit.CONFIG + " ");
         assertThat(out(settings, env, verb)).as("nobody in it yet").isEqualTo("{\"members\":[]}\n");
-    }
-
-    /** Harm guarded: an empty homeserver Porelo kept ends in an error instead of nobody. */
-    @Test
-    @org.junit.jupiter.api.DisplayName(
-            "members on the account's own homeserver with an empty homeserver kept answers nobody")
-    void membersWithABlankHomeserverAnswersNobody() throws Exception {
-        final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.HOMESERVER, " ");
-        env.put(Config.ADMIN_TOKEN, "admin-token");
-
-        assertThat(out("{}", env, "members", "--project", "demo"))
-                .as("not set up")
-                .isEqualTo("{\"members\":[]}\n");
     }
 
     private static String[] concat(final String[] head, final String... tail) {

@@ -3,7 +3,6 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -13,15 +12,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
-/** {@code send} against the real homeserver the transport is built for, on loopback in podman. */
+/**
+ * {@code send} against the real homeserver the transport is built for: a relay's on the homeserver
+ * behind its gate, the rest on loopback in podman.
+ */
 class SendIT {
 
     private static final String MESSAGE = "Grüße aus dem Raum ✓\n\tline two\r\nline three\n";
@@ -69,33 +71,36 @@ class SendIT {
 
     /** Harm guarded: a reply from Porelo must use the relay's identity, never a task's. */
     @Test
+    @Timeout(300)
     void sendWithTheSetupTokenWritesAsTheRelay() throws Exception {
-        final Map<String, String> env = new HashMap<>();
-        env.put("HOME", dir.resolve("home").toString());
-        env.put("XDG_CONFIG_HOME", dir.resolve("config").toString());
-        env.put("XDG_STATE_HOME", dir.resolve("state").toString());
-        final ByteArrayOutputStream setupOutput = new ByteArrayOutputStream();
-        try (ProcessUnit unit =
-                new ProcessUnit(env, ProcessUnit.binary(dir), dir.resolve("unit"))) {
-            Lifecycle.run(
-                    "setup",
-                    List.of("--project", "delivery"),
-                    env,
-                    new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
-                    new PrintStream(setupOutput, true, StandardCharsets.UTF_8),
-                    new PrintStream(errBytes, true, StandardCharsets.UTF_8),
-                    unit);
-            final JsonNode setup = MatrixClient.JSON.readTree(setupOutput.toByteArray());
+        final String login = System.getProperty("user.name");
+        final Map<String, String> account =
+                GateIT.homeserverAccount(Files.createDirectories(dir.resolve("h")), login);
+        GateIT.prepareGateMode(account);
+        try (GateIT.Gated gated =
+                GateIT.Gated.start(
+                        account,
+                        new ProcessUnit(
+                                account,
+                                ProcessUnit.binary(Files.createDirectories(dir.resolve("bin"))),
+                                dir.resolve("unit")),
+                        dir.resolve("client.sock"),
+                        dir.resolve("porelo"))) {
+            final Transport.Result made =
+                    gated.verb(Map.of(), "setup", "--project", "delivery", "--conversation", "c");
+            assertThat(made.exit()).as("setup: %s", made.err()).isEqualTo(Exit.OK);
+            final JsonNode setup = MatrixClient.JSON.readTree(made.out());
+            final Map<String, String> relay = new HashMap<>();
             setup.path("secrets")
                     .properties()
-                    .forEach(entry -> env.put(entry.getKey(), entry.getValue().asText()));
+                    .forEach(entry -> relay.put(entry.getKey(), entry.getValue().asText()));
             final String conversation = setup.path("conversation").asText();
             final Path file = Files.writeString(dir.resolve("relay-message"), MESSAGE);
             final Path sig = Files.write(dir.resolve("relay-message.sig"), SIGNATURE);
 
             final Transport.Result sent =
                     Transport.run(
-                            env, "send", file.toString(), sig.toString(), "--to", conversation);
+                            relay, "send", file.toString(), sig.toString(), "--to", conversation);
 
             assertThat(sent.exit())
                     .as("the relay sends successfully: %s", sent.err())
@@ -103,8 +108,7 @@ class SendIT {
             final String reference =
                     MatrixClient.JSON.readTree(sent.out()).path("reference").asText();
             final MatrixClient observer =
-                    new MatrixClient(Config.from(env))
-                            .as(setup.path("account").path(Config.ADMIN_TOKEN).asText());
+                    gated.direct(setup.path("account").path(Config.ADMIN_TOKEN).asText());
             final JsonNode event =
                     observer.get(
                             "/_matrix/client/v3/rooms/"
@@ -112,13 +116,12 @@ class SendIT {
                                     + "/event/"
                                     + MatrixClient.segment(reference));
             assertThat(event.path("sender").asText())
-                    .as("the homeserver attributes the reply to the relay")
+                    .as("the homeserver attributes the reply to the conversation's relay")
                     .isEqualTo(
-                            "@porelo-relay-delivery:"
-                                    + AdminRoom.server(
-                                            observer.get("/_matrix/client/v3/account/whoami")
-                                                    .path("user_id")
-                                                    .asText()));
+                            "@"
+                                    + new Conversation("delivery", "c").relay(login)
+                                    + ":"
+                                    + AdminRoom.server(Accounts.whoami(observer)));
             assertThat(event.path("content").path(SendService.MESSAGE_FIELD).asText())
                     .as("the relay's message reaches the room whole")
                     .isEqualTo(MESSAGE);

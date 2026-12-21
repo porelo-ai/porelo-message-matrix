@@ -12,8 +12,8 @@ import java.util.Set;
 
 /**
  * Whose a listening loopback port is, as the kernel's socket tables say: plain {@code http} on
- * loopback carries a token to whatever listens there, and while the account's own homeserver is
- * down another account of the machine can take its port.
+ * loopback carries a token to whatever listens there, and while the homeserver there is down
+ * another account of the machine can take its port.
  */
 final class Listener {
 
@@ -92,7 +92,7 @@ final class Listener {
                                     + owner
                                     + ", not by this account (uid "
                                     + uid
-                                    + "): no token goes to it. Its own homeserver is down, or"
+                                    + "): no token goes to it. The homeserver there is down, or"
                                     + " another account holds its port");
                 }
             }

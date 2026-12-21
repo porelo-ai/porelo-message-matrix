@@ -15,20 +15,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A project's conversations, such as its plans', each have a room and a relay of their own on the machine's homeserver
   behind its gate: `setup`, `enroll`, `retire`, `join`, `part` and `members` take `--conversation <name>`, and the new
   verb `close` ends one, its room kept to read. The gate makes and closes the room for the login it reads from the
-  socket. `keep-room` takes a login it no longer names out of the project's conversations too, and `clear --project`
-  takes Porelo's own accounts out of them and leaves their rooms and content standing. `describe` answers
-  `"conversations": true`. Without the option the verbs do the rest as before.
-- `gate --prepare --adopt` puts the gate before a homeserver that already stands in a person's own account and keeps
-  its accounts, rooms, server name and sessions: the gate gets an administrator session of its own, made by a run of
-  that account's own homeserver. The account's loopback port stays open for the projects already there, which the
-  answer names as `openPort`; while it is open the gate admits that account alone, and nothing holds the feature
-  `matrix` for its rooms. Without the flag nothing changes.
+  socket. `clear --project` takes Porelo's own accounts out of them and leaves their rooms and content standing. `describe` answers
+  `"conversations": true`.
 - On a machine whose installation carries the feature `matrix`, the homeserver's package runs the user unit
   `porelo-matrix-hold.service` beside the homeserver behind the gate: `hold` keeps a shared lock on
   `/run/porelo-features/matrix.lock`, with a record naming how many conversation rooms the homeserver keeps, from
   its start until a counted zero, so the feature is not taken out from under them. The verbs that reach that
   homeserver, and the gate for each request, end 75 (the gate answers 503) while the feature is being taken out and
-  69 without its lock file; `keep-room` and `restore` have the holder hold before they change anything.
+  69 without its lock file; `restore` has the holder hold before it changes anything.
   `settings` answers `"feature": "matrix"` for a draft on the installation's gate socket, so porelod holds the
   feature for the conversations there.
 
@@ -40,6 +34,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A `homeserver.conf` in gate mode that leaves the homeserver's loopback port open is refused: the verbs run in the
+  homeserver's account, `expel` and `hold` end with 78, and the gate forbids every caller (403), until
+  `gate --prepare`, which always writes the closed inner port `8009`, closes it and the homeserver's unit is started
+  again. Rooms, accounts and the administrator's token stay.
+- `room read`, `room post` and `room wait` reach the machine's homeserver through its gate's client socket
+  `/run/porelo-matrix/client.sock`, ending with 78 where it is missing, and ask the vault for the entry's token with
+  `protocol=http` and `host=localhost`. A room position is kept per homeserver address, so one kept for a loopback
+  port is not used: the first read through the socket starts a new one.
+- `settings` answers `instance` `unix:/run/porelo-matrix/client.sock` for settings that name no homeserver, the
+  machine's behind its gate.
+- `clear --project` takes this login's relays and tasks out of the project's conversations, on the homeserver the
+  settings name or else the gate `setup` kept; it deletes no room and deactivates no account of the project.
+- `restore` alone has the homeserver's holder hold before it changes anything, and count again after.
 - The transport answers what Porelo used to read from its settings or know by its name. `settings` prints `lent`, the
   credential instance the registration token is lent from, and `person`, where a person's own credential for the
   conversation is held, for a draft nothing refused; `enroll` prints `leaves: true` on a central homeserver, where
@@ -122,9 +129,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   read. The settings name only `homeserver`, the machine's behind its gate as `unix:<absolute path>` or
   `http://<name>.localhost[:<port>]`, for a conversation; any other is refused with 78, and `settings` no longer
   answers `lent` or `person`. `describe` lends no registration token to `setup` and `enroll`.
-- A verb without `--conversation` whose settings, or whose homeserver kept from `setup`, are the machine's gate ends
-  with 78 (`clear` still takes this login's accounts out of the project's conversations there), and a `poll` on the
-  gate whose secrets name no login ends with 78.
+- The homeserver of a person's own account: no verb for a project starts, makes or clears a homeserver, and every
+  conversation is on the machine's homeserver behind its gate. `clear` without `--project`, which removed the
+  account's own homeserver, ends with 64; `settings` never answers `instance` `own`.
+- A project's room `#porelo-<project>`: `setup`, `enroll`, `retire`, `join`, `part` and `members` need
+  `--conversation` and end with 64 without it. `join` takes no `--reset` (64), and `part` answers no `kept`.
+- A `poll` on the gate whose secrets name no login ends with 78.
 
 ### Added
 
@@ -141,13 +151,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the room shows for it and whether it is a task (with the task's name, and its login on a central homeserver), a
   person, one of the room's helpers or something else, so the window can show who is in and which name reaches a task.
   It changes nothing; a missing room, a room the login left, or no setup yet answer an empty list.
-- `keep-room` takes a name for each person on its input, `{"settings":{"names":{"<login>":"<name>"}}}`, and gives it
-  to the person's account where it shows none, making an account not there yet with it, so a person on a host shows
-  under that name in the room from their first line on instead of their whole Matrix id. A name the person chose
-  stays. A sign-in through the gate while `keep-room` makes the account gets its token.
-- Behind the host's gate, the host's helper keeps a project's room as the administrator: `keep-room --project P
-  --persons A,B,…` makes it and keeps it to the persons named, whether or not they have signed in, and `drop-room
-  --project P` deletes it with its conversation. No client can make or take a project's alias through the gate.
 - A host homeserver can run behind a Unix-socket gate that admits host logins, binds their Matrix accounts, handles registration and SSO, and protects project room aliases. `gate --prepare` keeps the administrator token private and configures the container without a reachable host TCP listener.
 - The host's gate serves Element Desktop and other browser clients: it answers their CORS preflight, names an
   allowed origin in its own answers, refuses requests from a foreign origin, and passes sign-in discovery
@@ -168,9 +171,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   With secrets on stdin, no `PORELO_MATRIX_*` variable of the environment is read. A Porelo that still hands the
   bare settings on stdin and the secrets as the environment works as before.
 - `settings` takes `--loopback-only` for an offline project.
-- `join --token [--display <name>]` returns a vault token with the user and room id, keeps the password
-  private, and logs out every earlier session of an existing account. A new account keeps its registration
-  session. `join --display` uses the same validation as `enroll`.
 - `room read [--all]`, `room post <file>`, and `room wait`, with `--entry <vault entry> --room <room id>`,
   let a person or agent converse on the local homeserver with a login read only from Porelo's vault.
   A line is meant for an agent its head names, by display name or pill, or for everybody (`All agents`,

@@ -35,20 +35,6 @@ class LifecycleWrittenTest {
                     + "\"PORELO_MATRIX_LOGIN\":\"ann\"}";
 
     @Test
-    void aLocalSetupKeepsTheAdministratorsTokenTheSecretsTheRoomAndWhatItReaches() {
-        assertThat(
-                        Lifecycle.written(
-                                new SetupService.Answer.Local(
-                                        "admin-token", secrets(), "!room:s", "127.0.0.1:8008")))
-                .as("a local setup's answer")
-                .isEqualTo(
-                        "{\"account\":{\"PORELO_MATRIX_ADMIN_TOKEN\":\"admin-token\"},"
-                                + "\"secrets\":"
-                                + SECRETS
-                                + ",\"conversation\":\"!room:s\",\"reaches\":[\"127.0.0.1:8008\"]}");
-    }
-
-    @Test
     void anAdmittedCentralSetupKeepsTheLoginsAccountAndSaysItIsAdmitted() {
         assertThat(
                         Lifecycle.written(
@@ -103,38 +89,6 @@ class LifecycleWrittenTest {
     }
 
     @Test
-    void aJoinWithATokenKeepsTheTokenBesideTheUserAndRoom() {
-        assertThat(Lifecycle.written(new JoinService.Answer.Token("@ann:s", "!room:s", "tok")))
-                .as("a join --token's answer")
-                .isEqualTo(
-                        "{\"login\":{\"user\":\"@ann:s\",\"room\":\"!room:s\"},"
-                                + "\"secrets\":{\"PORELO_MATRIX_ACCESS_TOKEN\":\"tok\"}}");
-    }
-
-    @Test
-    void aJoinWithAPasswordNamesThePortOnlyOnLoopback() {
-        final JoinService.Where loopback =
-                JoinService.Where.of(URI.create("http://127.0.0.1:8008"));
-        final JoinService.Where elsewhere = JoinService.Where.of(URI.create("https://m.example"));
-        assertThat(
-                        List.of(
-                                Lifecycle.written(
-                                        new JoinService.Answer.Password(
-                                                loopback, "@ann:s", "#r:s", "pw", "shown once")),
-                                Lifecycle.written(
-                                        new JoinService.Answer.Password(
-                                                elsewhere, "@ann:s", "#r:s", "pw", "shown once"))))
-                .as("a join's answer on loopback and elsewhere")
-                .containsExactly(
-                        "{\"login\":{\"homeserver\":\"http://127.0.0.1:8008\",\"user\":\"@ann:s\","
-                                + "\"room\":\"#r:s\",\"password\":\"pw\",\"loopback\":\"true\","
-                                + "\"port\":\"8008\"},\"shown\":\"shown once\"}",
-                        "{\"login\":{\"homeserver\":\"https://m.example\",\"user\":\"@ann:s\","
-                                + "\"room\":\"#r:s\",\"password\":\"pw\",\"loopback\":\"false\"},"
-                                + "\"shown\":\"shown once\"}");
-    }
-
-    @Test
     void aPersonInvitedKeepsTheirAccountAndGetsNoPassword() {
         assertThat(
                         Lifecycle.written(
@@ -151,18 +105,13 @@ class LifecycleWrittenTest {
     }
 
     @Test
-    void aPartSaysWhetherTheAccountWasRemovedOrKept() {
+    void aPartSaysWhetherThePersonWasRemoved() {
         assertThat(
                         List.of(
                                 Lifecycle.written(new PartService.Answer.Absent()),
-                                Lifecycle.written(new PartService.Answer.Removed("@ann:s")),
-                                Lifecycle.written(
-                                        new PartService.Answer.Kept("@ann:s", "a member too"))))
-                .as("a part's three answers")
-                .containsExactly(
-                        "{}",
-                        "{\"removed\":\"@ann:s\"}",
-                        "{\"kept\":\"@ann:s\",\"why\":\"a member too\"}");
+                                Lifecycle.written(new PartService.Answer.Removed("@ann:s"))))
+                .as("a part's two answers")
+                .containsExactly("{}", "{\"removed\":\"@ann:s\"}");
     }
 
     @Test
@@ -217,23 +166,12 @@ class LifecycleWrittenTest {
     void noAnswerHoldingASecretShowsItWhenPrinted() {
         assertThat(
                         List.of(
-                                new SetupService.Answer.Local("admin-token", secrets(), "!r", "x")
-                                        .toString(),
                                 new SetupService.Answer.Admitted(
                                                 CENTRAL, secrets(), "!r", "x", "ann")
                                         .toString(),
                                 new SetupService.Answer.NotAdmitted(CENTRAL, "ann", "@a", "#r")
                                         .toString(),
-                                new EnrollService.Answer(secrets(), "@t:s", false).toString(),
-                                new JoinService.Answer.Token("@ann:s", "!r", "tok").toString(),
-                                new JoinService.Answer.Password(
-                                                JoinService.Where.of(
-                                                        URI.create("https://m.example")),
-                                                "@ann:s",
-                                                "#r",
-                                                "pw",
-                                                "password pw")
-                                        .toString()))
+                                new EnrollService.Answer(secrets(), "@t:s", false).toString()))
                 .as("printed answers")
                 .noneMatch(
                         printed ->

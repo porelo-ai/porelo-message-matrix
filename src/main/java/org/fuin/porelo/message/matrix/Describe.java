@@ -83,7 +83,7 @@ final class Describe {
                 // changes it with the task's
                 // own token: the name the room shows for the task.
                 .put("display", true)
-                // setup to members take --conversation, a room of its own within the project, and
+                // setup to members need --conversation, a room of its own within the project, and
                 // close ends one. Porelo refuses a transport naming a function its contract does
                 // not know, so close is said by this alone.
                 .put("conversations", true);
@@ -98,8 +98,8 @@ final class Describe {
         // "sender" once Porelo defines the evidence that proves it; claimed without it, every
         // message is held.
         description.putArray("attests");
-        // What Porelo runs to make a project's conversation: the homeserver, the room and the
-        // accounts.
+        // What Porelo runs to make a project's conversation on this machine's homeserver: its room
+        // and its accounts.
         final var lifecycle = description.putArray("lifecycle");
         LIFECYCLE.forEach(lifecycle::add);
         // --login: the person on this machine whose conversations the verb acts in.
@@ -110,7 +110,8 @@ final class Describe {
                 .addObject()
                 .put("role", "homeserver")
                 .put("path", CLIENT_SOCKET);
-        // How a host keeps the account's own homeserver: backup and restore with their directory.
+        // How a host keeps the homeserver its homeserver account runs: backup and restore with
+        // their directory.
         final ObjectNode keeps = description.putObject("keeps");
         keeps.putArray("backup").add("backup").add(KEPT_DIRECTORY);
         keeps.putArray("restore").add("restore").add(KEPT_DIRECTORY);

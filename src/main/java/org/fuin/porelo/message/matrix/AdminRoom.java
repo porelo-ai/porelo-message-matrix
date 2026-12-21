@@ -10,8 +10,8 @@ import java.util.regex.Pattern;
 
 /**
  * The homeserver's admin room, where its administrator - the first account registered - gives
- * commands and the server answers. Tuwunel offers no HTTP call for removing an account or setting
- * its password; this is how it is done.
+ * commands and the server answers. Tuwunel offers no HTTP call for listing or removing accounts;
+ * this is how it is done.
  */
 final class AdminRoom {
 
@@ -146,56 +146,6 @@ final class AdminRoom {
     }
 
     /**
-     * Sets a password of our choosing - so nothing has to be read out of the server's reply. The
-     * command and the reply both carry the password, and the room keeps its events, so both are
-     * redacted at once: the password is then in no event the homeserver serves, to anybody who
-     * reads the admin room later.
-     */
-    void setPassword(final String userId, final String password) throws Failure {
-        argument(userId);
-        argument(password);
-        final Reply reply = reply("!admin users reset-password " + userId + " " + password);
-        redact(reply.sent());
-        redact(reply.answer());
-        if (!reply.body().startsWith("Successfully reset the password")) {
-            throw new Failure(
-                    Exit.PROTOCOL,
-                    "setting the password of "
-                            + userId
-                            + " answered: "
-                            + firstLine(reply.body()).replace(password, "<password>"));
-        }
-    }
-
-    /** Strips an event of its content; refused loudly, since what it held would stay readable. */
-    private void redact(final String eventId) throws Failure {
-        if (eventId.isEmpty()) {
-            return;
-        }
-        final MatrixClient.Answer answer =
-                admin.exchange(
-                        "PUT",
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
-                                + "/redact/"
-                                + MatrixClient.segment(eventId)
-                                + "/porelo-redact-"
-                                + Accounts.password(),
-                        MatrixClient.JSON.createObjectNode().put("reason", "a password"));
-        if (answer.status() != 200) {
-            throw new Failure(
-                    Exit.PROTOCOL,
-                    "redacting the password from the admin room ("
-                            + eventId
-                            + ") answered "
-                            + answer.status()
-                            + " "
-                            + answer.errcode()
-                            + ": the password set is readable there; reset it again");
-        }
-    }
-
-    /**
      * Every local account the homeserver lists, by id; a deactivated one it lists no more. The
      * answer holds them one a line in a code block, as many as it says it found.
      */
@@ -244,17 +194,6 @@ final class AdminRoom {
         if (!answer.contains("has been deactivated")) {
             throw new Failure(
                     Exit.PROTOCOL, "deactivating " + userId + " answered: " + firstLine(answer));
-        }
-    }
-
-    /** Deletes a room from the server's database: its events, its members and its alias with it. */
-    void deleteRoom(final String roomId) throws Failure {
-        argument(roomId);
-        final String answer = command("!admin rooms delete " + roomId);
-        if (!answer.startsWith("Successfully deleted")) {
-            throw new Failure(
-                    Exit.PROTOCOL,
-                    "deleting the room " + roomId + " answered: " + firstLine(answer));
         }
     }
 

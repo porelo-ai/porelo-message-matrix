@@ -34,11 +34,7 @@ final class VaultCredential {
     }
 
     /** Reads one token over git's credential pipe, without retaining helper output in errors. */
-    String token(
-            final String entry,
-            final int port,
-            final Map<String, String> env,
-            final PrintStream err)
+    String token(final String entry, final Map<String, String> env, final PrintStream err)
             throws Failure {
         final ProcessBuilder builder =
                 new ProcessBuilder(
@@ -46,7 +42,7 @@ final class VaultCredential {
         builder.environment().clear();
         builder.environment().putAll(env);
         try {
-            return credential(builder.start(), entry, port, err);
+            return credential(builder.start(), entry, err);
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw credentialFailure(entry);
@@ -59,7 +55,7 @@ final class VaultCredential {
      * Inherited pipes may outlive the helper, so neither readers nor cleanup may hold the caller.
      */
     private static String credential(
-            final Process process, final String entry, final int port, final PrintStream err)
+            final Process process, final String entry, final PrintStream err)
             throws IOException,
                     InterruptedException,
                     ExecutionException,
@@ -97,9 +93,7 @@ final class VaultCredential {
         try {
             boolean requested = true;
             try (var input = process.getOutputStream()) {
-                input.write(
-                        ("protocol=http\nhost=127.0.0.1:" + port + "\n\n")
-                                .getBytes(StandardCharsets.UTF_8));
+                input.write("protocol=http\nhost=localhost\n\n".getBytes(StandardCharsets.UTF_8));
             } catch (final IOException ex) {
                 requested = false;
             }

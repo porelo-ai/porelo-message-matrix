@@ -2,70 +2,69 @@ package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The {@code part} verb's use case, called on its service with no stdin or stdout. */
 class PartServiceTest {
 
-    @org.junit.jupiter.api.io.TempDir private java.nio.file.Path dir;
+    /** The machine's gate, which these tests never reach: each refusal comes before any request. */
+    private static final String GATE = "{\"homeserver\":\"unix:/run/gate-sample/client.sock\"}";
+
+    @TempDir private Path dir;
 
     private Map<String, String> account() {
         return Map.of("HOME", dir.toString(), "XDG_CONFIG_HOME", dir.resolve("config").toString());
     }
 
-    /** What the verb's service answers, written as the entry point prints it. */
-    private String out(final String settings, final Map<String, String> env, final String... args)
-            throws Failure {
-        return LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
-    }
-
     /** The reason a person reads, so a refusal is told from another that answers the same code. */
-    private String reason(
-            final String settings, final Map<String, String> env, final String... args) {
+    private String reason(final String settings, final String... args) {
         try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
+            LifecycleServices.out(settings, account(), args);
             return "";
         } catch (final Failure failure) {
             return failure.exitCode() + " " + failure.getMessage();
         }
     }
 
-    private int exit(final String settings, final Map<String, String> env, final String... args) {
-        try {
-            LifecycleServices.out(settings, env, new PodmanUnit(Map.of()), args);
-            return Exit.OK;
-        } catch (final Failure failure) {
-            return failure.exitCode();
-        }
+    /** Harm guarded: the verb acts in a project's room, which only a conversation has now. */
+    @Test
+    @DisplayName("part without a conversation is a usage error, before anything is read")
+    void partNeedsAConversation() {
+        assertThat(reason(GATE, "part", "--project", "demo", "--person", "alice"))
+                .startsWith(Exit.USAGE + " usage: part --project <project> --conversation <name>");
     }
 
-    /** Harm guarded: a person is made, or taken out, under a name the machinery's accounts use. */
+    /** Harm guarded: part kicks or locks a machinery account under a person's name. */
     @Test
-    @org.junit.jupiter.api.DisplayName(
-            "part refuses a person named as the machinery's accounts are")
+    @DisplayName("part refuses a person's name beginning with porelo- with 78, before any request")
     void partRefusesAMachineryName() {
-        assertThat(reason("{}", account(), "part", "--project", "demo", "--person", "porelo-x"))
-                .startsWith(Exit.USAGE + " a person's name must not begin with 'porelo'");
-    }
+        final Map<String, String> env = new java.util.HashMap<>(account());
+        env.put(Config.LOGIN, "hosta");
+        env.put(Config.ADMIN_TOKEN, "admin-token");
+        String reason;
+        try {
+            LifecycleServices.out(
+                    GATE,
+                    env,
+                    "part",
+                    "--project",
+                    "demo",
+                    "--conversation",
+                    "c",
+                    "--person",
+                    "porelo-admin");
+            reason = "";
+        } catch (final Failure failure) {
+            reason = failure.exitCode() + " " + failure.getMessage();
+        }
 
-    /**
-     * Harm guarded: a person is made in a project's room on the machine's homeserver behind its
-     * gate, where only a conversation has rooms.
-     */
-    @Test
-    @org.junit.jupiter.api.DisplayName(
-            "part with a homeserver in the settings and no conversation is refused with 78")
-    void partOnTheGateNeedsAConversation() {
-        assertThat(
-                        reason(
-                                "{\"homeserver\":\"http://gate.localhost:1\"}",
-                                account(),
-                                "part",
-                                "--project",
-                                "demo",
-                                "--person",
-                                "alice"))
-                .isEqualTo(Exit.CONFIG + " " + Settings.HOMESERVER_ONLY_FOR_A_CONVERSATION);
+        assertThat(reason)
+                .as("refused by the login rule, the gate never asked")
+                .startsWith(Exit.CONFIG + " ")
+                .contains("nor a name starting with 'porelo-'");
     }
 }

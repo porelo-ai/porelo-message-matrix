@@ -74,33 +74,35 @@ class MainTest {
                 err);
     }
 
-    /** Harm guarded: a lifecycle verb reads the homeserver of the old way beside the input's. */
+    /** Harm guarded: a lifecycle verb reads a secret of the old way beside the input's. */
     @Test
-    @DisplayName(
-            "A lifecycle verb takes the homeserver Porelo kept from its input over the"
-                    + " environment's")
+    @DisplayName("A lifecycle verb takes the login Porelo kept from its input")
     void aLifecycleVerbReadsItsSecretsFromTheInput() {
         final int exit =
                 runWithInput(
-                        "{\"settings\":{},\"secrets\":{\""
-                                + Config.HOMESERVER
-                                + "\":\"unix:/run/gate-sample/client.sock\"}}",
+                        "{\"settings\":{\"homeserver\":\"http://gate.localhost:1\"},\"secrets\":{\""
+                                + Config.LOGIN
+                                + "\":\"bob\"}}",
                         "enroll",
                         "--project",
                         "p",
+                        "--conversation",
+                        "c",
                         "--task",
                         "porelo-p-t",
-                        "--loopback-only");
+                        "--login",
+                        "ann");
 
         assertThat(exit).as(stderr()).isEqualTo(Exit.CONFIG);
         assertThat(stderr())
-                .as("the input's homeserver, refused for an offline project")
-                .contains("its homeserver is unix:/run/gate-sample/client.sock");
+                .as("the input's login, which the one asked for must match")
+                .contains("--login ann does not match PORELO_MATRIX_LOGIN");
     }
 
     /** Harm guarded: a removed verb still runs instead of failing closed as an unknown verb. */
     @ParameterizedTest
-    @ValueSource(strings = {"publish", "machine-token", "admit", "dismiss"})
+    @ValueSource(
+            strings = {"publish", "machine-token", "admit", "dismiss", "keep-room", "drop-room"})
     @DisplayName("Each removed verb is refused with 64 as an unknown verb")
     void removedVerbsAreRefusedAsUnknown(final String verb) {
         final int exit = Main.run(new String[] {verb}, Map.of(), err, err);

@@ -34,9 +34,7 @@ public final class Main {
                     "clear",
                     "members",
                     "close",
-                    "expel",
-                    "keep-room",
-                    "drop-room");
+                    "expel");
 
     private Main() {}
 
@@ -150,11 +148,8 @@ public final class Main {
                                 "clear",
                                 "members",
                                 "close" ->
-                                Lifecycle.run(
-                                        args[0], rest, env, in, out, err, new PodmanUnit(env));
+                                Lifecycle.run(args[0], rest, env, in, out);
                         case "expel" -> Expel.run(rest, env, out, new PodmanUnit(env), err);
-                        case "keep-room", "drop-room" ->
-                                KeepRoom.run(args[0], rest, env, in, out, err);
                         case "backup", "restore" ->
                                 Keep.run(args[0], rest, env, new PodmanUnit(env), out, err);
                         default -> {
@@ -164,7 +159,7 @@ public final class Main {
                     }
                     done = true;
                 } finally {
-                    MatrixFeature.after(args[0], rest, env, done, err);
+                    MatrixFeature.after(args[0], env, done, err);
                 }
             }
             return Exit.OK;

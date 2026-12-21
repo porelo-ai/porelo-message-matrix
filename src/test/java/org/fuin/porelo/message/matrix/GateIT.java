@@ -388,6 +388,196 @@ class GateIT {
         return request;
     }
 
+    /**
+     * The homeserver account's environment under {@code root}: its directories and the feature's
+     * lock, with {@code login} the one person of the machine. Gate mode is not yet prepared.
+     */
+    static Map<String, String> homeserverAccount(final Path root, final String login)
+            throws IOException {
+        final Map<String, String> env = new HashMap<>();
+        env.put("HOME", root.resolve("home").toString());
+        env.put("XDG_CONFIG_HOME", root.resolve("config").toString());
+        env.put("XDG_STATE_HOME", root.resolve("state").toString());
+        env.put("XDG_RUNTIME_DIR", Files.createDirectories(root.resolve("runtime")).toString());
+        env.put(
+                MatrixFeature.LOCK_VARIABLE,
+                Files.createFile(root.resolve("matrix.lock")).toString());
+        env.put(
+                "PORELO_MATRIX_GATE_GROUP_FILE",
+                Files.writeString(root.resolve("group"), "porelo-people:x:101:" + login + "\n")
+                        .toString());
+        return env;
+    }
+
+    /** Gate mode prepared before the homeserver's first start, on a loopback port of its own. */
+    static void prepareGateMode(final Map<String, String> env) throws Exception {
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        Files.createDirectories(conf.getParent());
+        try (var port =
+                new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            Files.writeString(conf, "PORELO_MATRIX_PORT=" + port.getLocalPort() + "\n");
+        }
+        assertThat(Transport.run(env, "gate", "--prepare").exit()).as("gate mode").isZero();
+    }
+
+    /**
+     * The homeserver in gate mode with its holder and its gate, as the homeserver account runs
+     * them; the login reaches it through the gate's socket. Closing ends all three.
+     */
+    static final class Gated implements AutoCloseable {
+
+        private final Map<String, String> env;
+
+        private final ProcessUnit homeserver;
+
+        private final Path listener;
+
+        private final Path state;
+
+        private final String login = System.getProperty("user.name");
+
+        private @org.jspecify.annotations.Nullable Process holder;
+
+        private @org.jspecify.annotations.Nullable Process gate;
+
+        private Gated(
+                final Map<String, String> env,
+                final ProcessUnit homeserver,
+                final Path listener,
+                final Path state) {
+            this.env = env;
+            this.homeserver = homeserver;
+            this.listener = listener;
+            this.state = state;
+        }
+
+        /**
+         * Starts the homeserver {@code env} prepared, takes its administrator, and starts the
+         * holder and the gate on {@code listener}; the verbs run as the login keep their state
+         * under {@code state}.
+         */
+        static Gated start(
+                final Map<String, String> env,
+                final ProcessUnit homeserver,
+                final Path listener,
+                final Path state)
+                throws Exception {
+            final Gated gated = new Gated(env, homeserver, listener, state);
+            try {
+                homeserver.start();
+                awaitHomeserver(env, homeserver);
+                assertThat(Transport.run(env, "gate", "--prepare").exit())
+                        .as("administrator registered")
+                        .isZero();
+                gated.holder = startHolder(env);
+                final Process gate = startGate(env, listener);
+                gated.gate = gate;
+                awaitSocket(listener, gate);
+            } catch (final Exception | AssertionError failure) {
+                gated.close();
+                throw failure;
+            }
+            return gated;
+        }
+
+        Map<String, String> env() {
+            return env;
+        }
+
+        ProcessUnit homeserver() {
+            return homeserver;
+        }
+
+        String login() {
+            return login;
+        }
+
+        /** The gate's socket as a homeserver's address. */
+        URI url() {
+            return URI.create("unix:" + listener.toUri().getRawPath());
+        }
+
+        /** The project's settings naming the gate. */
+        String settings() {
+            return "{\"homeserver\":\"" + url() + "\"}";
+        }
+
+        String adminToken() throws Exception {
+            return GateFiles.readToken(GateFiles.directory(env).resolve("admin-token"));
+        }
+
+        /** A client on the homeserver's private socket, past the gate, as the test's observer. */
+        MatrixClient direct(final String token) throws Exception {
+            return new GateHomeserver(env).client(token);
+        }
+
+        /** The homeserver's administrator, past the gate. */
+        MatrixClient admin() throws Exception {
+            return direct(adminToken());
+        }
+
+        /** A client of the login's, through the gate. */
+        MatrixClient through(final String token) throws Failure {
+            return new MatrixClient(new Config(url(), token));
+        }
+
+        /** The login signed in through the gate's single sign-on, as Element does. */
+        MatrixClient signIn() throws Exception {
+            final MatrixClient nobody = through("");
+            final Wire.Reply redirect =
+                    nobody.rawExchange(
+                            "GET",
+                            "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
+                                    + MatrixClient.segment("element://vector/webapp/"),
+                            null);
+            assertThat(redirect.statusCode()).as("SSO redirect").isEqualTo(302);
+            final String location = header(redirect.raw(), "Location");
+            final MatrixClient.Answer signedIn =
+                    nobody.exchange(
+                            "POST",
+                            "/_matrix/client/v3/login",
+                            MatrixClient.JSON
+                                    .createObjectNode()
+                                    .put("type", "m.login.token")
+                                    .put(
+                                            "token",
+                                            GateRequest.query(URI.create(location).getRawQuery())
+                                                    .get("loginToken")));
+            assertThat(signedIn.status()).as("signed in").isEqualTo(200);
+            return nobody.as(signedIn.body().path("access_token").asText());
+        }
+
+        /**
+         * A lifecycle verb as Porelo runs it for the login: the settings naming the gate on stdin,
+         * what Porelo kept as the environment.
+         */
+        Transport.Result verb(final Map<String, String> held, final String... args) {
+            final Map<String, String> given = new HashMap<>(held);
+            given.put("XDG_STATE_HOME", state.toString());
+            final List<String> all = new ArrayList<>(List.of(args));
+            all.addAll(List.of("--login", login));
+            return Transport.runWithInput(given, settings(), all.toArray(String[]::new));
+        }
+
+        /** Where the verbs run as the login keep their state. */
+        Path state() {
+            return state;
+        }
+
+        @Override
+        public void close() throws Exception {
+            for (final Process each : java.util.Arrays.asList(holder, gate)) {
+                if (each != null) {
+                    each.destroy();
+                    if (!each.waitFor(10, TimeUnit.SECONDS)) {
+                        each.destroyForcibly().waitFor();
+                    }
+                }
+            }
+            homeserver.close();
+        }
+    }
+
     /** The homeserver account's holder, as its user unit runs it, until the test stops it. */
     static Process startHolder(final Map<String, String> env) throws Exception {
         final List<String> command = new ArrayList<>();

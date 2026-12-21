@@ -149,23 +149,29 @@ class SettingsCheckTest {
 
         assertThat(texts(answer.path("refused"))).isEmpty();
         assertThat(texts(answer.path("warnings"))).isEmpty();
-        assertThat(answer.path("instance").asText()).isEqualTo("own");
+        assertThat(answer.path("instance").asText())
+                .isEqualTo("unix:/run/porelo-matrix/client.sock");
     }
 
     /**
      * Harm guarded: setup runs against a room or a homeserver that this transport no longer has.
      */
     @Test
-    @DisplayName("setup refuses a room, and a homeserver outside a conversation, with 78")
+    @DisplayName("setup refuses a room with 78, and no conversation with 64")
     void setupRefusesWhatWent() throws IOException {
-        for (final String settings :
-                List.of(
-                        "{\"room\":\"#p:example.org\"}",
-                        "{\"homeserver\":\"unix:/run/porelo-matrix/client.sock\"}")) {
+        for (final String settings : List.of("{\"room\":\"#p:example.org\"}")) {
             final ByteArrayOutputStream err = new ByteArrayOutputStream();
             assertThat(
                             Main.run(
-                                    new String[] {"setup", "--project", "p", "--login", "ann"},
+                                    new String[] {
+                                        "setup",
+                                        "--project",
+                                        "p",
+                                        "--conversation",
+                                        "c",
+                                        "--login",
+                                        "ann"
+                                    },
                                     Map.of(),
                                     new ByteArrayInputStream(
                                             settings.getBytes(StandardCharsets.UTF_8)),
@@ -174,6 +180,15 @@ class SettingsCheckTest {
                     .as("%s: %s", settings, err)
                     .isEqualTo(Exit.CONFIG);
         }
+        assertThat(
+                        Main.run(
+                                new String[] {"setup", "--project", "p", "--login", "ann"},
+                                Map.of(),
+                                new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
+                                new PrintStream(OutputStream.nullOutputStream()),
+                                new PrintStream(OutputStream.nullOutputStream())))
+                .as("a setup with no conversation")
+                .isEqualTo(Exit.USAGE);
     }
 
     /**
@@ -188,7 +203,9 @@ class SettingsCheckTest {
 
         assertThat(exit).isEqualTo(Exit.OK);
         assertThat(gate.path("instance").asText()).isEqualTo("http://host-a.localhost:8008/");
-        assertThat(own.path("instance").asText()).isEqualTo("own");
+        assertThat(own.path("instance").asText())
+                .as("no homeserver named is this machine's, behind its gate")
+                .isEqualTo("unix:/run/porelo-matrix/client.sock");
         for (final JsonNode answer : List.of(gate, own)) {
             assertThat(answer.has("lent") || answer.has("person")).as(answer.toString()).isFalse();
         }

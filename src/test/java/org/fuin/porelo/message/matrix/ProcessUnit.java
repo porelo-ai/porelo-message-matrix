@@ -194,12 +194,42 @@ final class ProcessUnit implements Unit, AutoCloseable {
         }
     }
 
+    /**
+     * The loopback port the unit would publish, from the file; one free port chosen and written
+     * there when it names none, so a test's homeserver keeps it across restarts.
+     */
+    private static int accountPort(final Path conf) throws Failure {
+        try {
+            final String kept =
+                    java.nio.file.Files.exists(conf)
+                            ? HomeserverConf.setting(conf, HomeserverConf.PORT)
+                            : null;
+            if (kept != null) {
+                return Integer.parseInt(kept);
+            }
+            final int port;
+            try (java.net.ServerSocket socket =
+                    new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+                port = socket.getLocalPort();
+            }
+            java.nio.file.Files.createDirectories(conf.getParent());
+            java.nio.file.Files.writeString(
+                    conf,
+                    HomeserverConf.PORT + "=" + port + "\n",
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+            return port;
+        } catch (final java.io.IOException | NumberFormatException ex) {
+            throw new Failure(Exit.CONFIG, "cannot read or write " + conf + ": " + ex, ex);
+        }
+    }
+
     /** As the unit starts the container, the settings as environment; a run has no registration. */
     private ProcessBuilder builder(
             final List<String> args, final Map<String, String> secrets, final boolean serving)
             throws Failure {
         final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
-        final int accountPort = HomeserverConf.port(conf);
+        final int accountPort = accountPort(conf);
         final int port = portClosed() ? unusedPortBut(accountPort) : accountPort;
         final List<String> command = new java.util.ArrayList<>(List.of(binary.toString()));
         command.addAll(args);
