@@ -23,7 +23,7 @@ class ExpelServiceTest {
 
     private static MatrixClient client(final FakeHomeserver homeserver, final String token)
             throws Failure {
-        return new MatrixClient(new Config(URI.create(homeserver.url()), token, null, true));
+        return new MatrixClient(new Config(URI.create(homeserver.url()), token));
     }
 
     /** Harm guarded: a request runs as somebody other than the administrator its token names. */
@@ -154,7 +154,7 @@ class ExpelServiceTest {
 
     private ExpelService recorder() throws Failure {
         return new ExpelService(
-                new MatrixClient(new Config(URI.create("http://127.0.0.1:9"), "", null, true)),
+                new MatrixClient(new Config(URI.create("http://127.0.0.1:9"), "")),
                 NO_RETAKE,
                 home());
     }

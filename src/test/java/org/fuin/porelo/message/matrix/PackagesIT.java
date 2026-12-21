@@ -58,7 +58,8 @@ class PackagesIT {
                 .isEqualTo("porelo-transport");
         assertThat(run("dpkg-deb", "-f", homeserver.toString(), "Provides").strip())
                 .isEqualTo("porelo-homeserver");
-        // Chosen, never pulled in: a machine on a central homeserver must not get a local one.
+        // Chosen, never pulled in: a machine that talks only on its gate's homeserver needs no
+        // local one.
         assertThat(run("dpkg-deb", "-f", transport.toString(), "Depends", "Recommends"))
                 .doesNotContain("porelo-matrix-homeserver");
         // Porelo sends nothing without the filter: whoever installs a transport gets it, however

@@ -59,7 +59,7 @@ class MembersServiceTest {
                         });
     }
 
-    private Map<String, String> centralAccount() {
+    private Map<String, String> loginAccount() {
         final Map<String, String> env = new java.util.HashMap<>(account());
         env.put(Config.MACHINE_SECRET, "machine-secret");
         env.put(Config.ADMIN_TOKEN, "admin-token");
@@ -67,9 +67,12 @@ class MembersServiceTest {
         return env;
     }
 
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
+    /** Settings naming the fake homeserver as a gate under {@code .localhost}. */
+    private static String gate(final String url) {
+        return "{\"homeserver\":\"" + url.replace("127.0.0.1", "gate.localhost") + "\"}";
     }
+
+    private static final String ALIAS = "#porelo-demo+c:example.org";
 
     private Map<String, String> ownAccount(final FakeHomeserver homeserver) {
         final Map<String, String> env = new java.util.HashMap<>(account());
@@ -80,10 +83,11 @@ class MembersServiceTest {
 
     private static final String NOT_FOUND = "{\"errcode\":\"M_NOT_FOUND\",\"error\":\"none\"}";
 
-    /** The central room's answers up to its member lists, as members asks them. */
-    private static void aClosedCentralRoom(final FakeHomeserver homeserver) {
+    /** The conversation's room's answers up to its member lists, as members asks them. */
+    private static void aClosedRoom(final FakeHomeserver homeserver) {
         homeserver
                 .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                .answer(200, "{\"room_id\":\"!room:example.org\"}")
                 .answer(200, "{\"joined_rooms\":[\"!room:example.org\"]}")
                 .answer(200, "{\"join_rule\":\"invite\"}")
                 .answer(200, "{\"guest_access\":\"forbidden\"}");
@@ -105,10 +109,10 @@ class MembersServiceTest {
      */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members on a central homeserver lists who is joined or invited, each once, and changes nothing")
-    void membersListsTheCentralRoom() throws Exception {
+            "members in a conversation lists who is joined or invited, each once, and changes nothing")
+    void membersListsTheConversationsRoom() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            aClosedCentralRoom(homeserver);
+            aClosedRoom(homeserver);
             homeserver
                     .answer(200, "{\"membership\":\"join\"}")
                     .answer(
@@ -119,7 +123,7 @@ class MembersServiceTest {
                                     + ","
                                     + member("@ada:example.org", "join", "Ada\\u0007")
                                     + ","
-                                    + member("@porelo-relay-demo.hosta:example.org", "join", "")
+                                    + member("@porelo-relay-demo+c.hosta:example.org", "join", "")
                                     + ","
                                     + member(
                                             "@porelo.hosta:example.org",
@@ -132,11 +136,13 @@ class MembersServiceTest {
 
             final String answer =
                     out(
-                            central(homeserver.url()),
-                            centralAccount(),
+                            gate(homeserver.url()),
+                            loginAccount(),
                             "members",
                             "--project",
                             "demo",
+                            "--conversation",
+                            "c",
                             "--login",
                             "hosta");
 
@@ -144,13 +150,13 @@ class MembersServiceTest {
                     .as("each member with its kind, state and the room's name")
                     .isEqualTo(
                             MatrixClient.JSON.readTree(
-                                    "{\"room\":\"!room:example.org\",\"members\":["
+                                    "{\"room\":\"#porelo-demo+c:example.org\",\"members\":["
                                             + "{\"id\":\"@porelo-demo-pi.hosta:example.org\",\"shown\":\"Agent Pi\","
                                             + "\"state\":\"join\",\"kind\":\"task\",\"task\":\"porelo-demo-pi\",\"login\":\"hosta\"},"
                                             + "{\"id\":\"@ada:example.org\",\"shown\":\"Ada\",\"state\":\"join\",\"kind\":\"person\"},"
                                             + "{\"id\":\"@bea:example.org\",\"shown\":\"Bea\",\"state\":\"invite\",\"kind\":\"person\"},"
-                                            + "{\"id\":\"@porelo-relay-demo.hosta:example.org\","
-                                            + "\"shown\":\"@porelo-relay-demo.hosta:example.org\",\"state\":\"join\",\"kind\":\"helper\"},"
+                                            + "{\"id\":\"@porelo-relay-demo+c.hosta:example.org\","
+                                            + "\"shown\":\"@porelo-relay-demo+c.hosta:example.org\",\"state\":\"join\",\"kind\":\"helper\"},"
                                             + "{\"id\":\"@porelo.hosta:example.org\",\"shown\":\"Porelo (administrator)\","
                                             + "\"state\":\"join\",\"kind\":\"helper\"}]}"));
             assertThat(homeserver.requests())
@@ -171,26 +177,28 @@ class MembersServiceTest {
                 "200:{\"membership\":\"invite\"}"
             })
     @org.junit.jupiter.api.DisplayName(
-            "members in a central room the project's relay is not joined to ends 78, naming it")
-    void membersRefusesACentralRoomWithoutTheRelay(final String relay) throws Exception {
+            "members in a conversation's room its relay is not joined to ends 78, naming it")
+    void membersRefusesARoomWithoutTheRelay(final String relay) throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            aClosedCentralRoom(homeserver);
+            aClosedRoom(homeserver);
             homeserver.answer(
                     Integer.parseInt(relay.substring(0, 3)),
                     relay.substring(relay.indexOf(':') + 1));
 
             assertThat(
                             reason(
-                                    central(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "members",
                                     "--project",
                                     "demo",
+                                    "--conversation",
+                                    "c",
                                     "--login",
                                     "hosta"))
                     .as("not this project's room")
                     .startsWith(Exit.CONFIG + " ")
-                    .contains("@porelo-relay-demo.hosta:example.org");
+                    .contains("@porelo-relay-demo+c.hosta:example.org");
         }
     }
 
@@ -200,24 +208,27 @@ class MembersServiceTest {
      */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members in a central room the login is not in answers nobody, asking no list")
+            "members in a conversation's room the login is not in answers nobody, asking no list")
     void membersOutOfTheRoomAnswersNobody() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver
                     .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                    .answer(200, "{\"room_id\":\"!room:example.org\"}")
                     .answer(200, "{\"joined_rooms\":[\"!other:example.org\"]}");
 
             assertThat(
                             out(
-                                    central(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "members",
                                     "--project",
                                     "demo",
+                                    "--conversation",
+                                    "c",
                                     "--login",
                                     "hosta"))
                     .as("an empty list")
-                    .isEqualTo("{\"room\":\"!room:example.org\",\"members\":[]}\n");
+                    .isEqualTo("{\"room\":\"" + ALIAS + "\",\"members\":[]}\n");
             assertThat(homeserver.requests())
                     .as("no member list is asked")
                     .noneSatisfy(request -> assertThat(request.rawPath()).endsWith("/members"));
@@ -230,24 +241,30 @@ class MembersServiceTest {
     void membersBeforeSetupAnswersNobody() throws Exception {
         final List<String> unitCalls = new java.util.ArrayList<>();
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            for (final String settings : List.of("{}", central(homeserver.url()))) {
-                final String printed =
-                        LifecycleServices.out(
-                                settings,
-                                account(),
-                                recording(unitCalls),
-                                "members",
-                                "--project",
-                                "demo",
-                                "--login",
-                                "hosta");
-                assertThat(printed)
-                        .as("with the settings %s, an empty list", settings)
-                        .isEqualTo(
-                                "{}".equals(settings)
-                                        ? "{\"members\":[]}\n"
-                                        : "{\"room\":\"!room:example.org\",\"members\":[]}\n");
-            }
+            assertThat(
+                            LifecycleServices.out(
+                                    "{}",
+                                    account(),
+                                    recording(unitCalls),
+                                    "members",
+                                    "--project",
+                                    "demo"))
+                    .as("on the account's own homeserver, an empty list")
+                    .isEqualTo("{\"members\":[]}\n");
+            assertThat(
+                            LifecycleServices.out(
+                                    gate(homeserver.url()),
+                                    account(),
+                                    recording(unitCalls),
+                                    "members",
+                                    "--project",
+                                    "demo",
+                                    "--conversation",
+                                    "c",
+                                    "--login",
+                                    "hosta"))
+                    .as("in a conversation, an empty list")
+                    .isEqualTo("{\"members\":[]}\n");
             assertThat(homeserver.requests()).as("no homeserver is asked").isEmpty();
         }
         assertThat(unitCalls).as("no homeserver is looked at or started").isEmpty();
@@ -275,35 +292,11 @@ class MembersServiceTest {
         }
     }
 
-    /** Harm guarded: a room behind a host's gate, named by its alias, is never found. */
+    /** Harm guarded: a conversation whose alias names no room ends in an error or is made. */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members in a central room named by its alias reads the room the alias names")
-    void membersResolvesACentralAlias() throws Exception {
-        final String settings = "{\"homeserver\":\"%s\",\"room\":\"#porelo-demo:example.org\"}";
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver
-                    .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
-                    .answer(200, "{\"room_id\":\"!room:example.org\"}")
-                    .answer(200, "{\"joined_rooms\":[\"!room:example.org\"]}")
-                    .answer(200, "{\"join_rule\":\"invite\"}")
-                    .answer(200, "{\"guest_access\":\"forbidden\"}")
-                    .answer(200, "{\"membership\":\"join\"}")
-                    .answer(200, "{\"chunk\":[" + member("@ada:example.org", "join", "Ada") + "]}")
-                    .answer(200, "{\"chunk\":[]}");
-
-            assertThat(
-                            out(
-                                    settings.formatted(homeserver.url()),
-                                    centralAccount(),
-                                    "members",
-                                    "--project",
-                                    "demo"))
-                    .as("the alias's room, under the alias")
-                    .isEqualTo(
-                            "{\"room\":\"#porelo-demo:example.org\",\"members\":[{\"id\":\"@ada:example.org\","
-                                    + "\"shown\":\"Ada\",\"state\":\"join\",\"kind\":\"person\"}]}\n");
-        }
+            "members in a conversation whose alias names no room answers nobody")
+    void membersOfAConversationWithNoRoomAnswersNobody() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver
                     .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
@@ -311,38 +304,43 @@ class MembersServiceTest {
 
             assertThat(
                             out(
-                                    settings.formatted(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "members",
                                     "--project",
-                                    "demo"))
+                                    "demo",
+                                    "--conversation",
+                                    "c"))
                     .as("an alias naming no room: nobody")
-                    .isEqualTo("{\"room\":\"#porelo-demo:example.org\",\"members\":[]}\n");
+                    .isEqualTo("{\"room\":\"" + ALIAS + "\",\"members\":[]}\n");
         }
     }
 
     /** Harm guarded: who is in an open room is answered as who is in the project's. */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members in an open central room ends 78 and leaves nothing, asking only")
-    void membersRefusesAnOpenCentralRoomWithoutLeavingIt() throws Exception {
+            "members in an open conversation's room ends 78 and leaves nothing, asking only")
+    void membersRefusesAnOpenRoomWithoutLeavingIt() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver
                     .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                    .answer(200, "{\"room_id\":\"!room:example.org\"}")
                     .answer(200, "{\"joined_rooms\":[\"!room:example.org\"]}")
                     .answer(200, "{\"join_rule\":\"public\"}")
                     .answer(200, "{\"guest_access\":\"can_join\"}");
 
             assertThat(
                             reason(
-                                    central(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "members",
                                     "--project",
-                                    "demo"))
+                                    "demo",
+                                    "--conversation",
+                                    "c"))
                     .as("not a room the project's can be")
                     .startsWith(Exit.CONFIG + " ")
-                    .contains("cannot be used as the project's room");
+                    .contains("cannot be used as the conversation's room");
             assertThat(homeserver.requests())
                     .as("only asked")
                     .allSatisfy(request -> assertThat(request.method()).isEqualTo("GET"));
@@ -390,21 +388,20 @@ class MembersServiceTest {
     /** Harm guarded: another login's name is taken, or none checked, before setup. */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "members on a central homeserver before setup checks the login, then answers nobody")
-    void membersBeforeSetupOnACentralHomeserverChecksTheLogin() throws Exception {
+            "members in a conversation before setup checks the login, then answers nobody")
+    void membersBeforeSetupInAConversationChecksTheLogin() throws Exception {
         final Map<String, String> env = new java.util.HashMap<>(account());
         env.put("PORELO_MATRIX_LOGIN", "hosta");
-        final String settings = central("https://matrix.example.org");
+        final String settings = gate("http://127.0.0.1:1");
+        final String[] verb = {"members", "--project", "demo", "--conversation", "c"};
 
-        assertThat(reason(settings, env, "members", "--project", "demo", "--login", "bob"))
+        assertThat(reason(settings, env, concat(verb, "--login", "bob")))
                 .as("a login that is not the kept one")
                 .startsWith(Exit.CONFIG + " --login bob does not match");
-        assertThat(reason(settings, account(), "members", "--project", "demo"))
+        assertThat(reason(settings, account(), verb))
                 .as("no login at all")
                 .startsWith(Exit.CONFIG + " ");
-        assertThat(out(settings, env, "members", "--project", "demo"))
-                .as("the configured room, nobody in it yet")
-                .isEqualTo("{\"room\":\"!room:example.org\",\"members\":[]}\n");
+        assertThat(out(settings, env, verb)).as("nobody in it yet").isEqualTo("{\"members\":[]}\n");
     }
 
     /** Harm guarded: an empty homeserver Porelo kept ends in an error instead of nobody. */
@@ -419,5 +416,11 @@ class MembersServiceTest {
         assertThat(out("{}", env, "members", "--project", "demo"))
                 .as("not set up")
                 .isEqualTo("{\"members\":[]}\n");
+    }
+
+    private static String[] concat(final String[] head, final String... tail) {
+        final String[] all = java.util.Arrays.copyOf(head, head.length + tail.length);
+        System.arraycopy(tail, 0, all, head.length, tail.length);
+        return all;
     }
 }

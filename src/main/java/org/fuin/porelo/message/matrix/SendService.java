@@ -56,25 +56,19 @@ final class SendService {
     /** The longest identifier the Matrix specification allows, in bytes. */
     static final int MAX_ID_BYTES = 255;
 
-    /** A person, for a direct chat with them: a user id, whose server part may carry a port. */
+    /** A person to mention: a user id, whose server part may carry a port. */
     static final Pattern USER_ID = Pattern.compile("@[a-z0-9._=/+-]+:[A-Za-z0-9.-]+(:[0-9]{1,5})?");
 
     /**
      * What to send: the message, its signature and the line to show, each a file Porelo wrote, to a
-     * room id or a person's user id, mentioning {@code mentions} in a room. With {@code central}, a
-     * central homeserver's account, a person reaches only a login's own account.
+     * room id, mentioning {@code mentions}.
      */
     record Request(
-            Path message,
-            Path signature,
-            @Nullable Path shown,
-            String to,
-            Set<String> mentions,
-            boolean central) {
+            Path message, Path signature, @Nullable Path shown, String to, Set<String> mentions) {
 
         Request {
-            if (!(id(USER_ID, to) || id(ROOM_ID, to))) {
-                throw new IllegalArgumentException("not a room id or a person's user id: " + to);
+            if (!id(ROOM_ID, to)) {
+                throw new IllegalArgumentException("not a room id: " + to);
             }
             for (final String mention : mentions) {
                 if (!id(USER_ID, mention)) {
@@ -99,8 +93,6 @@ final class SendService {
     /** Sends the message and answers the event it became, which Porelo keeps as its reference. */
     String send(final Request request) throws Failure {
         final String room = request.to();
-        final boolean person = USER_ID.matcher(room).matches();
-        final boolean central = request.central();
         final @Nullable Path shown = request.shown();
         final Set<String> mentions = request.mentions();
         final Path messageFile = request.message();
@@ -124,39 +116,14 @@ final class SendService {
         content.put(MESSAGE_FIELD, utf8(message, "the message"));
         content.put(SIGNATURE_FIELD, Base64.getEncoder().encodeToString(signature));
         final String line = shown == null ? NO_LINE : utf8(read(shown), "the line to show");
-        if (person) {
-            // A direct chat is the two of them: whom it is for goes without saying.
-            fit(content, line);
-        } else {
-            final Map<String, String> names = new LinkedHashMap<>();
-            for (final String id : mentions) {
-                names.put(id, displayName(client, id));
-            }
-            mention(content, names, line);
+        final Map<String, String> names = new LinkedHashMap<>();
+        for (final String id : mentions) {
+            names.put(id, displayName(client, id));
         }
-
-        // To a person: into this account's direct chat with them, opened now if there is none.
-        final String target;
-        if (person) {
-            final String self = Accounts.whoami(client);
-            if (central && (!self.startsWith("@") || self.indexOf(':') < 2)) {
-                throw new Failure(Exit.PROTOCOL, "the homeserver did not say whose token this is");
-            }
-            if (central && !Login.person(room, AdminRoom.server(self))) {
-                throw new Failure(
-                        Exit.CONFIG,
-                        "--to "
-                                + room
-                                + " is no person's own account on this homeserver: a direct chat"
-                                + " goes only to a person's bare account, never to a task or a relay");
-            }
-            target = Direct.chatWith(client, self, room);
-        } else {
-            target = room;
-        }
+        mention(content, names, line);
         final String path =
                 "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(target)
+                        + MatrixClient.segment(room)
                         + "/send/m.room.message/"
                         + transactionId(message, signature);
         final JsonNode answer = client.put(path, content);

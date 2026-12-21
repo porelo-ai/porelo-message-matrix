@@ -53,14 +53,6 @@ class UnreachableTest {
     }
 
     @Test
-    @DisplayName("A name that does not resolve: 75, saying there is no such host")
-    void noSuchHost() {
-        assertThat(check("https://no-such-host.invalid:8008")).isEqualTo(Exit.TEMPORARY);
-        assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .contains("not reachable: no such host");
-    }
-
-    @Test
     @DisplayName("Timeouts and messageless failures are named too, never as null")
     void otherCauses() {
         assertThat(MatrixClient.cause(new HttpConnectTimeoutException("x")))

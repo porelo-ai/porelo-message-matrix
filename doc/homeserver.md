@@ -55,28 +55,6 @@ You want the project's conversation on a new machine:
 
 Pictures and files sent in the room are not carried over.
 
-## You want to share a homeserver with others
-
-You and others work on one central homeserver, each under a login of your own. Your own account there is `@<login>`;
-a second machine of yours uses the same login.
-
-1. In a Matrix client, make the project's room: invite-only, with guests forbidden.
-2. Name the homeserver and the room in the project's `project.yml`:
-
-   ```yaml
-   mail:
-     transports:
-       matrix:
-         homeserver: https://matrix.example.org
-         room: "#our-project:example.org"
-   ```
-
-3. On a homeserver that needs one, get a registration token from its administrator and store it as a credential at
-   the homeserver, the token on standard input:
-   `porelo credentials declare --id <id> --instance matrix@https://matrix.example.org/ --holder PERSON --service chat:register --kind token`.
-4. Start a task. Porelo makes your helper account `@porelo.<login>` and says it is not admitted yet.
-5. Have `@porelo.<login>` invited into the room. The next task start joins the room, and your tasks follow.
-
 ## You want to read along on a shared host
 
 A host shared by several people runs one homeserver for all of them, behind a gate that knows each person by their

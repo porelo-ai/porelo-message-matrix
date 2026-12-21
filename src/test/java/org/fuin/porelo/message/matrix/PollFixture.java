@@ -52,7 +52,7 @@ abstract class PollFixture {
     /** The service as a run of poll would call it, its failure as the exit code it becomes. */
     int poll(final Map<String, String> env, final String... args) {
         try {
-            final PollService.Request request = Poll.request(List.of(args), Login.central(env));
+            final PollService.Request request = Poll.request(List.of(args), Login.ofALogin(env));
             final List<String> skipped =
                     new PollService(
                                     new MatrixClient(Config.from(env)),

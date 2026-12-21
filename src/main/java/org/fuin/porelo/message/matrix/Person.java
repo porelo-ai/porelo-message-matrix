@@ -39,7 +39,8 @@ final class Person {
      * Writes a person's message for the accounts it names, and answers null; or answers why it was
      * not, for stderr. Only text a person typed is taken: a notice is a bot's, an edit changes
      * words already delivered, and an image or a file is no text to hand over. With {@code
-     * central}, the server of a central homeserver, only a login's own account there is a person.
+     * loginServer}, the server of a conversation's account, only a login's own account there is a
+     * person.
      */
     static @Nullable String deliver(
             final MatrixClient client,
@@ -48,17 +49,15 @@ final class Person {
             final JsonNode event,
             final Path inbound,
             final Path stateDir,
-            @Nullable final String central,
-            @Nullable final String directTo)
+            @Nullable final String loginServer)
             throws Failure {
-        return deliver(
-                client, self, room, event, inbound, stateDir, central, directTo, new HashMap<>());
+        return deliver(client, self, room, event, inbound, stateDir, loginServer, new HashMap<>());
     }
 
     /**
-     * As {@link #deliver(MatrixClient, String, String, JsonNode, Path, Path, String, String)}, with
-     * the names each room's members show kept in {@code shown} across one poll, so a room is asked
-     * for them once however many heads its people type.
+     * As {@link #deliver(MatrixClient, String, String, JsonNode, Path, Path, String)}, with the
+     * names each room's members show kept in {@code shown} across one poll, so a room is asked for
+     * them once however many heads its people type.
      */
     static @Nullable String deliver(
             final MatrixClient client,
@@ -67,14 +66,13 @@ final class Person {
             final JsonNode event,
             final Path inbound,
             final Path stateDir,
-            @Nullable final String central,
-            @Nullable final String directTo,
+            @Nullable final String loginServer,
             final Map<String, Map<String, String>> shown)
             throws Failure {
         final String sender = event.path("sender").asText("?");
-        // On a central homeserver the room holds every other person's tasks and relays too, whose
+        // A conversation's room holds the tasks and relays of the logins in it too, whose
         // plain text would otherwise read as this project's person speaking.
-        if (central != null && !Login.person(sender, central)) {
+        if (loginServer != null && !Login.person(sender, loginServer)) {
             return "words from "
                     + sender
                     + ", which is no person's own account on this homeserver, in "
@@ -107,63 +105,57 @@ final class Person {
         boolean all = false;
         final String replyTo =
                 content.path("m.relates_to").path("m.in_reply_to").path("event_id").asText("");
-        if (directTo != null) {
-            // A direct chat is meant for the task whose account it is with, whatever it mentions.
-            to.add(directTo);
-        } else {
-            content.path("m.mentions").path("user_ids").forEach(id -> to.add(id.asText("")));
-            if (to.isEmpty()) {
-                final Matcher m = MATRIX_TO.matcher(content.path("formatted_body").asText(""));
-                while (m.find()) {
-                    try {
-                        to.add(java.net.URLDecoder.decode(m.group(1), StandardCharsets.UTF_8));
-                    } catch (final IllegalArgumentException ex) {
-                        // An escape that is none names nobody; the message is delivered all the
-                        // same.
-                    }
+        content.path("m.mentions").path("user_ids").forEach(id -> to.add(id.asText("")));
+        if (to.isEmpty()) {
+            final Matcher m = MATRIX_TO.matcher(content.path("formatted_body").asText(""));
+            while (m.find()) {
+                try {
+                    to.add(java.net.URLDecoder.decode(m.group(1), StandardCharsets.UTF_8));
+                } catch (final IllegalArgumentException ex) {
+                    // An escape that is none names nobody; the message is delivered all the
+                    // same.
                 }
             }
-            if (!replyTo.isEmpty()) {
-                final JsonNode original =
-                        client.find(
-                                "/_matrix/client/v3/rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/event/"
-                                        + MatrixClient.segment(replyTo));
-                if (original != null) {
-                    to.add(original.path("sender").asText(""));
-                }
-            }
-            // A head typed as the agents write it, "Agent Pi: ...", names the member shown so.
-            final String body = content.path("body").asText();
-            if (MeantFor.mayNameAnAgent(body)) {
-                Map<String, String> names = shown.get(room);
-                if (names == null) {
-                    names = shownOrNone(client, room);
-                    shown.put(room, names);
-                }
-                to.addAll(MeantFor.head(body, names).users());
-            }
-            final String administrator = "@" + Administrator.ADMIN + ":" + AdminRoom.server(self);
-            // The writer naming themselves names nobody else, so it neither marks nor hides a
-            // helper.
-            to.removeIf(id -> id.isEmpty() || id.equals(sender) || !id.startsWith("@"));
-            // "All agents" in the head, as the agents write it, or the client's @room, is meant for
-            // every task; whether, asks nobody.
-            final JsonNode roomMention = content.path("m.mentions").path("room");
-            all =
-                    MeantFor.head(body, Map.of()).room()
-                            || (roomMention.isBoolean() && roomMention.booleanValue());
-            helpers =
-                    !all
-                            && !to.isEmpty()
-                            && to.stream()
-                                    .allMatch(id -> id.equals(self) || id.equals(administrator));
-            // Whom it is meant for, not who reads it: every task of the project reads every message
-            // in the room,
-            // and one that names nobody is handed over all the same.
-            to.removeIf(id -> id.equals(self) || id.equals(administrator));
         }
+        if (!replyTo.isEmpty()) {
+            final JsonNode original =
+                    client.find(
+                            "/_matrix/client/v3/rooms/"
+                                    + MatrixClient.segment(room)
+                                    + "/event/"
+                                    + MatrixClient.segment(replyTo));
+            if (original != null) {
+                to.add(original.path("sender").asText(""));
+            }
+        }
+        // A head typed as the agents write it, "Agent Pi: ...", names the member shown so.
+        final String body = content.path("body").asText();
+        if (MeantFor.mayNameAnAgent(body)) {
+            Map<String, String> names = shown.get(room);
+            if (names == null) {
+                names = shownOrNone(client, room);
+                shown.put(room, names);
+            }
+            to.addAll(MeantFor.head(body, names).users());
+        }
+        final String administrator = "@" + Administrator.ADMIN + ":" + AdminRoom.server(self);
+        // The writer naming themselves names nobody else, so it neither marks nor hides a
+        // helper.
+        to.removeIf(id -> id.isEmpty() || id.equals(sender) || !id.startsWith("@"));
+        // "All agents" in the head, as the agents write it, or the client's @room, is meant for
+        // every task; whether, asks nobody.
+        final JsonNode roomMention = content.path("m.mentions").path("room");
+        all =
+                MeantFor.head(body, Map.of()).room()
+                        || (roomMention.isBoolean() && roomMention.booleanValue());
+        helpers =
+                !all
+                        && !to.isEmpty()
+                        && to.stream().allMatch(id -> id.equals(self) || id.equals(administrator));
+        // Whom it is meant for, not who reads it: every task of the project reads every message
+        // in the room,
+        // and one that names nobody is handed over all the same.
+        to.removeIf(id -> id.equals(self) || id.equals(administrator));
         final String eventId = event.path("event_id").asText("");
         if (eventId.isEmpty()) {
             throw new Failure(Exit.PROTOCOL, "the sync returned a message without an event id");
@@ -172,15 +164,12 @@ final class Person {
         final ObjectNode file = MatrixClient.JSON.createObjectNode().put("sender", sender);
         // Only a login's own account names a person Porelo can find in the access file; any other
         // account names nobody, and the field is left out rather than guessed.
-        final String server = central != null ? central : AdminRoom.server(self);
+        final String server = loginServer != null ? loginServer : AdminRoom.server(self);
         if (Login.person(sender, server)) {
             file.put("account", sender.substring(1, sender.length() - server.length() - 1));
         }
         to.forEach(file.putArray("to")::add);
         file.put("body", content.path("body").asText());
-        if (directTo != null) {
-            file.put("direct", true);
-        }
         if (helpers) {
             file.put("helpers", true);
         }

@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * {@code rename --display <nickname>}, run with a task's own token: the name its account shows in
- * the room and in its direct chats - the task's label, changed.
+ * the room - the task's label, changed.
  */
 final class Rename {
 

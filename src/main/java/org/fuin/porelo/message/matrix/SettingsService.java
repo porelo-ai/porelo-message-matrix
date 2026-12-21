@@ -3,8 +3,6 @@ package org.fuin.porelo.message.matrix;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,17 +37,10 @@ final class SettingsService {
     }
 
     /**
-     * What setup would refuse, and what it would only warn of, each in the order of the keys; and,
-     * for a draft with nothing refused, the credential instance the registration token is lent from
-     * and the one a person's own credential is held at, each {@code null} where none applies, and
+     * What setup would refuse, and what it would only warn of, each in the order of the keys; and
      * the server the draft points at, {@code null} only while anything is refused.
      */
-    record Answer(
-            List<String> refused,
-            List<String> warnings,
-            @Nullable String lent,
-            @Nullable String person,
-            @Nullable String instance) {
+    record Answer(List<String> refused, List<String> warnings, @Nullable String instance) {
 
         Answer {
             refused = List.copyOf(refused);
@@ -65,7 +56,7 @@ final class SettingsService {
         }
 
         Answer(final List<String> refused, final List<String> warnings) {
-            this(refused, warnings, null, null, null);
+            this(refused, warnings, null);
         }
     }
 
@@ -79,22 +70,14 @@ final class SettingsService {
         } else {
             node = read(request.draft(), refused);
         }
-        check(node, refused, warnings);
+        check(node, refused);
         if (request.loopbackOnly()) {
             offline(node, refused);
         }
         if (!refused.isEmpty()) {
             return new Answer(refused, warnings);
         }
-        final @Nullable URI homeserver = homeserver(node);
-        return homeserver == null
-                ? new Answer(refused, warnings, null, null, ServerInstance.of(null))
-                : new Answer(
-                        refused,
-                        warnings,
-                        LentInstances.lent(homeserver),
-                        LentInstances.person(homeserver),
-                        ServerInstance.of(homeserver));
+        return new Answer(refused, warnings, ServerInstance.of(homeserver(node)));
     }
 
     /** The homeserver of a draft the general check has passed: refused there, never here. */
@@ -140,53 +123,16 @@ final class SettingsService {
     /**
      * Every finding at once, in the order of the keys - an editor shows them all, not the first.
      */
-    private static void check(
-            final JsonNode node, final List<String> refused, final List<String> warnings) {
+    private static void check(final JsonNode node, final List<String> refused) {
         final Map<String, JsonNode> keys = new TreeMap<>();
         node.properties().forEach(entry -> keys.put(entry.getKey(), entry.getValue()));
         for (final String key : keys.keySet()) {
-            if ("ca_certificate".equals(key)) {
-                refused.add(Settings.CA_CERTIFICATE_WENT);
-            } else if (!Settings.KEYS.contains(key)) {
+            if (!Settings.KEYS.contains(key)) {
                 refused.add("'" + key + "' is not a setting this transport knows");
             }
         }
         try {
-            if (Settings.homeserver(node.path("homeserver")) != null
-                    && (node.path("room").isMissingNode() || node.path("room").isNull())) {
-                refused.add(Settings.HOMESERVER_WITHOUT_ROOM);
-            }
-        } catch (final Failure failure) {
-            refused.add(failure.getMessage());
-        }
-        try {
-            if (Settings.room(node.path("room")) != null
-                    && (node.path("homeserver").isMissingNode()
-                            || node.path("homeserver").isNull())) {
-                refused.add(Settings.ROOM_WITHOUT_HOMESERVER);
-            }
-        } catch (final Failure failure) {
-            refused.add(failure.getMessage());
-        }
-        try {
-            final Path caFile = Settings.caFile(node.path("ca_file"));
-            if (caFile != null && caFile.isAbsolute() && !Files.isReadable(caFile)) {
-                warnings.add(
-                        "the ca_file "
-                                + caFile
-                                + " is not there, or not readable, on this machine");
-            }
-        } catch (final Failure failure) {
-            refused.add(failure.getMessage());
-        }
-        try {
-            if (!Settings.verify(node.path("tls_verify"))) {
-                warnings.add(
-                        "tls_verify off checks no certificate: for development only, not recommended");
-                if (!node.path("ca_file").isMissingNode() && !node.path("ca_file").isNull()) {
-                    refused.add(Settings.CONTRADICTION);
-                }
-            }
+            Settings.homeserver(node.path("homeserver"));
         } catch (final Failure failure) {
             refused.add(failure.getMessage());
         }

@@ -167,11 +167,11 @@ class PollServiceTest extends PollFixture {
     }
 
     /**
-     * Harm guarded: a central relay's poll hands another person's task's text over as a person's,
-     * because the mark in its secrets never reaches the check.
+     * Harm guarded: a conversation relay's poll hands another person's task's text over as a
+     * person's, because the mark in its secrets never reaches the check.
      */
     @Test
-    void aCentralPollTakesOnlyAPersonsOwnAccountForAPerson() throws IOException {
+    void aConversationPollTakesOnlyAPersonsOwnAccountForAPerson() throws IOException {
         homeserver
                 .answer(200, "{\"user_id\":\"@porelo-relay-p.alice:matrix.test\"}")
                 .answer(200, JOINED)

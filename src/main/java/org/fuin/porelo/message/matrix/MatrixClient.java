@@ -21,8 +21,6 @@ import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLHandshakeException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,10 +70,6 @@ final class MatrixClient {
                 HttpClient.newBuilder()
                         .connectTimeout(Limits.services(CONNECT_TIMEOUT))
                         .followRedirects(HttpClient.Redirect.NEVER);
-        final SSLContext tls = Trust.context(config);
-        if (tls != null) {
-            builder.sslContext(tls);
-        }
         final HttpClient http = builder.build();
         this.wire =
                 request -> {
@@ -100,14 +94,9 @@ final class MatrixClient {
         return config;
     }
 
-    /**
-     * The same homeserver and trust, acting as another account - or as nobody, with an empty token.
-     */
+    /** The same homeserver, acting as another account - or as nobody, with an empty token. */
     MatrixClient as(final String accessToken) throws Failure {
-        return new MatrixClient(
-                new Config(config.homeserver(), accessToken, config.caFile(), config.verifyTls()),
-                tables,
-                socketOwner);
+        return new MatrixClient(new Config(config.homeserver(), accessToken), tables, socketOwner);
     }
 
     /** Answers who a socket's listener must be before something it must not read goes out. */
@@ -277,17 +266,6 @@ final class MatrixClient {
         }
         try {
             return wire.send(request);
-        } catch (final SSLHandshakeException ex) {
-            // Not a moment's trouble: a certificate this machine does not trust stays untrusted,
-            // and whoever
-            // presents it may not be the homeserver. Retrying would only send the token again.
-            throw new Failure(
-                    Exit.CONFIG,
-                    "homeserver "
-                            + Config.shown(config.homeserver())
-                            + " is not trusted: "
-                            + ex.getMessage(),
-                    ex);
         } catch (final SocketWire.ForeignListener ex) {
             throw new Failure(
                     Exit.CONFIG,

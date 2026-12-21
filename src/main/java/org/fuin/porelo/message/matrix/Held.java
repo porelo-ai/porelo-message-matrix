@@ -12,7 +12,6 @@ record Held(
         @Nullable String homeserver,
         @Nullable String adminToken,
         @Nullable String accessToken,
-        @Nullable String registrationToken,
         @Nullable String machineSecret,
         @Nullable String login) {
 
@@ -22,7 +21,6 @@ record Held(
                 env.get(Config.HOMESERVER),
                 env.get(Config.ADMIN_TOKEN),
                 env.get(Config.ACCESS_TOKEN),
-                env.get(Config.REGISTRATION_TOKEN),
                 env.get(Config.MACHINE_SECRET),
                 env.get(Config.LOGIN));
     }
@@ -33,7 +31,6 @@ record Held(
             case Config.HOMESERVER -> homeserver;
             case Config.ADMIN_TOKEN -> adminToken;
             case Config.ACCESS_TOKEN -> accessToken;
-            case Config.REGISTRATION_TOKEN -> registrationToken;
             case Config.MACHINE_SECRET -> machineSecret;
             case Config.LOGIN -> login;
             default -> throw new IllegalArgumentException("nothing is kept under " + key);
@@ -57,8 +54,6 @@ record Held(
                 + shown(adminToken)
                 + ", accessToken="
                 + shown(accessToken)
-                + ", registrationToken="
-                + shown(registrationToken)
                 + ", machineSecret="
                 + shown(machineSecret)
                 + ", login="

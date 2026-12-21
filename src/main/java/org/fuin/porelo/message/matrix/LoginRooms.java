@@ -7,20 +7,17 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/** Checks account names and room access on a central homeserver. */
-final class CentralRoomPolicy {
+/**
+ * A login's conversations on this machine's homeserver behind its gate: the login checked, and the
+ * rooms it acts in.
+ */
+final class LoginRooms {
 
-    private CentralRoomPolicy() {}
+    private LoginRooms() {}
 
-    /**
-     * Checks that {@code roomId} is invite-only and forbids guests; when {@code leaveWhenWrong} is
-     * true, leaves the room before refusing with 78.
-     */
-    static void checkCentralRoom(
-            final MatrixClient asLogin,
-            final String configuredRoom,
-            final String roomId,
-            final boolean leaveWhenWrong)
+    /** Checks that {@code roomId} is invite-only and forbids guests, refusing with 78 otherwise. */
+    static void checkRoom(
+            final MatrixClient asLogin, final String configuredRoom, final String roomId)
             throws Failure {
         final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(roomId);
         final @Nullable JsonNode joinRules;
@@ -34,7 +31,7 @@ final class CentralRoomPolicy {
             }
             throw new Failure(
                     Exit.CONFIG,
-                    "the login's account is not in the project's room "
+                    "the login's account is not in the conversation's room "
                             + configuredRoom
                             + ": invite it and run setup again",
                     failure);
@@ -49,34 +46,19 @@ final class CentralRoomPolicy {
             wrong.add("guests are not forbidden");
         }
         if (!wrong.isEmpty()) {
-            if (leaveWhenWrong) {
-                asLogin.post(path + "/leave", MatrixClient.JSON.createObjectNode());
-            }
             throw new Failure(
                     Exit.CONFIG,
                     configuredRoom
-                            + " cannot be used as the project's room: "
+                            + " cannot be used as the conversation's room: "
                             + String.join("; ", wrong));
         }
     }
 
-    // --- enroll, retire, join, part
-    // ----------------------------------------------------------------------------
-
-    static String centralTask(final String task) throws Failure {
-        // Provisioning and relay names are reserved for the transport.
-        if (Administrator.ADMIN.equals(task)
-                || task.startsWith("porelo-relay-")
-                || task.startsWith(Administrator.ADMIN + ".")) {
-            throw new Failure(
-                    Exit.CONFIG, "'" + task + "' is a transport account name, not a task's");
-        }
-        return task;
-    }
-
-    static String centralLogin(
-            @Nullable final String login, final Held held, final OwnHomeserver home)
-            throws Failure {
+    /**
+     * The login the verb acts for: {@code --login}, or the one Porelo kept from setup, which an
+     * option must not contradict.
+     */
+    static String login(@Nullable final String login, final Held held) throws Failure {
         final String keptLogin = held.login();
         if (keptLogin != null && !keptLogin.isBlank()) {
             Login.name(keptLogin);
@@ -99,37 +81,15 @@ final class CentralRoomPolicy {
                 login != null
                         ? login
                         : held.required(
-                                Config.LOGIN,
-                                "a central homeserver needs --login to name this person"));
-    }
-
-    static void refuseAnotherProjectsCentral(
-            final MatrixClient asMachine,
-            final String server,
-            final String room,
-            final String project,
-            final String localpart)
-            throws Failure {
-        final String userId = "@" + localpart + ":" + server;
-        final String other = membersElsewhereCentral(asMachine, room).get(userId);
-        if (other != null) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    userId
-                            + " is in another room ("
-                            + other
-                            + "), not only project "
-                            + project
-                            + "'s: two projects give one task name, and it is left as it is");
-        }
+                                Config.LOGIN, "a conversation needs --login to name this person"));
     }
 
     /**
      * Who is joined or invited in another room {@code asMachine} is in than {@code room}, each with
      * that room's id.
      */
-    static Map<String, String> membersElsewhereCentral(
-            final MatrixClient asMachine, final String room) throws Failure {
+    static Map<String, String> membersElsewhere(final MatrixClient asMachine, final String room)
+            throws Failure {
         final Map<String, String> members = new HashMap<>();
         for (final JsonNode joined :
                 asMachine.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
@@ -148,8 +108,8 @@ final class CentralRoomPolicy {
         return members;
     }
 
-    /** The central room's id, its alias resolved when one is configured. */
-    static String resolveCentralRoom(final MatrixClient asMachine, final String configuredRoom)
+    /** A room's id, its alias resolved when an alias is given. */
+    static String resolveRoom(final MatrixClient asMachine, final String configuredRoom)
             throws Failure {
         if (!configuredRoom.startsWith("#")) {
             return configuredRoom;
@@ -161,7 +121,7 @@ final class CentralRoomPolicy {
         if (found == null) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the project's room " + configuredRoom + " does not exist on the homeserver");
+                    "the room " + configuredRoom + " does not exist on the homeserver");
         }
         return found.path("room_id").asText("");
     }

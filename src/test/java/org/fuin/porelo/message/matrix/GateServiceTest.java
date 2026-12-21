@@ -185,11 +185,7 @@ class GateServiceTest {
                             @Override
                             public MatrixClient client(final String token) throws Failure {
                                 return new MatrixClient(
-                                        new Config(
-                                                java.net.URI.create(behind.url()),
-                                                token,
-                                                null,
-                                                true));
+                                        new Config(java.net.URI.create(behind.url()), token));
                             }
 
                             @Override

@@ -56,7 +56,7 @@ class LogRedactorTest extends StartupDiagnosticsFixture {
             strings = {
                 Config.ACCESS_TOKEN,
                 Config.ADMIN_TOKEN,
-                Config.REGISTRATION_TOKEN,
+                "PORELO_MATRIX_REGISTRATION_TOKEN",
                 Config.MACHINE_SECRET,
                 "PORELO_MATRIX_ADMIN_PASSWORD"
             })

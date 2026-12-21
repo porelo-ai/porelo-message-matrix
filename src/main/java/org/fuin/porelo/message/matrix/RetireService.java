@@ -1,16 +1,8 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralTask;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.refuseAnotherProjectsCentral;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
-import static org.fuin.porelo.message.matrix.Place.client;
 import static org.fuin.porelo.message.matrix.Place.place;
-import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
 import static org.fuin.porelo.message.matrix.ProjectAccounts.refuseAnotherProjects;
 
-import java.net.URI;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** {@code retire}: a task's account taken out of the project's room and deactivated. */
@@ -43,9 +35,6 @@ final class RetireService {
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        if (settings.homeserver() != null) {
-            return retireCentral(options, settings, held, home);
-        }
         final String task = options.task();
         // Only a task's account is retired: a person's, the relay's or the administrator's never.
         if (!Members.task(task, options.project())) {
@@ -59,58 +48,11 @@ final class RetireService {
                             + options.project()
                             + "-<task> is retired");
         }
-        final Place place = place(settings, held, home);
+        final Place place = place(held);
         refuseAnotherProjects(place, options.project(), task);
         // Asked twice, the homeserver answers the same: retiring again after a failure is harmless.
         AdminRoom.of(place.admin(), place.adminId())
                 .deactivate("@" + task + ":" + AdminRoom.server(place.adminId()));
-        return new Answer();
-    }
-
-    /**
-     * Central {@code retire}: checks that {@code @<task>.<login>} is in no other room this login's
-     * account is in, then logs in as it with its derived password, leaves the project's room, and
-     * logs out every session.
-     */
-    private static Answer retireCentral(
-            final Request options,
-            final Settings settings,
-            final Held held,
-            final OwnHomeserver home)
-            throws Failure {
-        final String task = centralTask(options.task());
-        final String login = centralLogin(options.login(), held, home);
-        final String secret =
-                held.required(
-                        Config.MACHINE_SECRET, "the account's secrets from setup are missing");
-        final String adminToken =
-                held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
-        final URI url = Objects.requireNonNull(settings.homeserver());
-        final String configuredRoom = Objects.requireNonNull(settings.room());
-        final MatrixClient nobody = client(url, "", settings);
-        final MatrixClient asLogin = nobody.as(adminToken);
-        final String loginId = loginId(nobody, asLogin, login);
-        final String server = AdminRoom.server(loginId);
-
-        final String room = resolveCentralRoom(asLogin, configuredRoom);
-        final String localpart = task + "." + login;
-        refuseAnotherProjectsCentral(asLogin, server, room, options.project(), localpart);
-        try {
-            Accounts.retire(nobody, localpart, Accounts.password(secret, localpart), room);
-        } catch (final Failure failure) {
-            if (failure.exitCode() == Exit.NOT_PERMITTED) {
-                throw new Failure(
-                        Exit.CONFIG,
-                        "the account @"
-                                + localpart
-                                + " on "
-                                + nobody.config().homeserver()
-                                + " is not this login's: "
-                                + failure.getMessage(),
-                        failure);
-            }
-            throw failure;
-        }
         return new Answer();
     }
 }

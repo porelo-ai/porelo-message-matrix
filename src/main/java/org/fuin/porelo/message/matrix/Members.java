@@ -38,7 +38,7 @@ final class Members {
 
     /**
      * The answer for {@code project}'s room on {@code server}, from its member events; {@code
-     * login} is the caller's on a central homeserver, {@code null} on the account's own.
+     * login} is the caller's in a conversation, {@code null} on the account's own homeserver.
      */
     static MembersService.Answer answer(
             final String alias,
@@ -101,7 +101,7 @@ final class Members {
 
     /** What an account is, read from its id: helpers first, so none passes for a task or person. */
     private static Kind kind(
-            final String id, final String project, final String server, final boolean central) {
+            final String id, final String project, final String server, final boolean ofALogin) {
         final int colon = id.indexOf(':');
         if (!server.equals(id.substring(colon + 1))) {
             return new Kind("other", null, null);
@@ -112,7 +112,7 @@ final class Members {
                 || localpart.startsWith("porelo-relay-")) {
             return new Kind("helper", null, null);
         }
-        if (central) {
+        if (ofALogin) {
             final int dot = localpart.lastIndexOf('.');
             if (dot > 0) {
                 final String task = localpart.substring(0, dot);

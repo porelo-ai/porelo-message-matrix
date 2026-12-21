@@ -3,16 +3,14 @@ package org.fuin.porelo.message.matrix;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Where the homeserver is and the account's token, from the environment {@link Input} resolved -
  * the secrets Porelo handed on stdin, or the environment of a Porelo of the old way - never from an
  * argument, which every process on the machine can read.
  */
-record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean verifyTls) {
+record Config(URI homeserver, String accessToken) {
 
     static final String HOMESERVER = "PORELO_MATRIX_HOMESERVER";
 
@@ -22,34 +20,16 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
     static final String ADMIN_TOKEN = "PORELO_MATRIX_ADMIN_TOKEN";
 
     /**
-     * The machine's secret on a central homeserver, from which every account's password there is
-     * derived.
+     * The person's secret on this machine's homeserver, from which every password of the accounts
+     * their conversations make is derived.
      */
     static final String MACHINE_SECRET = "PORELO_MATRIX_MACHINE_SECRET";
 
     /**
-     * The person's login on a central homeserver, kept by setup for the verbs that follow, and in a
-     * central account's secrets the mark that only a person's own account speaks as a person.
+     * The person's login on this machine, kept by setup for the verbs that follow, and in a
+     * conversation account's secrets the mark that only a person's own account speaks as a person.
      */
     static final String LOGIN = "PORELO_MATRIX_LOGIN";
-
-    /** A homeserver's registration token, for one that is not the account's own. */
-    static final String REGISTRATION_TOKEN = "PORELO_MATRIX_REGISTRATION_TOKEN";
-
-    /**
-     * Certificates trusted besides the built-in authorities: an intranet's CA, or a self-signed
-     * server's own.
-     */
-    static final String CA_FILE = "PORELO_MATRIX_CA_FILE";
-
-    /** {@code off} switches certificate checking off - for development alone. */
-    static final String TLS_VERIFY = "PORELO_MATRIX_TLS_VERIFY";
-
-    static final String VERIFY_OFF_WARNING =
-            "WARNING: "
-                    + TLS_VERIFY
-                    + "=off - the homeserver's certificate is not"
-                    + " checked, and whoever answers in its place receives the access token. For development only.";
 
     static Config from(final Map<String, String> env) throws Failure {
         final String homeserver = env.get(HOMESERVER);
@@ -61,23 +41,7 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
             throw new Failure(Exit.CONFIG, ACCESS_TOKEN + " is not set");
         }
         final URI uri = homeserver(homeserver);
-        final String verify = env.getOrDefault(TLS_VERIFY, "on");
-        if (!"on".equals(verify) && !"off".equals(verify)) {
-            throw new Failure(
-                    Exit.CONFIG, TLS_VERIFY + " must be 'on' or 'off', not '" + verify + "'");
-        }
-        final String caFile = env.get(CA_FILE);
-        if (caFile != null && !caFile.isBlank() && "off".equals(verify)) {
-            // Which of the two was meant cannot be told, so neither is guessed.
-            throw new Failure(
-                    Exit.CONFIG,
-                    CA_FILE + " and " + TLS_VERIFY + "=off contradict each other; set one");
-        }
-        return new Config(
-                uri,
-                token,
-                caFile == null || caFile.isBlank() ? null : Path.of(caFile),
-                "on".equals(verify));
+        return new Config(uri, token);
     }
 
     /** The homeserver's URL as Porelo passes it in {@value #HOMESERVER}, held to the rule below. */
@@ -86,9 +50,9 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
     }
 
     /**
-     * The homeserver {@code setting} names: a Unix socket, https, or http on this machine's
-     * loopback, with no user-info, query or fragment. A refusal names the setting and shows the URL
-     * only as {@link #shown(URI)} does, since what was written may hold a credential.
+     * The homeserver {@code setting} names: a Unix socket, or http on this machine's loopback, with
+     * no user-info, query or fragment. A refusal names the setting and shows the URL only as {@link
+     * #shown(URI)} does, since what was written may hold a credential.
      */
     static URI homeserver(final String text, final String setting) throws Failure {
         final URI uri;
@@ -115,23 +79,24 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
                             + " credential: "
                             + shown(uri));
         }
-        if (!("http".equals(scheme) || "https".equals(scheme)) || uri.getHost() == null) {
+        if (!"http".equals(scheme) || uri.getHost() == null) {
             throw new Failure(
                     Exit.CONFIG,
                     setting
-                            + " must be an http or https URL with a host, not '"
+                            + " must be unix:<absolute path> or an http URL on this machine's"
+                            + " loopback, not '"
                             + shown(uri)
                             + "'");
         }
-        // Tokens and passwords travel to it: in the clear only where they never leave this machine.
-        if ("http".equals(scheme) && !Lifecycle.loopback(uri)) {
+        // Tokens and passwords travel to it in the clear: only where they never leave this machine.
+        if (!Lifecycle.loopback(uri)) {
             throw new Failure(
                     Exit.CONFIG,
                     setting
                             + " "
                             + shown(uri)
-                            + " is plain http on another host, where tokens and passwords would"
-                            + " travel readable; use https, or http only on this machine's loopback");
+                            + " is on another host; this transport reaches only this machine's"
+                            + " homeserver");
         }
         return uri;
     }
@@ -175,12 +140,6 @@ record Config(URI homeserver, String accessToken, @Nullable Path caFile, boolean
     @Override
     public String toString() {
         // A record prints every component by default, and this one holds a credential.
-        return "Config[homeserver="
-                + shown(homeserver)
-                + ", caFile="
-                + caFile
-                + ", verifyTls="
-                + verifyTls
-                + "]";
+        return "Config[homeserver=" + shown(homeserver) + "]";
     }
 }

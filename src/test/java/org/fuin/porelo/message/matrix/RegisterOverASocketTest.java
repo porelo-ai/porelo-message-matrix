@@ -74,8 +74,7 @@ class RegisterOverASocketTest {
                 new ScriptedSocket(dir.resolve("room.sock"), TOKEN_CHALLENGE, REGISTERED)) {
             final MatrixClient checked =
                     new MatrixClient(
-                            new Config(
-                                    URI.create("unix:" + dir.resolve("room.sock")), "", null, true),
+                            new Config(URI.create("unix:" + dir.resolve("room.sock")), ""),
                             Listener.TABLES,
                             MatrixClient.runningAccount());
             final Accounts.Session admin =
@@ -90,8 +89,7 @@ class RegisterOverASocketTest {
     }
 
     private MatrixClient client() throws Failure {
-        return new MatrixClient(
-                new Config(URI.create("unix:" + dir.resolve("room.sock")), "", null, true));
+        return new MatrixClient(new Config(URI.create("unix:" + dir.resolve("room.sock")), ""));
     }
 
     /** Answers each connection with the next JSON body as a 401, the last one as a 200. */

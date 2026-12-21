@@ -38,7 +38,7 @@ class ClearServiceTest {
         }
     }
 
-    private Map<String, String> centralAccount() {
+    private Map<String, String> loginAccount() {
         final Map<String, String> env = new java.util.HashMap<>(account());
         env.put(Config.MACHINE_SECRET, "machine-secret");
         env.put(Config.ADMIN_TOKEN, "admin-token");
@@ -46,11 +46,10 @@ class ClearServiceTest {
         return env;
     }
 
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
+    /** Settings naming the fake homeserver as the machine's gate under {@code .localhost}. */
+    private static String gate(final String url) {
+        return "{\"homeserver\":\"" + url.replace("127.0.0.1", "gate.localhost") + "\"}";
     }
-
-    private static final String NOT_FOUND = "{\"errcode\":\"M_NOT_FOUND\",\"error\":\"none\"}";
 
     /**
      * Harm guarded: a host whose machine the homeserver let go (expelled, or the homeserver reset)
@@ -58,15 +57,15 @@ class ClearServiceTest {
      */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "clear on a central homeserver that no longer knows the machine's token ends 0")
+            "clear of the conversations on a gate that no longer knows the machine's token ends 0")
     void clearAfterTheHomeserverLetTheMachineGo() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}");
 
             org.assertj.core.api.Assertions.assertThat(
                             out(
-                                    central(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "clear",
                                     "--project",
                                     "demo",
@@ -83,7 +82,7 @@ class ClearServiceTest {
      */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "clear on a central homeserver that cannot be reached ends 75, saying so")
+            "clear of the conversations on a gate that cannot be reached ends 75, saying so")
     void clearWhileTheHomeserverIsNotReached() throws Exception {
         final String url;
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
@@ -92,8 +91,8 @@ class ClearServiceTest {
 
         org.assertj.core.api.Assertions.assertThat(
                         reason(
-                                central(url),
-                                centralAccount(),
+                                gate(url),
+                                loginAccount(),
                                 "clear",
                                 "--project",
                                 "demo",
@@ -110,7 +109,7 @@ class ClearServiceTest {
      */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "clear on a central homeserver that fails busy midway ends 75, not 0")
+            "clear of the conversations on a gate that fails busy midway ends 75, not 0")
     void clearThatFailsBusyMidwayIsTemporary() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}");
@@ -119,8 +118,8 @@ class ClearServiceTest {
 
             org.assertj.core.api.Assertions.assertThat(
                             exit(
-                                    central(homeserver.url()),
-                                    centralAccount(),
+                                    gate(homeserver.url()),
+                                    loginAccount(),
                                     "clear",
                                     "--project",
                                     "demo",

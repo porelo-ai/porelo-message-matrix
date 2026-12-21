@@ -137,7 +137,7 @@ class InputTest {
                 "{\"settings\":{},\"secret\":{}}",
                 "{\"settings\":{},\"settings\":{}}",
                 "{\"settings\":{}} trailing",
-                "{\"settings\":{\"tls_verify\":\"on\",\"tls_verify\":\"off\"}}"
+                "{\"settings\":{\"homeserver\":\"unix:/a.sock\",\"homeserver\":\"unix:/b.sock\"}}"
             })
     @DisplayName("Secrets or settings of another shape, or a key twice, are refused with 78")
     void refusesAnotherShape(final String text) {

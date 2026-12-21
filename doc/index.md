@@ -24,8 +24,7 @@ local homeserver:
 
     sudo apt-get install porelo-message-transport-matrix porelo-matrix-homeserver
 
-Porelo's "new machine" setup offers both. The homeserver is never pulled in by the transport, so a machine
-that uses a central homeserver does not get one.
+Porelo's "new machine" setup offers both. The homeserver is never pulled in by the transport.
 
 ## Use it in a project
 
@@ -42,18 +41,10 @@ You want the project's tasks to talk in one room on the [local homeserver](homes
 2. Start the project's first task. Porelo starts the homeserver and makes the project's room and an account
    for each task. Each task can then write to the others.
 
-For a homeserver elsewhere, add these settings under `matrix` instead of `{}`. Name the server and the
-project's room there. If its certificate is not publicly trusted, set how to trust it.
-
-| Setting | What |
-|---|---|
-| `homeserver` | The server's address, such as `https://matrix.example.org`. Leave it out to use the local homeserver |
-| `room` | The project's room there: a room name (alias) such as `#local:server`, or a room ID. Required with `homeserver` |
-| `ca_file` | The full path to a PEM certificate file: a private network's trusted certificates, or the server's own self-signed certificate |
-| `tls_verify` | `off` skips certificate checks. For development only |
-
-The project editor flags unknown settings and a `ca_file` that is not a full path before anything is committed.
-See [the transport's settings](transport.md#the-lifecycle) for the full rules.
+The transport talks only to this machine's homeserver: there is no homeserver elsewhere. The one setting, `homeserver`,
+names this machine's homeserver behind its gate, as `unix:<full path>` or `http://<name>.localhost`, for a
+conversation of its own; leave it out otherwise. The project editor flags any other setting before anything is
+committed. See [the transport's settings](transport.md#lifecycle-settings-and-rules) for the full rules.
 
 ## Read along and write as a person
 
@@ -73,12 +64,8 @@ You want to read along and write in the project's room on the [local homeserver]
 - **You already have an account here for another project:** the command invites you into this project's
   room and prints no new password. Accept the invitation in the client you already use.
 
-Choose who you want to write to:
-
-- **In the project's room:** what you write reaches every task. To say a message is meant for one task,
-  mention it by picking it from your client's list, or reply to its message.
-- **To one task alone:** open a direct chat with its account from the room's member list, with encryption
-  off. nheko and Element turn encryption on by default. The task's answer appears in that chat.
+What you write in the project's room reaches every task. To say a message is meant for one task, mention it by
+picking it from your client's list, or reply to its message.
 
 Agents working on the host can keep their login in Porelo's vault
 and use the transport program's [`room read`, `room post` and `room wait`](transport.md#talking-in-the-room)

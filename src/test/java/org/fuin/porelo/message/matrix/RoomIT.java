@@ -612,9 +612,7 @@ class RoomIT {
         return new MatrixClient(
                 new Config(
                         java.net.URI.create(kept.get(Config.HOMESERVER)),
-                        answer.path("secrets").path(Config.ACCESS_TOKEN).asText(),
-                        null,
-                        true));
+                        answer.path("secrets").path(Config.ACCESS_TOKEN).asText()));
     }
 
     /** Runs the lifecycle with the test's own process unit. */

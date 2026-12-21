@@ -183,7 +183,7 @@ class NamesTest {
                     .answer(400, IN_USE)
                     .answer(200, "{\"displayname\":\"eve\"}");
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin"));
 
             Names.give(
                     admin,
@@ -231,7 +231,7 @@ class NamesTest {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(200, "{\"available\":true}").answer(200, "{}");
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin"));
             final java.util.concurrent.atomic.AtomicReference<Throwable> failed =
                     new java.util.concurrent.atomic.AtomicReference<>();
             final Thread run;
@@ -270,7 +270,7 @@ class NamesTest {
                 dir.resolve(Expel.DIRECTORY).resolve("dan"), dir.resolve("nowhere"));
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin"));
 
             Names.give(admin, "example.org", Map.of("dan", "Dan"), dir);
 
@@ -284,7 +284,7 @@ class NamesTest {
         Files.createDirectories(dir.resolve("gate"));
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin"));
 
             assertThatThrownBy(() -> Names.give(admin, "example.org", Map.of(login, "X"), dir))
                     .isInstanceOfSatisfying(
@@ -310,7 +310,7 @@ class NamesTest {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(status, body).answer(404, NOT_FOUND).answer(200, "{}");
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "admin"));
 
             assertThatThrownBy(() -> Names.give(admin, "example.org", Map.of("ada", "Ada"), dir))
                     .isInstanceOfSatisfying(

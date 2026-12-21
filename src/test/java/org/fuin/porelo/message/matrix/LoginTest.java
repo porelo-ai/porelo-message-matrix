@@ -58,8 +58,8 @@ class LoginTest {
 
     @Test
     void onlyANamedLoginMarksACentralAccount() {
-        assertThat(Login.central(Map.of(Config.LOGIN, "alice"))).as("a login named").isTrue();
-        assertThat(Login.central(Map.of(Config.LOGIN, " "))).as("a blank login").isFalse();
-        assertThat(Login.central(Map.of())).as("the account's own homeserver").isFalse();
+        assertThat(Login.ofALogin(Map.of(Config.LOGIN, "alice"))).as("a login named").isTrue();
+        assertThat(Login.ofALogin(Map.of(Config.LOGIN, " "))).as("a blank login").isFalse();
+        assertThat(Login.ofALogin(Map.of())).as("the account's own homeserver").isFalse();
     }
 }

@@ -19,7 +19,7 @@ class AccountsTest {
                     200,
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             final Accounts.Session account =
                     Accounts.register(client, "porelo.bob", "derived-password", "");
             assertThat(account.userId())
@@ -48,7 +48,7 @@ class AccountsTest {
                     200,
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             Accounts.register(client, "porelo.bob", "derived-password", "");
             final var auth =
                     MatrixClient.JSON.readTree(homeserver.requests().getLast().body()).path("auth");
@@ -69,7 +69,7 @@ class AccountsTest {
                     "{\"flows\":[{\"stages\":[\"m.login.registration_token\"]}],"
                             + "\"session\":\"challenge\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             assertThatThrownBy(() -> Accounts.register(client, "porelo.bob", "password", ""))
                     .isInstanceOfSatisfying(
                             Failure.class,
@@ -77,7 +77,7 @@ class AccountsTest {
                                     assertThat(failure.exitCode())
                                             .as("a setting, not a refusal to retry")
                                             .isEqualTo(Exit.CONFIG))
-                    .hasMessageContaining(Config.REGISTRATION_TOKEN);
+                    .hasMessageContaining("registers only with a token");
             assertThat(homeserver.requests())
                     .as("no second request guesses a stage it was not offered")
                     .hasSize(1);
@@ -97,7 +97,7 @@ class AccountsTest {
                             + "\"session\":\"challenge\"}");
             final URI gate =
                     URI.create("http://gate.localhost:" + URI.create(homeserver.url()).getPort());
-            final MatrixClient client = new MatrixClient(new Config(gate, "", null, true));
+            final MatrixClient client = new MatrixClient(new Config(gate, ""));
             assertThatThrownBy(
                             () ->
                                     Accounts.register(
@@ -127,7 +127,7 @@ class AccountsTest {
                     200,
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             Accounts.register(client, "porelo.bob", "derived-password", "a-lent-token");
             assertThat(homeserver.requests().getLast().body())
                     .as("the token is not sent")
@@ -150,7 +150,7 @@ class AccountsTest {
                     200,
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             Accounts.register(client, "porelo.bob", "derived-password", "a-lent-token");
             assertThat(homeserver.requests().getLast().body())
                     .as("the token answers the first stage")
@@ -165,7 +165,7 @@ class AccountsTest {
             homeserver.answer(
                     401, "{\"flows\":[{\"stages\":[\"m.login.sso\"]}],\"session\":\"s\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             assertThatThrownBy(
                             () ->
                                     Accounts.register(
@@ -192,7 +192,7 @@ class AccountsTest {
                     200,
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), ""));
             Accounts.register(client, "porelo.bob", "derived-password", "registration-token");
             assertThat(homeserver.requests())
                     .as("the server's token challenge is answered")

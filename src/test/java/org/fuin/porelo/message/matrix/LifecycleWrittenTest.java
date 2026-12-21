@@ -26,8 +26,8 @@ class LifecycleWrittenTest {
             "{\"PORELO_MATRIX_HOMESERVER\":\"http://127.0.0.1:8008\","
                     + "\"PORELO_MATRIX_ACCESS_TOKEN\":\"relay-token\"}";
 
-    private static final SetupService.CentralAccount CENTRAL =
-            new SetupService.CentralAccount("admin-token", "machine-secret", "ann");
+    private static final SetupService.LoginAccount CENTRAL =
+            new SetupService.LoginAccount("admin-token", "machine-secret", "ann");
 
     private static final String CENTRAL_ACCOUNT =
             "{\"PORELO_MATRIX_ADMIN_TOKEN\":\"admin-token\","

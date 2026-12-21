@@ -35,8 +35,8 @@ class RoomRehearsalTest {
     private static final Pattern ASKED = Pattern.compile("answer with (\\S+)");
     private static final String SESSION = "session-marker-0123456789abcdef";
 
-    /** What a line is: its text, its marks, and to whom it went directly, if to anyone. */
-    private record Line(String text, List<String> mentions, String directTo) {}
+    /** What a line is: its text and its marks. */
+    private record Line(String text, List<String> mentions) {}
 
     /** Which tasks answer a line; by default those porelo wakes for it. */
     @FunctionalInterface
@@ -44,7 +44,7 @@ class RoomRehearsalTest {
         List<RoomRehearsal.Task> answer(Line line);
     }
 
-    /** Which tasks' records get a line; by default every task, or the one a direct chat is with. */
+    /** Which tasks' records get a line; by default every task. */
     @FunctionalInterface
     private interface Delivering {
         boolean reaches(RoomRehearsal.Task task, Line line);
@@ -61,8 +61,7 @@ class RoomRehearsalTest {
         final Map<String, Set<String>> logs = new HashMap<>();
         final Set<String> members = new HashSet<>(Set.of(PERSON));
         Answering answering = FakeRoom::woken;
-        Delivering delivering =
-                (task, line) -> line.directTo().isEmpty() || line.directTo().equals(task.account());
+        Delivering delivering = (task, line) -> true;
         int lag;
         boolean pagesOverlap;
         java.util.function.UnaryOperator<String> answerTail = nonce -> "";
@@ -76,9 +75,6 @@ class RoomRehearsalTest {
 
         /** The tasks porelo wakes for a line. */
         static List<RoomRehearsal.Task> woken(final Line line) {
-            if (!line.directTo().isEmpty()) {
-                return TASKS.stream().filter(t -> t.account().equals(line.directTo())).toList();
-            }
             if (line.text().startsWith("order ")) {
                 return List.of();
             }
@@ -103,20 +99,7 @@ class RoomRehearsalTest {
 
         @Override
         public String say(final String room, final String text, final List<String> mentions) {
-            return line(room, new Line(text, mentions, ""));
-        }
-
-        final List<String> left = new ArrayList<>();
-
-        @Override
-        public void leave(final String room) throws Failure {
-            left.add(room);
-        }
-
-        @Override
-        public RoomRehearsal.Posted direct(final String user, final String text) {
-            return new RoomRehearsal.Posted(
-                    "!dm:x", line("!dm:x", new Line(text, List.of(), user)));
+            return line(room, new Line(text, mentions));
         }
 
         private String line(final String room, final Line line) {

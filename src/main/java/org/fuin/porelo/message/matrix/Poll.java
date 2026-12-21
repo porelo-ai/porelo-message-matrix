@@ -7,9 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@code poll --into <inbound> [--persons | --direct] [--wait <seconds>]}: one sync, and every new
- * Porelo message in the account's rooms written into {@code inbound}; what it skipped is said on
- * stderr.
+ * {@code poll --into <inbound> [--persons] [--wait <seconds>]}: one sync, and every new Porelo
+ * message in the account's rooms written into {@code inbound}; what it skipped is said on stderr.
  */
 final class Poll {
 
@@ -21,7 +20,16 @@ final class Poll {
             final Map<String, String> env,
             final PrintStream err)
             throws Failure {
-        final PollService.Request request = request(args, Login.central(env));
+        final boolean ofALogin = Login.ofALogin(env);
+        if (!ofALogin && Settings.hosted(config.homeserver())) {
+            // Behind the gate only a person's own account is a person, and the login says whose.
+            throw new Failure(
+                    Exit.CONFIG,
+                    "the homeserver is this machine's, behind its gate, and "
+                            + Config.LOGIN
+                            + " names no login");
+        }
+        final PollService.Request request = request(args, ofALogin);
         final List<String> skipped =
                 new PollService(new MatrixClient(config), () -> StateDirectory.of(env))
                         .poll(request);
@@ -35,26 +43,25 @@ final class Poll {
     }
 
     /** The command line as a request, refused with 64 before the homeserver is asked. */
-    static PollService.Request request(final List<String> args, final boolean central)
+    static PollService.Request request(final List<String> args, final boolean ofALogin)
             throws Failure {
-        // --persons: Porelo takes a person's words in the room too. --direct: run with a task's
-        // token, only its direct chats with people. Without either they are skipped as before, so
-        // a Porelo that does not know such files never finds one in its inbound.
+        // --persons: Porelo takes a person's words in the room too. Without it they are skipped,
+        // so a Porelo that does not know such files never finds one in its inbound.
         // --wait <seconds>: the homeserver holds the sync open until something arrives, so it is
         // handed over at once rather than at the next poll.
         final String usage =
-                "usage: poll --into <inbound> [--persons | --direct] [--wait <seconds, at most "
+                "usage: poll --into <inbound> [--persons] [--wait <seconds, at most "
                         + PollService.MAX_WAIT_SECONDS
                         + ">]";
-        String mode = "";
+        boolean persons = false;
         int wait = 0;
         if (args.size() < 2 || !"--into".equals(args.get(0))) {
             throw new Failure(Exit.USAGE, usage);
         }
         for (int i = 2; i < args.size(); i++) {
             final String arg = args.get(i);
-            if (mode.isEmpty() && ("--persons".equals(arg) || "--direct".equals(arg))) {
-                mode = arg;
+            if (!persons && "--persons".equals(arg)) {
+                persons = true;
             } else if (wait == 0
                     && "--wait".equals(arg)
                     && i + 1 < args.size()
@@ -71,12 +78,8 @@ final class Poll {
         }
         return new PollService.Request(
                 inbound,
-                switch (mode) {
-                    case "--persons" -> PollService.Mode.PERSONS;
-                    case "--direct" -> PollService.Mode.DIRECT;
-                    default -> PollService.Mode.ROOM;
-                },
+                persons ? PollService.Mode.PERSONS : PollService.Mode.ROOM,
                 wait,
-                central);
+                ofALogin);
     }
 }

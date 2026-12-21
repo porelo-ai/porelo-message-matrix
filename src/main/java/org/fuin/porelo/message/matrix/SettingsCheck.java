@@ -9,8 +9,9 @@ import java.util.List;
 
 /**
  * {@code settings [--loopback-only]}: the draft on stdin checked by {@link SettingsService}, its
- * findings printed as {@code {"refused": [...], "warnings": [...]}}, with {@code lent} and {@code
- * person} beside them for a draft nothing refused. It reads no environment.
+ * findings printed as {@code {"refused": [...], "warnings": [...]}}, with {@code instance}, and
+ * {@code feature} for the machine's gate, beside them for a draft nothing refused. It reads no
+ * environment.
  */
 final class SettingsCheck {
 
@@ -36,12 +37,6 @@ final class SettingsCheck {
         final ObjectNode answer = MatrixClient.JSON.createObjectNode();
         found.refused().forEach(answer.putArray("refused")::add);
         found.warnings().forEach(answer.putArray("warnings")::add);
-        if (found.lent() != null) {
-            answer.putObject("lent").put(Config.REGISTRATION_TOKEN, found.lent());
-        }
-        if (found.person() != null) {
-            answer.put("person", found.person());
-        }
         if (found.instance() != null) {
             answer.put("instance", found.instance());
         }

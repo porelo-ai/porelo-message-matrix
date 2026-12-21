@@ -30,7 +30,7 @@ class CheckServiceTest {
     }
 
     private static CheckService service(final String url) throws Failure {
-        return new CheckService(new MatrixClient(new Config(URI.create(url), TOKEN, null, true)));
+        return new CheckService(new MatrixClient(new Config(URI.create(url), TOKEN)));
     }
 
     private void check() throws Failure {

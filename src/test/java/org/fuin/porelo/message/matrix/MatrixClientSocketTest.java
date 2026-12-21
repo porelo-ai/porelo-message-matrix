@@ -21,7 +21,7 @@ class MatrixClientSocketTest {
 
     private MatrixClient client(final String token) throws Failure {
         return new MatrixClient(
-                new Config(URI.create("unix:" + dir.resolve("hs.sock")), token, null, true),
+                new Config(URI.create("unix:" + dir.resolve("hs.sock")), token),
                 List.of(dir.resolve("unreadable-tcp-table")));
     }
 

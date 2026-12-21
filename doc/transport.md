@@ -39,11 +39,9 @@ The keys, on stdin or in the environment when secrets are passed there:
 
 | Variable | What |
 |---|---|
-| `PORELO_MATRIX_HOMESERVER` | The homeserver's URL: `https`, `http` only on this machine's loopback (78 otherwise), or `unix:<absolute path>` for a Unix socket; with no user-info, query or fragment (78), and no message shows them |
+| `PORELO_MATRIX_HOMESERVER` | The homeserver's URL: `http` on this machine's loopback, or `unix:<absolute path>` for a Unix socket; any other, `https` among them, is 78; with no user-info, query or fragment (78), and no message shows them |
 | `PORELO_MATRIX_ACCESS_TOKEN` | The account the transport acts as: a task's, or for `poll` the project's relay |
-| `PORELO_MATRIX_CA_FILE` | PEM certificates trusted besides the built-in authorities |
-| `PORELO_MATRIX_TLS_VERIFY` | `on` (default) or `off`, for development only; `off` warns on stderr at every start |
-| `PORELO_MATRIX_LOGIN` | The person's login on a central homeserver; empty or absent on the account's own. Set, `poll` and `send` take only a person's own account for a person |
+| `PORELO_MATRIX_LOGIN` | The person's login in a conversation behind the machine's gate; empty or absent on the account's own homeserver. Set, `poll` takes only a person's own account for a person |
 | `XDG_STATE_HOME`, else `HOME` | From the environment, in either way: where `poll` keeps its position: `…/porelo/transports/matrix/`; people's room positions are under `room/` |
 
 - **Unix sockets speak HTTP/1.1**, with `Host: localhost`:
@@ -58,9 +56,6 @@ The keys, on stdin or in the environment when secrets are passed there:
 - **No redirect is followed** (76), so the token reaches no other server.
 - **A plain-`http` loopback port another uid listens on is 78**, before any request, so no other account of the
   machine receives a token while the account's own homeserver is down.
-- **A certificate that is not trusted is 78**, before any request. The built-in authorities are fixed
-  when the executable is built: a CA added to the machine's store changes nothing, `PORELO_MATRIX_CA_FILE`
-  does. A CA file together with `off` is refused.
 
 ### Time limits
 
@@ -82,7 +77,7 @@ four are 1.0. A line that breaks its grammar is 64 with `--limits: <what is wron
   why a start or a run failed (4 s, 3 s).
 - **`polling`**: how often the admin room (250 ms), a lock (250 ms, 100 ms), a backup (100 ms) and a starting
   homeserver (200 ms) are looked at again.
-- **`retries`**: the rounds of `expel` and `keep-room` (5) and the writes of `m.direct` (5).
+- **`retries`**: the rounds of `expel` and `keep-room` (5).
 
 The held sync itself (`poll --wait`, at most 30 s, and `room wait`'s 30 s) follows no factor, nor does the unit's
 `TimeoutStartSec`, which a systemd drop-in sets.
@@ -95,8 +90,8 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 
 | Verb | What it does | What it prints |
 |---|---|---|
-| `setup --project P [--login L] [--loopback-only]` | Prepares the project's room and its administrator or provisioning account and relay | Prints account, relay and conversation details, or the central admission status |
-| `enroll --project P --task T [--display N] [--login L] [--loopback-only]` | Enrolls a task's account in the project's room | Prints `secrets` and `address`, and `leaves` on a central homeserver |
+| `setup --project P [--login L] [--loopback-only]` | Prepares the project's room and its administrator or provisioning account and relay | Prints account, relay and conversation details, or a conversation's admission status |
+| `enroll --project P --task T [--display N] [--login L] [--loopback-only]` | Enrolls a task's account in the project's room | Prints `secrets` and `address`, and `leaves` in a conversation |
 | `retire --project P --task T [--login L]` | Retires a task's account | Prints `{}` |
 | `join --project P --person N [--reset] [--token] [--display N] [--login L] [--loopback-only]` | Brings a person's account into the project's room on the account's own homeserver | Prints login details with an invitation, password or token as applicable |
 | `part --project P --person N [--loopback-only]` | Takes a person out of the project's room on the account's own homeserver | Prints `removed`, `kept` with a reason, or `{}` |
@@ -104,32 +99,17 @@ takes the project's settings (`mail.transports.matrix`) and the secrets Porelo k
 | `clear --project P [--login L]` | Clears the project's conversation and accounts as the homeserver permits | Prints `removed` and `kept`, each kept entry with `what` and `why` |
 | `close --project P --conversation N [--login L] [--loopback-only]` | Ends a conversation within the project; its room stays to read | Prints `{"closed":"<alias>"}` |
 | `clear [--login L]` | Removes the account's own homeserver once no project uses it | Prints the same `removed` and `kept` fields |
-| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `instance`, `lent` and `person` |
+| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a `homeserver` that is not loopback is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `instance` |
 
 ### settings
 
 - Prints `refused` and `warnings`, every finding at once, in the order of the keys.
-- Where nothing is refused and the settings name a `homeserver`, it also prints the credential instances Porelo
-  holds the homeserver's credentials at, each as Porelo's records name an instance:
-  - `lent`: `{"PORELO_MATRIX_REGISTRATION_TOKEN": "<instance>"}`, where the registration token lent to `setup` and
-    `enroll` is held: `https://<host>/` for https, `http://<host>:<port>/` for plain http on this machine's loopback
-    (`127.0.0.1`, `localhost` or `[::1]`, port 80 when none is named). A host's gate, a `unix:` socket or a name
-    under `.localhost`, is lent nothing, and the key is left out.
-  - `person`: `"<instance>"`, where a person's own credential for the conversation is held: as `lent`, and for a
-    gate reached by its https name under `.localhost`, `https://<name>/`. Left out for a `unix:` socket and for a
-    gate on plain http.
-  - The host is in lower case; an https port is not part of the instance.
-  - An address spelled in a form a client could read as another host names no instance, and nothing is lent for it:
-    a port of 0 or above 65535, an IPv6 literal other than `[::1]`, a host ending in a dot, or an IPv4 address with a
-    leading zero.
-- Neither is printed for the account's own homeserver (no `homeserver`), nor while anything is refused. Porelo asks
-  `settings` right before a verb it lends to and before a person's credential is placed, and reads no setting itself.
 - Where nothing is refused, it prints `instance`: the server the settings point at, which Porelo keeps the
   provisioning account that `setup` prints under `account` per, so no setup is handed another server's account.
   - `own` for the account's own homeserver (no `homeserver`).
   - `unix:<path>` for a host's gate socket.
-  - `<scheme>://<host>:<port><path>` for http and https, the host in lower case and the scheme's default port written
-    out, so one server spelled two ways gives one value: `https://matrix.example.org:443/`.
+  - `http://<name>.localhost:<port>/` for a gate under `.localhost`, the name in lower case and port 80 written out
+    where none is named, so one gate spelled two ways gives one value.
   - A value over 128 characters is given as `sha256:` and the hex digest of that form.
   - It is 1 to 128 characters, with no control character.
 - Where nothing is refused and `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, it
@@ -145,20 +125,14 @@ within the project, as [A conversation within a project](#a-conversation-within-
   - Starts the local homeserver.
   - Registers `@porelo`, the administrator.
   - Makes the room `#porelo-<P>` (invite-only, unlisted) and the relay `@porelo-relay-<P>`.
-- On a central homeserver (`--login L` required):
-  - Registers `@porelo.<login>`.
-  - Once `@porelo.<login>` is invited into `room`, joins it and admits the relay `@porelo-relay-<P>.<login>`.
-  - This includes an invitation before it registered, which the first `setup` already takes up.
-  - A first `setup` that cannot be admitted answers not admitted, never losing the secret it made.
+- In a conversation, as [A conversation within a project](#a-conversation-within-a-project) says.
 - Prints:
-  - `account`: on the account's own homeserver, the administrator's token; on a central one,
+  - `account`: on the account's own homeserver, the administrator's token; in a conversation,
     `@porelo.<login>`'s token, the person's secret as `PORELO_MATRIX_MACHINE_SECRET`, and `PORELO_MATRIX_LOGIN`.
-  - `secrets`: the relay's environment, for `poll`; on a central homeserver with `PORELO_MATRIX_LOGIN`.
+  - `secrets`: the relay's environment, for `poll`; in a conversation with `PORELO_MATRIX_LOGIN`.
   - `conversation`: the room id.
   - `reaches`: a JSON array of `"host:port"`, e.g. `["127.0.0.1:8008"]`.
-  - On a central homeserver, also `login` (`"L"`) and `admitted`.
-  - Until `@porelo.<login>` is invited, `admitted` is `false`, with `address`
-    (`@porelo.<login>:<server>`) and `room` for Porelo to name, and no `secrets`, `conversation` or `reaches`.
+  - In a conversation, also `login` (`"L"`) and `admitted`.
 
 On a start timeout of the local homeserver, its last error is filtered:
 
@@ -180,22 +154,22 @@ On a start timeout of the local homeserver, its last error is filtered:
 ### enroll
 
 - On the account's own homeserver, enrolls the account `@<T>` in the room.
-- On a central homeserver, enrolls `@<T>.<login>`, invited by `@porelo.<login>`.
+- In a conversation, enrolls `@<T>.<login>`, invited by `@porelo.<login>`.
 - `T` is `porelo-P-<task>`, as `members` reads a task; any other name is refused (78) before anything is made.
 - The account is shown as the nickname `N` (1 to 64 characters, no control characters, `@` or `:`), or else as `T`.
 - Enrolled again with another nickname, it is renamed, its id kept.
 - A task account in another project's room is refused (78) and left as it is.
 - Prints:
-  - `secrets`: the task's environment; on a central homeserver with `PORELO_MATRIX_LOGIN`.
+  - `secrets`: the task's environment; in a conversation with `PORELO_MATRIX_LOGIN`.
   - `address`: its user id.
-  - `leaves`: `true` exactly on a central homeserver, where `retire` takes the account out of the room and frees its
+  - `leaves`: `true` exactly in a conversation, where `retire` takes the account out of the room and frees its
     name, so Porelo retires the task's account when the task stops. Absent on the account's own homeserver, where
     `retire` ends the account for good.
 
 ### retire
 
 - On the account's own homeserver, deactivates `@<T>`.
-- On a central homeserver, `@<T>.<login>` leaves the room and logs out every session, so the name can be used again.
+- In a conversation, `@<T>.<login>` leaves the room and logs out every session, so the name can be used again.
 - One in another project's room is refused (78) and left active.
 - Prints `{}`.
 
@@ -212,7 +186,6 @@ On a start timeout of the local homeserver, its last error is filtered:
 - `--display` sets the display name with the same validation as `enroll`.
 - `--token` logs out every earlier session, including on reset and when taking back a parted account,
   and keeps the password private.
-- On a central homeserver, is refused (77); people are managed at the homeserver itself.
 - Prints:
   - Invited: `{"login":{"homeserver":…,"user":"@N:server","room":"#porelo-P:server","loopback":…},"invited":true,"shown":…}`,
     with no password.
@@ -231,7 +204,6 @@ On a start timeout of the local homeserver, its last error is filtered:
   - It is never deactivated, so `join` without `--reset` can take it back.
 - In another project's room too, its password and sessions stay valid.
 - No account or no membership: nothing to do.
-- On a central homeserver, is refused (77).
 - Prints, with exit 0 in all three cases:
   - `{"removed":"@N:server"}` when locked.
   - `{"kept":"@N:server","why":"a member of #porelo-Q:server too"}` when another project keeps it.
@@ -243,28 +215,28 @@ On a start timeout of the local homeserver, its last error is filtered:
   - No join, leave, invite, kick or profile write.
   - No homeserver started, no file written, no session logged in or out.
 - On the account's own homeserver, the room is `#porelo-P:server`, read as its administrator.
-- On a central homeserver, reads the configured room as the login:
-  - The room must be invite-only with guests forbidden and hold this project's relay `@porelo-relay-P.<login>`
-    joined, else 78.
+- In a conversation, reads the conversation's room as the login:
+  - The room must be invite-only with guests forbidden and hold the conversation's relay
+    `@porelo-relay-P+N.<login>` joined, else 78.
 - Only members joined or invited count, each once.
 - Each `kind` is read from the id alone, helpers first:
   - `@porelo`, `@porelo.<login>` and `@porelo-relay-…` on the room's server are `helper`.
-  - `@porelo-P-<task>` (own homeserver) or `@porelo-P-<task>.<login>` (central) is a `task`.
-  - A `person` on a central homeserver follows the rule below, "On a central homeserver only a person's own
-    account is a person"; on the account's own, it is any other name not starting `porelo`.
+  - `@porelo-P-<task>` (own homeserver) or `@porelo-P-<task>.<login>` (a conversation) is a `task`.
+  - A `person` in a conversation follows the rule below, "In a conversation only a person's own account is a
+    person"; on the account's own homeserver, it is any other name not starting `porelo`.
   - A task's or a local person's name outside the name rule below, or another server's after the id's first `:`,
     is `other`.
   - An id outside Matrix's syntax (printable ASCII, at most 255 bytes) is left out.
 - `shown` is the member's display name in the room with control and format characters removed,
   cut to 64 code points, or the id when nothing is left.
-- A missing room, on a central homeserver a room the login is not in, and no secrets from `setup` yet
+- A missing room, in a conversation a room the login is not in, and no secrets from `setup` yet
   answer an empty list.
 - Prints `{"room":"<alias>","members":[{"id":"@…","shown":"…","state":"join"|"invite","kind":"task"|"person"|"helper"|"other"}]}`:
   - Ordered task, person, helper, other, then by `shown` and `id`.
-  - A `task` also carries `"task":"<the name enroll was given>"`, and on a central homeserver `"login":"<login>"`.
+  - A `task` also carries `"task":"<the name enroll was given>"`, and in a conversation `"login":"<login>"`.
   - Porelo maps a member to its task by `task`, never by `shown`, which can change and repeat.
 - Before `setup` on the account's own homeserver, where no room has a name yet, prints `{"members":[]}`.
-- On a central homeserver, the login is checked first (78 as for every verb) and the configured room is named.
+- In a conversation, the login is checked first (78 as for every verb) and the conversation's room is named.
 - A homeserver naming no room for an alias is 76; exit 0 in all the others.
 
 ### clear
@@ -274,11 +246,11 @@ On a start timeout of the local homeserver, its last error is filtered:
     - Deactivates every account in the project's room (its tasks', its relay's, its people's) that is in no
       other project's room.
     - Deletes the room with its alias, and forgets the relay's poll position.
-  - On a central homeserver:
-    - This login's relay `@porelo-relay-<P>.<login>` and its tasks `@<T>.<login>` in the room leave the room and
-      log out every session, so their names can be used again.
-    - The relay's poll position is forgotten.
-    - `@porelo.<login>`, the room, people and other logins' accounts stay.
+  - Where the settings name the machine's homeserver behind its gate, or the homeserver Porelo kept is it:
+    - This login's relays and tasks in the project's conversations leave their rooms and log out every session,
+      so their names can be used again.
+    - The relays' poll positions are forgotten.
+    - `@porelo.<login>`, the rooms, people and other logins' accounts stay.
     - A homeserver that no longer knows the login's token has let it go already: `clear` ends 0 and says so in `kept`.
   - A homeserver not reached is 75.
   - An account in another project's room too stays active there and is named in `kept`.
@@ -299,15 +271,16 @@ letters, digits or hyphens; any other is a usage error (64). Without the option 
 
 - **Only on the machine's homeserver behind its gate.** Settings that name no homeserver mean the one at
   `/run/porelo-matrix/client.sock`; where that socket is missing the verb ends 78 naming the feature `matrix`. Any
-  other homeserver is refused (78). The settings' `room` is not used, and the project may be `default`.
-  `--login L` is needed, as on a central homeserver. A socket is not loopback, so an offline project
-  (`--loopback-only`) is refused.
+  other homeserver is refused (78), and the project may be `default`. `--login L` is needed, or
+  `PORELO_MATRIX_LOGIN` kept from `setup`; an option that differs from the kept login is refused with 78. A socket is
+  not loopback, so an offline project (`--loopback-only`) is refused.
 - **Names:** the room is `#porelo-P+N:<server>`, the relay `@porelo-relay-P+N.<login>`. No project's and no
   conversation's name holds a `+`.
 - **`setup`** has the gate make the room, invite-only and unlisted, with `@L` and `@porelo.L` as its only members, and
   admits the relay. Run again it keeps all of it. `conversation` is the room's id and `admitted` is `true`. A
   conversation that has ended, and one this login is not in, are refused (78); only where Porelo kept no secret of the
-  person yet, `setup` answers not admitted instead, as on a central homeserver, so the secret it made is not lost. A
+  person yet, `setup` answers not admitted instead, with `address` (`@porelo.<login>:<server>`) and `room` for Porelo
+  to name and no `secrets`, `conversation` or `reaches`, so the secret it made is not lost. A
   login let in by `join` runs `setup` itself before it enrolls its tasks.
 - **`enroll`** refuses (78) a task that is in or invited to another of Porelo's rooms, and leaves it and its token as they are: a
   task is in one conversation. **`retire`** refuses the same.
@@ -346,16 +319,18 @@ removal of it is refused while anybody holds its lock `/run/porelo-features/matr
 ### Lifecycle settings and rules
 
 - **Settings:**
-  - `homeserver`: a central homeserver; requires `room`; `https`, loopback `http`, or `unix:<absolute path>`;
-    a relative socket path, and a URL with user-info, a query or a fragment, are refused with 78, and no
-    message shows them.
-  - `room`: an alias `#local:server` or a room id, required with `homeserver` and refused without it.
-  - `ca_file`: absolute, or `~/…` in the running account's home.
-  - `tls_verify`: `on`/`off`.
-  - `ca_certificate` and anything else is refused (78).
-- **The printed `secrets` from `setup` and `enroll` name `PORELO_MATRIX_CA_FILE`, `PORELO_MATRIX_TLS_VERIFY` and
-  `PORELO_MATRIX_LOGIN`** (empty on the account's own homeserver), so an inherited value never outweighs what the
-  project configured.
+  - `homeserver`, the only setting: this machine's homeserver behind its gate, as `unix:<absolute path>` or
+    `http://<name>.localhost[:<port>]`, written the one way: a socket path with no empty, `.` or `..` element, a
+    name of lower-case letters, digits and inner hyphens, a port from 1 to 65535, and no path. It serves only a
+    conversation: `setup`, `enroll`, `retire`, `join`, `part` and `members` without `--conversation` are refused
+    with 78 where the settings name it, and `clear` takes this login's accounts out of the project's conversations
+    there. Any other address, `https` and loopback `http` among them, a URL with user-info, a query or a fragment,
+    is refused with 78, and no message shows it.
+  - Any other key, `room`, `ca_file` and `tls_verify` among them, is refused (78).
+- **The printed `secrets` from `setup` and `enroll` name `PORELO_MATRIX_LOGIN`** (empty on the account's own
+  homeserver), so an inherited value never outweighs what the project configured.
+- **Without `--conversation`, the verbs after `setup` reach the homeserver Porelo kept from it** only where it is the
+  account's own: a kept homeserver that is this machine's gate is refused with 78 before any request.
 - **The project `default` has no room:** `setup`, `enroll`, `join` and `members` with `--project default` are refused
   (78) before any settings are read or any request is made, whatever the settings name. `retire`, `part` and `clear`
   stay open, so a leftover can still go.
@@ -370,33 +345,27 @@ removal of it is refused while anybody holds its lock `/run/porelo-features/matr
   A project cleared can be set up again.
 - **`--loopback-only`**, for an offline project: a `homeserver` that is not loopback, including a
   `unix:` socket, is refused (78) before any request.
-- **A central homeserver** (`homeserver` set):
-  - Requires `--login L`, or `PORELO_MATRIX_LOGIN` kept from `setup`; an option that differs from the kept login
-    is refused with 78.
+- **A conversation's login** (`--login L`):
   - A login begins with a lower-case letter, contains only lower-case letters, digits and `-`, has no dot,
     and is at most 32 characters.
   - `porelo` and names starting with `porelo-` are reserved.
   - Every other value is refused with 78, naming the rule.
-  - A `unix:` or `*.localhost` homeserver is a host's gate: it registers by the dummy stage, a token lent for it
-    is dropped and never sent, and a socket whose challenge offers no dummy stage alone stops `setup` and
-    `enroll` with 78.
-  - Elsewhere the token is `PORELO_MATRIX_REGISTRATION_TOKEN` among the secrets on the input (78 without it).
-    Porelo lends it to `setup` and `enroll` alone, from the person's registration credential at the homeserver's
-    instance.
+  - The gate registers by the dummy stage, and a homeserver whose challenge offers no dummy stage alone stops
+    `setup` and `enroll` with 78.
   - `PORELO_MATRIX_MACHINE_SECRET` keeps its existing key and derives passwords for the login's accounts.
 - **The project's room is checked:**
   - On the account's own homeserver:
     - It is taken only if it is Porelo's — made by its administrator, invite-only, guests forbidden.
     - A room under the alias that is anybody else's, or was opened since, is refused (78) by `setup`, `enroll`,
       `join`, `part` and `members`, while `clear` leaves it and its members alone.
-  - On a central homeserver the room named by `room` must be invite-only with guests forbidden;
-    otherwise `setup` leaves it and refuses (78), and `enroll` refuses (78).
+  - In a conversation the room must be invite-only with guests forbidden; otherwise `enroll` and `members`
+    refuse (78).
 - **Never a second administrator or a taken machine name:** on the account's own homeserver, an `@porelo`
   Porelo holds no token for is refused (78), except by the first `setup` after a `restore`, which takes it
-  back. If its token is refused and no `@porelo` exists, the homeserver was reset (78, saying so). On a
-  central homeserver, a login's provisioning account with another password is refused (78).
+  back. If its token is refused and no `@porelo` exists, the homeserver was reset (78, saying so). In a
+  conversation, a login's provisioning account with another password is refused (78).
 - Project, task and local person names use lower-case letters, digits and `. _ = -`; a local person's
-  name may not begin with `porelo`. Central account suffixes follow the stricter login rule above.
+  name may not begin with `porelo`. A conversation's account suffixes follow the stricter login rule above.
 
 ## Expelling a login
 
@@ -488,11 +457,11 @@ or a user id is refused. It acts only in that room on the account's own homeserv
   - A failed or malformed answer is 78, naming only the entry.
   - An early exit that breaks the request pipe still passes on the helper's stderr before failing.
   - Its stdout and parser snippets never appear in a diagnostic.
-  - Any setting of `PORELO_MATRIX_ACCESS_TOKEN`, `PORELO_MATRIX_ADMIN_TOKEN`,
-    `PORELO_MATRIX_REGISTRATION_TOKEN`, or `PORELO_MATRIX_MACHINE_SECRET`, even empty, is refused with 78.
+  - Any setting of `PORELO_MATRIX_ACCESS_TOKEN`, `PORELO_MATRIX_ADMIN_TOKEN` or
+    `PORELO_MATRIX_MACHINE_SECRET`, even empty, is refused with 78.
 - **The homeserver is fixed:** `http://127.0.0.1:<port>`, read from the account's `homeserver.conf`.
-  The listener must belong to this account before any token is sent. Environment homeserver and TLS
-  settings do not select another destination.
+  The listener must belong to this account before any token is sent. The environment's homeserver does not
+  select another destination.
 - **Whom a line addresses:**
   - Its head is the first line before its first `:`, when that colon is within the first 300 code points;
     without such a colon the line is prose with no head.
@@ -557,9 +526,9 @@ and prints one JSON object.
 |---|---|
 | `describe` | Prints the transport's capabilities, credentials and lifecycle verbs, reading nothing |
 | `check` | Checks for complete configuration, an answering homeserver and an accepted token: 0 usable, 2 not |
-| `send <file> <sig> --to <room id \| @user:server> [--shown <file>] [--mention @user:server]...` | Sends one message to a room or a person's direct chat and prints `{"reference":"<event id>"}` |
+| `send <file> <sig> --to <room id> [--shown <file>] [--mention @user:server]...` | Sends one message to a room and prints `{"reference":"<event id>"}`; a `--to` that is no room id is 64 |
 | `rename --display <nickname>` | Changes a task account's display name and prints nothing |
-| `poll --into <dir> [--persons \| --direct] [--wait <s>]` | Writes new Porelo messages and, with `--persons` or `--direct`, people's text into files |
+| `poll --into <dir> [--persons] [--wait <s>]` | Writes new Porelo messages and, with `--persons`, people's text into files |
 | `receipt <reference> --by <account>` | Prints `{"state":"read","at":…}`, `{"state":"delivered"}` or `{"state":"unknown"}` |
 | `read <reference>` | Posts the account's read receipt, so the sender's `receipt` answers `read` |
 
@@ -577,12 +546,12 @@ and prints one JSON object.
   - `poll`.
   - `confirms: read`.
   - `max_bytes: 10240`.
-  - `shown: true`, `persons: true`, `direct: true`, `waits: true`, `mention: true`, `display: true`,
+  - `shown: true`, `persons: true`, `waits: true`, `mention: true`, `display: true`,
     `conversations: true`: `setup` to `members` take `--conversation`, and there is `close`, which no
     list of functions names.
   - `takes: ["login"]`.
   - `secrets: "input"`.
-  - Its credentials, the registration token lent to `setup` and `enroll`, and its lifecycle verbs.
+  - Its credentials and its lifecycle verbs; no credential is lent to a verb.
   - `sockets: [{"role": "homeserver", "path": "/run/porelo-matrix/client.sock"}]`: the client socket a host installs
     for its homeserver, which a person reaches over ssh. A host's setup reads it from here.
   - `keeps: {"backup": ["backup", "<dir>"], "restore": ["restore", "<dir>"]}`: the commands that keep the account's own
@@ -591,29 +560,20 @@ and prints one JSON object.
 
 ### send
 
-- To a person's user id, sends into the acting account's direct chat with them:
-  - Considers those still open, with the acting account still in them and the person joined or invited.
-  - Takes the one the person last said a text line in; an edit, a line taken back or their joining does not count.
-  - A tie goes to the one remembered later.
-  - Otherwise takes the readable one remembered last.
-  - A chat the task cannot read, or whose members it may not see, is never taken and stops no other.
-  - Opens a chat, invite-only and marked direct, if there is none.
 - Sends one `m.text` event:
   - The message is in `org.fuin.porelo.message`.
   - The signature is in `org.fuin.porelo.signature`.
   - Its `body`, what a client shows, is the line in the file `--shown` names.
-- In a room:
-  - Each `--mention` is named in `m.mentions` and shown as a pill, by the name that person's or task's
-    account shows, before the line, so that person's client highlights it.
-  - Without one, `m.mentions` is empty and the message notifies nobody.
-- In a direct chat nobody is mentioned.
+- Each `--mention` is named in `m.mentions` and shown as a pill, by the name that person's or task's
+  account shows, before the line, so that person's client highlights it.
+- Without one, `m.mentions` is empty and the message notifies nobody.
 - Prints `{"reference":"<event id>"}`.
 - A retry is the same event.
 
 ### rename
 
 - Runs with a task's token.
-- The name its account shows in the room and its direct chats becomes the nickname.
+- The name its account shows in its rooms becomes the nickname.
 - Its id, its token and every address stay.
 - Prints nothing.
 
@@ -624,16 +584,11 @@ and prints one JSON object.
   - `.sender` is the account that sent it, as the homeserver says.
   - Each file is whole.
 - With `--persons`, writes a person's text in the room too, as `<time>--matrix-person-<uuid>.json`, no `.sig`.
-- With `--direct`, runs with a task's token:
-  - Reads only its direct chats with people, as person files marked `direct`.
-  - Joins a chat a person just opened, and reads its newest 100 lines before the join
-    (by the next poll when this one fails), so the line they said before the task joined is handed over too.
-  - More are named on stderr.
 - With `--wait` (1 to 30 s):
   - The homeserver holds the sync open and it answers as soon as a message to hand over arrives.
   - An answer with nothing in it, such as a read receipt the homeserver woke for, does not end the wait.
-- An event the polling account sent itself is never handed over, in the room as in a direct chat:
-  it writes there only to answer a person for Porelo.
+- An event the polling account sent itself is never handed over: it writes there only to answer a person for
+  Porelo.
 - Anything else is skipped and named on stderr.
 
 ### read
@@ -650,8 +605,8 @@ and prints one JSON object.
     ending "… (cut; N characters in all)"; the message is never cut.
   - Without `--shown` the body is "A Porelo message.", never the message.
 - **An event without `org.fuin.porelo.message`**, with the message in its body, is not delivered.
-- **A person's file** is `{"sender", "account"?, "to": [...], "body", "eventId", "replyTo"?, "direct"?, "helpers"?,
-  "all"?, "at"}`.
+- **A person's file** is `{"sender", "account"?, "to": [...], "body", "eventId", "replyTo"?, "helpers"?, "all"?,
+  "at"}`.
   - **Its `account`** is the person's login:
     - Present exactly when `sender` is a login's own account: a bare name, with no dot, on the polling account's
       homeserver, never `porelo` or `porelo-…`.
@@ -678,26 +633,18 @@ and prints one JSON object.
     - Otherwise it is absent, never `false`.
     - Porelo then hands it to every task of the project.
     - Deciding it asks the homeserver nothing, though `to` may still ask for the members' names.
-    - A direct chat is never marked, and reaches only its task.
-  - **In a direct chat**, `to` is the task's own account and `direct` is `true`.
   - **Not handed over:** notices, edits, and anything not text.
-- **On a central homeserver only a person's own account is a person**:
+- **In a conversation only a person's own account is a person**:
   - A bare name, with no dot, on the homeserver the polling account is on, never `porelo` or `porelo-…`;
     on a host that is the person's login.
-  - The secrets of a central account name `PORELO_MATRIX_LOGIN`, which marks it so.
-  - For any other account in the room, another person's task or relay or the administrator:
-    - Its text is skipped and named on stderr.
-    - Its invitation to a direct chat is declined.
-    - `send --to` it is refused (78), into a chat open already too.
-  - A central account set up or enrolled without its secrets naming the login is enrolled again to be marked.
+  - The secrets of a conversation's account name `PORELO_MATRIX_LOGIN`, which marks it so; a `poll` on the
+    machine's gate whose secrets name no login is refused (78) before any request.
+  - For any other account in the room, another person's task or relay or the administrator, its text is skipped
+    and named on stderr.
   - On the account's own homeserver every account in the room is this Porelo's or a person it joined,
     and nothing of this applies.
-- **A direct chat is taken only from somebody who shares a room with the task's account**, the project's
-  room. Any other invitation is declined and named on stderr. Which rooms are direct chats is the
-  account's `m.direct`, as for every client.
-- **An encrypted chat is declined, with a reason the person's client shows**: a task holds no keys and
-  could never read it. nheko and Element encrypt a chat they open by default, so the person opens it
-  again with encryption off. An encrypted message in any room is named on stderr, never lost silently.
+- **An encrypted message is named on stderr, never lost silently**: a task holds no keys and could never
+  read it.
 - **`poll` saves its position only after the files are written**: a crash delivers a message twice,
   never skips one. One poll per account at a time (75 for a second), and none while `backup` copies the
   positions (75, never a wait).
@@ -718,7 +665,7 @@ tries again; every other code refuses it.
 | 75 | Temporary: the homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, unread addressed room lines holding a post, or the feature `matrix` being taken out of the installation |
 | 76 | An answer the transport does not understand, or a redirect |
 | 77 | Refused by the homeserver: the token, or a room the account is not in |
-| 78 | The configuration: missing, unknown, an untrusted certificate, a reset homeserver, a loopback port another uid listens on; or a machine that will not keep the tokens from the account's other processes |
+| 78 | The configuration: missing, unknown, a homeserver that is not this machine's, a reset homeserver, a loopback port another uid listens on; or a machine that will not keep the tokens from the account's other processes |
 
 The reason goes to stderr, and never contains a token.
 

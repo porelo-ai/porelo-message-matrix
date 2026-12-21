@@ -12,10 +12,10 @@ import org.jspecify.annotations.Nullable;
  * The server a project's accepted settings point at, which Porelo keeps a provisioning account per:
  * one value for one server, however its address is spelled, and a different one for another server,
  * so no setup is handed another server's account. The account's own homeserver is {@code own}; a
- * Unix socket is {@code unix:<path>}; an http or https server is {@code
- * <scheme>://<host>:<port><path>} with the host in lower case and the scheme's default port written
- * out. A value over 128 characters is named by {@code sha256:} and the hex digest of that form, so
- * Porelo can keep it under a short name.
+ * Unix socket is {@code unix:<path>}; a gate under {@code .localhost} is {@code
+ * http://<host>:<port><path>} with the host in lower case and port 80 written out where none is
+ * named. A value over 128 characters is named by {@code sha256:} and the hex digest of that form,
+ * so Porelo can keep it under a short name.
  */
 final class ServerInstance {
 
@@ -25,7 +25,6 @@ final class ServerInstance {
     /** The longest value Porelo takes. */
     private static final int MAX_LENGTH = 128;
 
-    private static final int HTTPS_PORT = 443;
     private static final int HTTP_PORT = 80;
 
     private ServerInstance() {}
@@ -50,10 +49,7 @@ final class ServerInstance {
         if ("unix".equals(scheme)) {
             return "unix:" + homeserver.getRawPath();
         }
-        final int port =
-                homeserver.getPort() >= 0
-                        ? homeserver.getPort()
-                        : "https".equals(scheme) ? HTTPS_PORT : HTTP_PORT;
+        final int port = homeserver.getPort() >= 0 ? homeserver.getPort() : HTTP_PORT;
         final String path = homeserver.getRawPath();
         return scheme
                 + "://"

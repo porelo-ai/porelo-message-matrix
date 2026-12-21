@@ -6,54 +6,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
-import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 /** Writes inbound messages with their signatures, senders, and references. */
 final class InboundWriter {
 
     private InboundWriter() {}
-
-    /**
-     * Hands over one event of a task's direct chat when it is a person's text; answers whether it
-     * was handed over, and names on {@code skipped} what a person said that was not.
-     */
-    static boolean handDirect(
-            final MatrixClient client,
-            final String self,
-            @Nullable final String central,
-            final String chat,
-            final JsonNode event,
-            final Path inbound,
-            final Path stateDir,
-            final List<String> skipped)
-            throws Failure {
-        final String sender = event.path("sender").asText("");
-        // What the task's own account said there is its own, not a person's to hand back.
-        if (self.equals(sender)) {
-            return false;
-        }
-        // A client that encrypts - nheko in a chat it opens - writes words nobody here can read:
-        // said, not lost.
-        if ("m.room.encrypted".equals(event.path("type").asText())) {
-            skipped.add(
-                    "an encrypted message, which Porelo cannot read (write in a chat without encryption):"
-                            + " from "
-                            + event.path("sender").asText("?")
-                            + " in "
-                            + chat);
-            return false;
-        }
-        if (!"m.room.message".equals(event.path("type").asText())) {
-            return false;
-        }
-        final String why =
-                Person.deliver(client, self, chat, event, inbound, stateDir, central, self);
-        if (why != null) {
-            skipped.add(why);
-        }
-        return why == null;
-    }
 
     /**
      * Writes one room message if it is a Porelo message, and answers whether it was one. What makes

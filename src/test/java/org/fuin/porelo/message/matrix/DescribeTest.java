@@ -70,9 +70,9 @@ class DescribeTest {
         assertThat(description.path("persons").asBoolean(false))
                 .as("poll takes --persons")
                 .isTrue();
-        assertThat(description.path("direct").asBoolean(false))
-                .as("poll takes --direct, send --to @user")
-                .isTrue();
+        assertThat(description.has("direct"))
+                .as("no direct chats: a person's line reaches a task only through the room")
+                .isFalse();
         assertThat(description.path("waits").asBoolean(false)).as("poll takes --wait").isTrue();
         assertThat(description.path("mention").asBoolean(false))
                 .as("send takes --mention")
@@ -358,24 +358,19 @@ class DescribeTest {
     }
 
     /**
-     * Harm guarded: a Porelo reading no {@code lent} lends nothing, so a person's first setup on a
-     * homeserver elsewhere can never register; and a verb listed beyond these sends the person's
-     * token where it is not needed.
+     * Harm guarded: Porelo lends a person's registration token to a verb, which no homeserver here
+     * needs any more.
      */
     @Test
-    void theRegistrationTokenIsBorrowedForTheVerbsThatRegisterAlone() throws IOException {
+    void noCredentialIsLent() throws IOException {
         assertThat(describe()).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
         final JsonNode credentials =
                 MatrixClient.JSON
                         .readTree(outBytes.toString(StandardCharsets.UTF_8))
                         .path("credentials");
         assertThat(credentials)
-                .as("the task's token, and the registration token lent to two verbs")
+                .as("the task's token alone: nothing is lent any more")
                 .extracting(JsonNode::toString)
-                .containsExactly(
-                        "{\"name\":\"" + Config.ACCESS_TOKEN + "\",\"as\":\"env\"}",
-                        "{\"name\":\""
-                                + Config.REGISTRATION_TOKEN
-                                + "\",\"as\":\"env\",\"lent\":[\"setup\",\"enroll\"]}");
+                .containsExactly("{\"name\":\"" + Config.ACCESS_TOKEN + "\",\"as\":\"env\"}");
     }
 }

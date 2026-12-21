@@ -43,17 +43,16 @@ final class Login {
         return valid(login) ? login : null;
     }
 
-    /** Whether Porelo's secrets mark the account as a central homeserver's. */
-    static boolean central(final Map<String, String> env) {
+    /** Whether Porelo's secrets mark the account as a conversation's, made for a login. */
+    static boolean ofALogin(final Map<String, String> env) {
         final String login = env.get(Config.LOGIN);
         return login != null && !login.isBlank();
     }
 
     /**
-     * A person's own account on a central homeserver: a bare name, with no dot, on the server the
-     * task's account is on; never a task's, a relay's or the administrator's, which all hold a dot
-     * or are Porelo's. On a host that name is the person's login; on a homeserver elsewhere it is
-     * whatever account the person has there.
+     * A person's own account on this machine's homeserver: a bare name, with no dot, on the server
+     * the task's account is on; never a task's, a relay's or the administrator's, which all hold a
+     * dot or are Porelo's. That name is the person's login.
      */
     static boolean person(final String id, final String server) {
         final String suffix = ":" + server;

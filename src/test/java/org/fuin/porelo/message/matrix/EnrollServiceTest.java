@@ -39,18 +39,6 @@ class EnrollServiceTest {
         }
     }
 
-    private Map<String, String> centralAccount() {
-        final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.MACHINE_SECRET, "machine-secret");
-        env.put(Config.ADMIN_TOKEN, "admin-token");
-        env.put("PORELO_MATRIX_LOGIN", "hosta");
-        return env;
-    }
-
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
-    }
-
     /** Harm guarded: a person's or the machinery's account is enrolled, and so given a token. */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(
@@ -60,5 +48,24 @@ class EnrollServiceTest {
     void enrollRefusesANameThatIsNoTask(final String name) {
         assertThat(reason("{}", account(), "enroll", "--project", "demo", "--task", name))
                 .startsWith(Exit.CONFIG + " '" + name + "' is not a task name of project demo");
+    }
+
+    /**
+     * Harm guarded: a verb with no conversation sends the token Porelo kept to the machine's gate,
+     * where only a conversation has rooms.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"http://gate.localhost:1", "unix:/run/gate-sample/client.sock"})
+    @org.junit.jupiter.api.DisplayName(
+            "enroll with no conversation where the kept homeserver is the gate ends 78")
+    void enrollOnAKeptGateNeedsAConversation(final String kept) {
+        final Map<String, String> env = new java.util.HashMap<>(account());
+        env.put(Config.HOMESERVER, kept);
+        env.put(Config.ADMIN_TOKEN, "admin-token");
+
+        assertThat(reason("{}", env, "enroll", "--project", "demo", "--task", "porelo-demo-t"))
+                .startsWith(Exit.CONFIG + " ")
+                .contains("serves only a conversation");
     }
 }

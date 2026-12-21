@@ -84,7 +84,7 @@ class MainTest {
                 runWithInput(
                         "{\"settings\":{},\"secrets\":{\""
                                 + Config.HOMESERVER
-                                + "\":\"https://matrix.example.org\"}}",
+                                + "\":\"unix:/run/gate-sample/client.sock\"}}",
                         "enroll",
                         "--project",
                         "p",
@@ -95,7 +95,7 @@ class MainTest {
         assertThat(exit).as(stderr()).isEqualTo(Exit.CONFIG);
         assertThat(stderr())
                 .as("the input's homeserver, refused for an offline project")
-                .contains("its homeserver is https://matrix.example.org");
+                .contains("its homeserver is unix:/run/gate-sample/client.sock");
     }
 
     /** Harm guarded: a removed verb still runs instead of failing closed as an unknown verb. */
@@ -115,7 +115,7 @@ class MainTest {
     @Test
     @DisplayName("settings reads the draft from the new way's object")
     void settingsReadsTheDraftFromTheInput() throws java.io.IOException {
-        final int exit = runWithInput("{\"settings\":{\"tls_verify\":\"sometimes\"}}", "settings");
+        final int exit = runWithInput("{\"settings\":{\"tls_verify\":\"on\"}}", "settings");
 
         assertThat(exit).as("a draft's faults are findings").isEqualTo(Exit.OK);
         assertThat(MatrixClient.JSON.readTree(outBytes.toByteArray()).path("refused").toString())
@@ -136,16 +136,19 @@ class MainTest {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver
                     .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                    .answer(200, "{\"room_id\":\"!room:example.org\"}")
                     .answer(200, "{\"joined_rooms\":[]}");
 
             final int exit =
                     Main.run(
-                            new String[] {"members", "--project", "demo"},
+                            new String[] {"members", "--project", "demo", "--conversation", "c"},
                             Map.of(),
                             new java.io.ByteArrayInputStream(
                                     ("{\"settings\":{\"homeserver\":\""
-                                                    + homeserver.url()
-                                                    + "\",\"room\":\"!room:example.org\"},"
+                                                    + homeserver
+                                                            .url()
+                                                            .replace("127.0.0.1", "gate.localhost")
+                                                    + "\"},"
                                                     + "\"secrets\":{\""
                                                     + Config.ADMIN_TOKEN
                                                     + "\":\"from-the-input\",\"PORELO_MATRIX_LOGIN\":\"hosta\"}}")
@@ -156,7 +159,7 @@ class MainTest {
             assertThat(exit).as(stderr()).isZero();
             assertThat(outBytes.toString(StandardCharsets.UTF_8))
                     .as("the room, read with the input's secrets")
-                    .isEqualTo("{\"room\":\"!room:example.org\",\"members\":[]}\n");
+                    .isEqualTo("{\"room\":\"#porelo-demo+c:example.org\",\"members\":[]}\n");
             assertThat(homeserver.requests())
                     .as("asked as the login, with the token from the input")
                     .isNotEmpty()

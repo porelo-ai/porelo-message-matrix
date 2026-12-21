@@ -109,15 +109,6 @@ class CheckTest {
         assertThat(homeserver.requests()).isEmpty();
     }
 
-    /** Harm guarded: development's switch, given the new way, is used without its warning. */
-    @Test
-    @DisplayName("TLS_VERIFY=off on the input warns as it does from the environment")
-    void warnsOfVerifyOffOnTheInput() {
-        checkWithInput(Map.of(), "{\"secrets\":{\"" + Config.TLS_VERIFY + "\":\"off\"}}");
-
-        assertThat(stderr()).contains(Config.VERIFY_OFF_WARNING);
-    }
-
     private String stderr() {
         return errBytes.toString(StandardCharsets.UTF_8);
     }

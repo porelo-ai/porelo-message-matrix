@@ -112,7 +112,7 @@ class LimitsTest {
         Limits.use(LimitFactors.parse("retries=0.2"));
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final MatrixClient admin =
-                    new MatrixClient(new Config(URI.create(homeserver.url()), "token", null, true));
+                    new MatrixClient(new Config(URI.create(homeserver.url()), "token"));
             final Map<String, String> members = new LinkedHashMap<>();
             members.put("@porelo:example.org", "join");
             members.put("@bob:example.org", "join");

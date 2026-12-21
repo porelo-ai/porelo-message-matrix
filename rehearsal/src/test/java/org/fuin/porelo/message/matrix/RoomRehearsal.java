@@ -42,9 +42,6 @@ final class RoomRehearsal {
         /** Posts {@code text} in {@code room}, each of {@code mentions} marked; its event id. */
         String say(String room, String text, List<String> mentions) throws Failure;
 
-        /** Opens an unencrypted direct chat with {@code user} and posts {@code text} there. */
-        Posted direct(String user, String text) throws Failure;
-
         /**
          * The room's text messages, oldest first, read back until {@code back} is among them, or to
          * the room's start when it is null.
@@ -58,13 +55,7 @@ final class RoomRehearsal {
         default String scrub(final String text) {
             return text;
         }
-
-        /** Leaves the room, as a person closes a chat. */
-        default void leave(final String room) throws Failure {}
     }
-
-    /** A line posted, and the room it went to. */
-    record Posted(String room, String event) {}
 
     /** Waits between two reads of the room. */
     @FunctionalInterface
@@ -365,8 +356,6 @@ final class RoomRehearsal {
                         "a line naming nobody wakes every task",
                         nonce -> every(ask(nonce), List.of(), nonce)));
         scenarios.add(
-                new Scenario("a direct chat reaches one task", nonce -> direct(first, nonce)));
-        scenarios.add(
                 new Scenario("the room reads in order, with no stranger", this::readsInOrder));
         if (!prefixed) {
             out.println(
@@ -523,86 +512,6 @@ final class RoomRehearsal {
             firstLine = event;
         }
         return event;
-    }
-
-    /** {@code task} answers in the direct chat, and only its record has the line. */
-    private @Nullable String direct(final Task task, final String nonce) throws Failure {
-        final Posted posted =
-                room.direct(task.account(), "Only for " + task.display() + ": " + ask(nonce));
-        boolean held = false;
-        try {
-            final String failure = directAnswered(task, nonce, posted);
-            held = failure == null;
-            return failure;
-        } finally {
-            // Closed as a person closes it, so no later run's answer goes into this chat; an
-            // interrupt would stop the leave before it reached the homeserver.
-            final boolean interrupted = Thread.interrupted();
-            try {
-                room.leave(posted.room());
-            } catch (final Failure ex) {
-                // A step that failed reports its own failure, not the leave's.
-                if (held) {
-                    throw ex;
-                }
-            } finally {
-                if (interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-        }
-    }
-
-    private @Nullable String directAnswered(
-            final Task task, final String nonce, final Posted posted) throws Failure {
-        if (awaitAnswer(posted.room(), posted.event(), task, nonce) == null) {
-            return "asked "
-                    + task.display()
-                    + " directly, got no answer within "
-                    + seconds(answerWithin)
-                    + records(posted.event(), List.of(task));
-        }
-        final String lacking = undelivered(posted.event(), List.of(task));
-        if (lacking != null) {
-            return lacking;
-        }
-        // Another task's poll may come later than the answer; it is read once the quiet time
-        // passed.
-        waitOut(quietFor);
-        final String wrong =
-                onceEach(
-                        answersTo(
-                                room.messages(posted.room(), posted.event()),
-                                posted.event(),
-                                nonce),
-                        List.of(task));
-        if (wrong != null) {
-            return "asked " + task.display() + " directly, " + wrong;
-        }
-        if (firstLine != null) {
-            final List<String> aloud =
-                    answersTo(room.messages(roomId, firstLine), firstLine, nonce).stream()
-                            .map(m -> m.path("sender").asText())
-                            .toList();
-            if (!aloud.isEmpty()) {
-                return "asked "
-                        + task.display()
-                        + " directly, the room got its answer from "
-                        + aloud;
-            }
-        }
-        final String id = messageId(posted.event());
-        for (final Task other : tasks) {
-            if (!other.equals(task) && delivered(talkLog.of(other.name()), id)) {
-                return "asked "
-                        + task.display()
-                        + " directly, talk log of "
-                        + other.name()
-                        + " has "
-                        + id;
-            }
-        }
-        return null;
     }
 
     /**

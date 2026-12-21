@@ -31,11 +31,7 @@ final class GateHomeserver implements GateService.Backend {
     public MatrixClient client(final String token) throws Failure, IOException {
         final var owner = MatrixClient.runningAccount();
         return new MatrixClient(
-                new Config(
-                        URI.create("unix:" + GateFiles.socket(env).toUri().getRawPath()),
-                        token,
-                        null,
-                        true),
+                new Config(URI.create("unix:" + GateFiles.socket(env).toUri().getRawPath()), token),
                 Listener.TABLES,
                 owner);
     }

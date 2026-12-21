@@ -262,57 +262,6 @@ final class Tuwunel implements AutoCloseable {
         return room;
     }
 
-    /**
-     * What a person's client does to write to one account alone: a new room, marked direct,
-     * inviting it.
-     */
-    String openDirect(final Account from, final Account to)
-            throws IOException, InterruptedException {
-        return openDirect(from, to, false);
-    }
-
-    /**
-     * A direct chat as a client opens it, encrypted from the start when asked - as nheko does by
-     * default.
-     */
-    String openDirect(final Account from, final Account to, final boolean encrypted)
-            throws IOException, InterruptedException {
-        final ObjectNode request =
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("preset", "private_chat")
-                        .put("is_direct", true);
-        request.putArray("invite").add(to.userId());
-        if (encrypted) {
-            request.putArray("initial_state")
-                    .addObject()
-                    .put("type", "m.room.encryption")
-                    .put("state_key", "")
-                    .putObject("content")
-                    .put("algorithm", "m.megolm.v1.aes-sha2");
-        }
-        return call("POST", "/_matrix/client/v3/createRoom", from, request, 200)
-                .path("room_id")
-                .asText();
-    }
-
-    /** An event of any type, content as given - what an encrypting client sends. */
-    void sendEvent(
-            final Account account, final String room, final String type, final ObjectNode content)
-            throws IOException, InterruptedException {
-        call(
-                "PUT",
-                "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
-                        + "/send/"
-                        + type
-                        + "/"
-                        + random(),
-                account,
-                content,
-                200);
-    }
-
     /** The account's membership in a room, as the room's state says it, or "" when it has none. */
     String membership(final Account asker, final String room, final String user)
             throws IOException, InterruptedException {

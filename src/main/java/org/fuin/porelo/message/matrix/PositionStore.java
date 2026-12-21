@@ -14,23 +14,12 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Sync positions and chat marks on disk: read, written atomically, and the account's lock file
- * taken without waiting.
+ * Sync positions on disk: read, written atomically, and the account's lock file taken without
+ * waiting.
  */
 final class PositionStore {
 
     private PositionStore() {}
-
-    /** Notes a chat joined and not yet read, in the poll's state, so it outlives this poll. */
-    static void mark(final Path mark, final Path stateDir) throws Failure {
-        try {
-            Files.createDirectories(mark.getParent());
-            AtomicFiles.writeAtomically(mark, new byte[0], stateDir);
-        } catch (final IOException ex) {
-            throw new Failure(
-                    Exit.TEMPORARY, "cannot note a direct chat joined: " + ex.getMessage(), ex);
-        }
-    }
 
     /** Where the last poll stopped, and the rooms the account was in then. */
     record Position(@Nullable String since, List<String> rooms) {

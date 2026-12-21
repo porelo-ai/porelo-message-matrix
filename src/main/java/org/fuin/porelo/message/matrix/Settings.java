@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -21,20 +20,13 @@ import org.jspecify.annotations.Nullable;
  * the verb rather than being ignored, since it would otherwise be a setting that silently does
  * nothing.
  */
-record Settings(
-        @Nullable URI homeserver, @Nullable Path caFile, boolean verifyTls, @Nullable String room) {
+record Settings(@Nullable URI homeserver) {
 
-    /** Said on stderr whenever the project's settings switch the certificate check off. */
-    static final String VERIFY_OFF_WARNING =
-            "WARNING: tls_verify is off in the project's settings - the homeserver's certificate is"
-                    + " not checked, and whoever answers in its place receives the admin token. For"
-                    + " development only.";
+    static final Set<String> KEYS = Set.of("homeserver");
 
-    static final Set<String> KEYS = Set.of("homeserver", "ca_file", "tls_verify", "room");
-
-    static final String CA_CERTIFICATE_WENT =
-            "the project's settings name 'ca_certificate', which went with the published"
-                    + " homeserver; use ca_file";
+    static final String HOMESERVER_ONLY_FOR_A_CONVERSATION =
+            "a homeserver in the settings is this machine's, behind its gate, and serves only a"
+                    + " conversation (--conversation)";
 
     /**
      * A host's homeserver behind its gate, reached on a Unix socket or as a {@code *.localhost}: it
@@ -70,26 +62,8 @@ record Settings(
                             + socket
                             + " is not there: install the feature matrix");
         }
-        return new Settings(URI.create("unix:" + socket), caFile, verifyTls, room);
+        return new Settings(URI.create("unix:" + socket));
     }
-
-    static final String HOMESERVER_WITHOUT_ROOM =
-            "a homeserver in the settings is a central one and needs the project's room as `room`";
-
-    static final String ROOM_WITHOUT_HOMESERVER =
-            "the project's room is for a central homeserver; this account's own makes its room"
-                    + " itself";
-
-    static final String CONTRADICTION =
-            "the project's ca_file and tls_verify off contradict each other; set one";
-
-    /**
-     * A room alias ({@code #local:server}) or a room id ({@code !opaque}, which from room version
-     * 12 on carries no server name).
-     */
-    private static final Pattern ROOM =
-            Pattern.compile(
-                    "(#[^:\\s\\p{Cntrl}]+:([A-Za-z0-9.-]+|\\[[0-9a-fA-F:]+\\])(:[0-9]{1,5})?|![^\\s\\p{Cntrl}]+)");
 
     static Settings read(final InputStream in) throws Failure {
         final JsonNode node;
@@ -106,144 +80,67 @@ record Settings(
                     ex);
         }
         if (node == null || node.isNull()) {
-            return new Settings(null, null, true, null);
+            return new Settings(null);
         }
         if (!node.isObject()) {
             throw new Failure(Exit.CONFIG, "the project's settings on stdin are not a JSON object");
         }
         for (final Map.Entry<String, JsonNode> entry : node.properties()) {
-            final String key = entry.getKey();
-            if ("ca_certificate".equals(key)) {
-                throw new Failure(Exit.CONFIG, CA_CERTIFICATE_WENT);
-            }
-            if (!KEYS.contains(key)) {
+            if (!KEYS.contains(entry.getKey())) {
                 throw new Failure(
                         Exit.CONFIG,
                         "the project's settings name '"
-                                + key
+                                + entry.getKey()
                                 + "', which this transport does not know");
             }
         }
-        final Settings settings =
-                new Settings(
-                        homeserver(node.path("homeserver")),
-                        caFile(node.path("ca_file")),
-                        verify(node.path("tls_verify")),
-                        room(node.path("room")));
-        // Refused here, not first by the verb that reads the printed secrets: which was meant
-        // cannot be told.
-        if (settings.caFile() != null && !settings.verifyTls()) {
-            throw new Failure(Exit.CONFIG, CONTRADICTION);
-        }
-        // A central homeserver's room is made by a person there; without it, setup has none to
-        // join.
-        if (settings.homeserver() != null && settings.room() == null) {
-            throw new Failure(Exit.CONFIG, HOMESERVER_WITHOUT_ROOM);
-        }
-        if (settings.room() != null && settings.homeserver() == null) {
-            throw new Failure(Exit.CONFIG, ROOM_WITHOUT_HOMESERVER);
-        }
-        return settings;
+        return new Settings(homeserver(node.path("homeserver")));
     }
 
+    /**
+     * The homeserver a project's settings name: only this machine's behind its gate, a Unix socket
+     * or a name under {@code .localhost}.
+     */
     static @Nullable URI homeserver(final JsonNode value) throws Failure {
         if (value.isMissingNode() || value.isNull()) {
             return null;
         }
-        return Config.homeserver(value.asText(""), "the project's homeserver");
-    }
-
-    /** These settings with any {@code ~/} paths resolved in the running account's home. */
-    Settings materialized(final Map<String, String> env) throws Failure {
-        return new Settings(homeserver, inHome(caFile, env), verifyTls, room);
-    }
-
-    /** The first name of a path in the running account's home: {@code ~}. */
-    private static final Path HOME_PREFIX = Path.of("~");
-
-    /** A path that begins with {@code ~/} made absolute in this account's home. */
-    private static @Nullable Path inHome(final @Nullable Path path, final Map<String, String> env)
-            throws Failure {
-        if (path == null || !path.startsWith(HOME_PREFIX)) {
-            return path;
-        }
-        final String home = env.get("HOME");
-        if (home == null || !Path.of(home).isAbsolute()) {
+        final URI homeserver = Config.homeserver(value.asText(""), "the project's homeserver");
+        if (!hosted(homeserver) || !oneSpelling(homeserver)) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the project's settings name " + path + ", and HOME names no home");
+                    "the project's homeserver "
+                            + Config.shown(homeserver)
+                            + " is not this machine's behind its gate: name unix:<absolute path> or"
+                            + " http://<name>.localhost[:<port>]");
         }
-        return Path.of(home).resolve(path.subpath(1, path.getNameCount()));
+        return homeserver;
     }
 
-    static @Nullable Path caFile(final JsonNode value) throws Failure {
-        return absolutePath(value, "ca_file");
-    }
+    /** A gate's name under {@code .localhost}: labels of letters, digits and inner hyphens. */
+    private static final Pattern GATE_NAME =
+            Pattern.compile("([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+localhost");
 
-    static @Nullable String room(final JsonNode value) throws Failure {
-        if (value.isMissingNode() || value.isNull()) {
-            return null;
-        }
-        final String text = value.isTextual() ? value.asText() : value.toString();
-        if (!value.isTextual() || !ROOM.matcher(text).matches()) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "the project's room must be a room alias (#local:server) or a room id"
-                            + " (!opaque:server), not '"
-                            + text
-                            + "'");
-        }
-        return text;
-    }
+    /** The highest port a listener can have. */
+    private static final int MAX_PORT = 65_535;
 
-    private static @Nullable Path absolutePath(final JsonNode value, final String key)
-            throws Failure {
-        if (value.isMissingNode() || value.isNull()) {
-            return null;
+    /**
+     * Whether the gate is named the one way, so the server Porelo keeps an account per, and the
+     * feature it holds, cannot be spelled twice: a socket path with no empty, {@code .} or {@code
+     * ..} element and nothing escaped, or a gate's name with a port a listener can have and no
+     * path.
+     */
+    private static boolean oneSpelling(final URI homeserver) {
+        if ("unix".equals(homeserver.getScheme())) {
+            final String path = homeserver.getPath();
+            return path.equals(homeserver.getRawPath())
+                    && Path.of(path).normalize().toString().equals(path);
         }
-        final Path path;
-        try {
-            path = Path.of(value.asText(""));
-        } catch (final InvalidPathException ex) {
-            throw new Failure(
-                    Exit.CONFIG, "the project's " + key + " is no path: " + ex.getReason(), ex);
-        }
-        // In the running account's home, which the signed settings can name for every machine;
-        // materialized makes it absolute.
-        if (path.startsWith(HOME_PREFIX) && path.getNameCount() > 1) {
-            for (final Path element : path) {
-                if ("..".equals(element.toString())) {
-                    throw new Failure(
-                            Exit.CONFIG,
-                            "the project's " + key + " must stay in the home, not '" + path + "'");
-                }
-            }
-            return path;
-        }
-        // Relative to what is not the transport's to know: the project's checkout is Porelo's.
-        if (!path.isAbsolute()) {
-            throw new Failure(
-                    Exit.CONFIG,
-                    "the project's " + key + " must be an absolute path, not '" + path + "'");
-        }
-        return path;
-    }
-
-    static boolean verify(final JsonNode value) throws Failure {
-        if (value.isMissingNode() || value.isNull()) {
-            return true;
-        }
-        // A project file's `tls_verify: off` reaches here as the boolean false, since YAML reads it
-        // so.
-        if (value.isBoolean()) {
-            return value.asBoolean();
-        }
-        final String text = value.asText("");
-        if ("on".equals(text) || "off".equals(text)) {
-            return "on".equals(text);
-        }
-        throw new Failure(
-                Exit.CONFIG, "the project's tls_verify must be on or off, not '" + text + "'");
+        final int port = homeserver.getPort();
+        final String path = homeserver.getRawPath();
+        return GATE_NAME.matcher(homeserver.getHost().toLowerCase(Locale.ROOT)).matches()
+                && (port == -1 || (port > 0 && port <= MAX_PORT))
+                && (path == null || path.isEmpty());
     }
 
     /**
@@ -254,13 +151,8 @@ record Settings(
         final SequencedMap<String, String> env = new LinkedHashMap<>();
         env.put(Config.HOMESERVER, homeserverUrl.toString());
         env.put(Config.ACCESS_TOKEN, token);
-        // Both named always, the defaults too: laid over an environment that already has one, what
-        // the project
-        // configured wins - an inherited "off" must not switch the check off unasked.
-        env.put(Config.CA_FILE, caFile == null ? "" : caFile.toString());
-        env.put(Config.TLS_VERIFY, verifyTls ? "on" : "off");
-        // Empty unless a central account's: an inherited login must not make the account's own
-        // homeserver's poll and send take it for a central one.
+        // Empty unless a conversation account's: an inherited login must not make the account's own
+        // homeserver's poll take it for a conversation's.
         env.put(Config.LOGIN, "");
         return env;
     }

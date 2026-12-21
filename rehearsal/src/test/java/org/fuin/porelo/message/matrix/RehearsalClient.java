@@ -54,7 +54,6 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
     private final LongSupplier clock;
     private @Nullable MatrixClient session;
     private final Map<String, String> lastPosted = new HashMap<>();
-    private final java.util.Set<String> directs = new java.util.LinkedHashSet<>();
     private String sessionToken = "";
     private String loginToken = "";
     private String user = "";
@@ -77,9 +76,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
                 new MatrixClient(
                                 new Config(
                                         URI.create("unix:" + socket.toUri().getRawPath()),
-                                        "",
-                                        null,
-                                        true))
+                                        ""))
                         .listenedToBy(owner);
         this.out = out;
         this.clock = clock;
@@ -147,7 +144,6 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
             case "join" -> join(words);
             case "post" -> post(words);
             case "read" -> read(words);
-            case "direct" -> direct(words);
             case "wait-answer" -> waitAnswer(words);
             case "joined" -> joined(words);
             case "leave" -> leave(words);
@@ -283,39 +279,6 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         flush();
     }
 
-    /** {@code direct <user> <file>}: a direct chat with that member, unencrypted, and one line. */
-    private void direct(final String[] words) throws Failure {
-        arguments(words, 2);
-        final RoomRehearsal.Posted posted = direct(words[1], text(words[2]));
-        answer("direct").put("room", posted.room()).put("event", posted.event());
-        flush();
-    }
-
-    @Override
-    public RoomRehearsal.Posted direct(final String user, final String text) throws Failure {
-        final ObjectNode request =
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("preset", "trusted_private_chat")
-                        .put("is_direct", true);
-        request.putArray("invite").add(user);
-        final String room =
-                signedIn().post(CLIENT + "createRoom", request).path("room_id").asText("");
-        required(room, "createRoom", "room_id");
-        directs.add(room);
-        try {
-            return new RoomRehearsal.Posted(room, say(room, text, List.of()));
-        } catch (final Failure | RuntimeException failure) {
-            // Not left open, so no later answer of the task goes into it.
-            try {
-                leave(room);
-            } catch (final Failure ignored) {
-                // The line's failure is what the run reports; close() tries the leave again.
-            }
-            throw failure;
-        }
-    }
-
     /**
      * {@code wait-answer <room> <user> <seconds>}: waits until {@code user} writes in the room
      * after this run's last line there, and names that answer.
@@ -421,10 +384,6 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
 
     private void logOut() throws Failure {
         final MatrixClient signedIn = signedIn();
-        // A chat this session opened and did not leave would take a later run's answer.
-        for (final String room : List.copyOf(directs)) {
-            leave(room);
-        }
         signedIn.post(CLIENT + "logout", MatrixClient.JSON.createObjectNode());
         final int after = signedIn.exchange("GET", CLIENT + "account/whoami", null).status();
         if (after != 401) {
@@ -447,13 +406,6 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         if (open != null) {
             final boolean interrupted = Thread.interrupted();
             try {
-                for (final String room : List.copyOf(directs)) {
-                    try {
-                        leave(room);
-                    } catch (final Failure | RuntimeException ex) {
-                        // The logout still follows; the chat stays, as a person's would.
-                    }
-                }
                 session = null;
                 open.exchange("POST", CLIENT + "logout", MatrixClient.JSON.createObjectNode());
             } catch (final Failure ex) {
@@ -529,13 +481,11 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
                         + (back == null ? ", not to its start" : " without " + back));
     }
 
-    @Override
-    public void leave(final String room) throws Failure {
+    void leave(final String room) throws Failure {
         signedIn()
                 .post(
                         CLIENT + "rooms/" + MatrixClient.segment(room) + "/leave",
                         MatrixClient.JSON.createObjectNode());
-        directs.remove(room);
     }
 
     @Override

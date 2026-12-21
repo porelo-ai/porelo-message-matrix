@@ -40,18 +40,6 @@ class PartServiceTest {
         }
     }
 
-    private Map<String, String> centralAccount() {
-        final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.MACHINE_SECRET, "machine-secret");
-        env.put(Config.ADMIN_TOKEN, "admin-token");
-        env.put("PORELO_MATRIX_LOGIN", "hosta");
-        return env;
-    }
-
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
-    }
-
     /** Harm guarded: a person is made, or taken out, under a name the machinery's accounts use. */
     @Test
     @org.junit.jupiter.api.DisplayName(
@@ -61,20 +49,23 @@ class PartServiceTest {
                 .startsWith(Exit.USAGE + " a person's name must not begin with 'porelo'");
     }
 
-    /** Harm guarded: people on a homeserver elsewhere are managed by this transport. */
+    /**
+     * Harm guarded: a person is made in a project's room on the machine's homeserver behind its
+     * gate, where only a conversation has rooms.
+     */
     @Test
     @org.junit.jupiter.api.DisplayName(
-            "part on a central homeserver leaves people to the homeserver")
-    void partLeavesCentralPeopleAlone() {
+            "part with a homeserver in the settings and no conversation is refused with 78")
+    void partOnTheGateNeedsAConversation() {
         assertThat(
                         reason(
-                                central("https://matrix.example.org"),
-                                centralAccount(),
+                                "{\"homeserver\":\"http://gate.localhost:1\"}",
+                                account(),
                                 "part",
                                 "--project",
                                 "demo",
                                 "--person",
                                 "alice"))
-                .isEqualTo(Exit.NOT_PERMITTED + " people are managed at the homeserver itself");
+                .isEqualTo(Exit.CONFIG + " " + Settings.HOMESERVER_ONLY_FOR_A_CONVERSATION);
     }
 }

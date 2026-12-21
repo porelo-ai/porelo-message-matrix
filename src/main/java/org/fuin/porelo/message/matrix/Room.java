@@ -63,11 +63,7 @@ final class Room {
             throws Failure {
         final Options options = options(args);
         for (final String variable :
-                List.of(
-                        Config.ACCESS_TOKEN,
-                        Config.ADMIN_TOKEN,
-                        Config.REGISTRATION_TOKEN,
-                        Config.MACHINE_SECRET)) {
+                List.of(Config.ACCESS_TOKEN, Config.ADMIN_TOKEN, Config.MACHINE_SECRET)) {
             if (env.containsKey(variable)) {
                 throw new Failure(
                         Exit.CONFIG, variable + " must be unset for room; use the vault entry");

@@ -18,17 +18,9 @@ final class Send {
 
     private Send() {}
 
-    /**
-     * With {@code central}, a central homeserver's account, {@code --to} a user reaches only a
-     * login's own account: a question is never asked of another person's task or relay.
-     */
-    static void run(
-            final List<String> args,
-            final Config config,
-            final boolean central,
-            final PrintStream out)
+    static void run(final List<String> args, final Config config, final PrintStream out)
             throws Failure {
-        final SendService.Request request = request(args, central);
+        final SendService.Request request = request(args);
         final String event = new SendService(new MatrixClient(config)).send(request);
         // Porelo keeps this beside the sent message and hands the reference back to receipt,
         // unread.
@@ -42,8 +34,7 @@ final class Send {
     }
 
     /** The command line as a request, refused with 64 before any file is read. */
-    static SendService.Request request(final List<String> args, final boolean central)
-            throws Failure {
+    static SendService.Request request(final List<String> args) throws Failure {
         @Nullable String room = null;
         @Nullable Path shown = null;
         final Set<String> mentions = new LinkedHashSet<>();
@@ -66,20 +57,15 @@ final class Send {
         if (room == null || wrong) {
             throw new Failure(
                     Exit.USAGE,
-                    "usage: send <file> <sig> --to <!room-id | @user:server> [--shown <file>]"
+                    "usage: send <file> <sig> --to <!room-id> [--shown <file>]"
                             + " [--mention <@user:server>]...");
         }
-        if (!(SendService.USER_ID.matcher(room).matches()
-                        || SendService.ROOM_ID.matcher(room).matches())
+        if (!SendService.ROOM_ID.matcher(room).matches()
                 || room.getBytes(StandardCharsets.UTF_8).length > SendService.MAX_ID_BYTES) {
             throw new Failure(
-                    Exit.USAGE,
-                    "--to must be a room id, starting with '!', or a person's user id, starting with"
-                            + " '@', not '"
-                            + room
-                            + "'");
+                    Exit.USAGE, "--to must be a room id, starting with '!', not '" + room + "'");
         }
         return new SendService.Request(
-                Path.of(args.get(0)), Path.of(args.get(1)), shown, room, mentions, central);
+                Path.of(args.get(0)), Path.of(args.get(1)), shown, room, mentions);
     }
 }

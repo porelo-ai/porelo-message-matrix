@@ -39,13 +39,7 @@ class LoopbackOnlyTest {
     private int run(final String settings, final String... args) {
         return Main.run(
                 args,
-                Map.of(
-                        Config.REGISTRATION_TOKEN,
-                        "t",
-                        Config.HOMESERVER,
-                        "https://matrix.example.org",
-                        Config.ADMIN_TOKEN,
-                        "a"),
+                Map.of(Config.HOMESERVER, "http://gate.localhost:1", Config.ADMIN_TOKEN, "a"),
                 new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(OutputStream.nullOutputStream()),
                 new PrintStream(errBytes, true, StandardCharsets.UTF_8));
@@ -54,7 +48,8 @@ class LoopbackOnlyTest {
     @ParameterizedTest(name = "{0}")
     @CsvSource({"setup", "enroll", "join", "members"})
     @DisplayName(
-            "A homeserver that is not loopback is refused with 78, before anything is asked of it")
+            "The gate's socket, which is no loopback, is refused with 78, before anything is asked of"
+                    + " it")
     void refusedBeforeAnyRequest(final String verb) {
         final String[] args =
                 switch (verb) {
@@ -74,9 +69,11 @@ class LoopbackOnlyTest {
                                 "join", "--project", "p", "--person", "n", "--loopback-only"
                             };
                 };
-        final String remote = "https://matrix.example.org";
+        final String[] inAConversation = java.util.Arrays.copyOf(args, args.length + 2);
+        inAConversation[args.length] = "--conversation";
+        inAConversation[args.length + 1] = "c";
 
-        assertThat(run("{\"homeserver\":\"" + remote + "\",\"room\":\"#p:example.org\"}", args))
+        assertThat(run("{\"homeserver\":\"unix:/run/gate-sample/client.sock\"}", inAConversation))
                 .as(verb)
                 .isEqualTo(Exit.CONFIG);
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
@@ -85,17 +82,21 @@ class LoopbackOnlyTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @CsvSource({"127.0.0.1", "localhost", "[::1]"})
-    @DisplayName("A loopback homeserver passes the check - what follows is the verb's own")
+    @CsvSource({"gate.localhost", "GATE.localhost"})
+    @DisplayName("A gate under .localhost passes the check - what follows is the verb's own")
     void loopbackPasses(final String host) {
         // The fake's port, so nothing outside the test is reached, whatever the name resolves to.
         final String url = homeserver.url().replace("127.0.0.1", host);
 
         run(
-                "{\"homeserver\":\"" + url + "\",\"room\":\"#p:example.org\"}",
+                "{\"homeserver\":\"" + url + "\"}",
                 "setup",
                 "--project",
                 "p",
+                "--conversation",
+                "c",
+                "--login",
+                "ann",
                 "--loopback-only");
 
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
@@ -129,7 +130,7 @@ class LoopbackOnlyTest {
         assertThat(exit).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.CONFIG);
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
                 .as("the refusal")
-                .contains("plain http on another host");
+                .contains("on another host");
     }
 
     /**
@@ -155,7 +156,7 @@ class LoopbackOnlyTest {
         assertThat(exit).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
         assertThat(outBytes.toString(StandardCharsets.UTF_8))
                 .as("what clear kept, and why")
-                .contains("plain http on another host");
+                .contains("on another host");
     }
 
     /**
@@ -164,14 +165,14 @@ class LoopbackOnlyTest {
      */
     @ParameterizedTest(name = "{0}")
     @CsvSource({"enroll --task t", "join --person n"})
-    @DisplayName("Under --loopback-only, a kept homeserver elsewhere is refused with 78")
+    @DisplayName("Under --loopback-only, a kept homeserver on a socket is refused with 78")
     void keptHomeserverElsewhereIsRefusedOffline(final String rest) {
         final String[] verb = rest.split(" ");
         final int exit =
                 run(
                         Map.of(
                                 Config.HOMESERVER,
-                                "https://matrix.example.org",
+                                "unix:/run/gate-sample/client.sock",
                                 Config.ADMIN_TOKEN,
                                 "a"),
                         "{}",
@@ -186,31 +187,6 @@ class LoopbackOnlyTest {
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
                 .as("the refusal")
                 .contains("only this machine's loopback");
-    }
-
-    /**
-     * Harm guarded: with the certificate unchecked, whoever answers in the homeserver's place
-     * receives the admin token; switched off in the project's settings, it must be as loud as in
-     * the environment.
-     */
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({"setup", "enroll"})
-    @DisplayName("tls_verify off in the project's settings is warned of on stderr")
-    void verifyOffInSettingsIsWarned(final String verb) {
-        final String[] args =
-                "setup".equals(verb)
-                        ? new String[] {"setup", "--project", "p"}
-                        : new String[] {"enroll", "--project", "p", "--task", "porelo-p-t"};
-
-        run(
-                Map.of(Config.HOMESERVER, "https://127.0.0.1:1", Config.ADMIN_TOKEN, "a"),
-                "{\"homeserver\":\"https://127.0.0.1:1\",\"room\":\"#p:example.org\",\"tls_verify\":\"off\"}",
-                args);
-
-        assertThat(errBytes.toString(StandardCharsets.UTF_8))
-                .as("what stderr says")
-                .contains("WARNING")
-                .contains("tls_verify");
     }
 
     private int run(final Map<String, String> env, final String settings, final String... args) {

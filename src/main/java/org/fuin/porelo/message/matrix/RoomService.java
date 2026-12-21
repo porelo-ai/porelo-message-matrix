@@ -83,11 +83,7 @@ final class RoomService {
         final String token = credential.token(request.entry(), request.port());
         final MatrixClient client =
                 new MatrixClient(
-                        new Config(
-                                URI.create("http://127.0.0.1:" + request.port()),
-                                token,
-                                null,
-                                true));
+                        new Config(URI.create("http://127.0.0.1:" + request.port()), token));
         final String self =
                 get(client, "/_matrix/client/v3/account/whoami").path("user_id").asText("");
         if (self.isEmpty()) {

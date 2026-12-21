@@ -86,10 +86,7 @@ class ConversationIT {
         gate = GateIT.startGate(env, listener);
         holder = GateIT.startHolder(env);
         GateIT.awaitSocket(listener, gate);
-        settings =
-                "{\"homeserver\":\"unix:"
-                        + listener.toUri().getRawPath()
-                        + "\",\"room\":\"#porelo-demo:localhost\"}";
+        settings = "{\"homeserver\":\"unix:" + listener.toUri().getRawPath() + "\"}";
         adminToken = GateFiles.readToken(GateFiles.directory(env).resolve("admin-token"));
         admin = new GateHomeserver(env).client(adminToken);
     }
@@ -204,11 +201,7 @@ class ConversationIT {
     private MatrixClient person() throws Exception {
         final MatrixClient nobody =
                 new MatrixClient(
-                        new Config(
-                                URI.create("unix:" + listener.toUri().getRawPath()),
-                                "",
-                                null,
-                                true));
+                        new Config(URI.create("unix:" + listener.toUri().getRawPath()), ""));
         final String raw =
                 new String(
                         nobody.rawExchange(

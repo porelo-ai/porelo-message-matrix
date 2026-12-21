@@ -1,7 +1,7 @@
 # The homeserver in detail
 
-How the local homeserver runs, where it keeps what, how it is reset, and how a central homeserver and a host's
-gate work. What a person does with it is on [the local homeserver](homeserver.md).
+How the local homeserver runs, where it keeps what, how it is reset, how logins work on the host's homeserver, and how
+a host's gate works. What a person does with it is on [the local homeserver](homeserver.md).
 
 ## Where it runs
 
@@ -85,35 +85,15 @@ an empty database takes three steps:
 over: `backup` on the old machine while the homeserver runs, `restore` on the new one before the first task start,
 then that start's `setup` takes the room back. Media are not in a backup.
 
-## A central homeserver
+## Logins on the host's homeserver
 
-### Logins and accounts
-
-- **A project's settings name `homeserver` and `room`** (an alias `#local:server` or a room id).
-- **Every person uses `--login <login>`**, kept by `setup` as `PORELO_MATRIX_LOGIN`, and provisions only their own
-  accounts: `@porelo.<login>`, `@porelo-relay-<project>.<login>` and `@<task>.<login>`. Their own account is
-  `@<login>`. A second machine uses that same login.
+- **A conversation's verbs name the person by `--login <login>`**, kept by `setup` as `PORELO_MATRIX_LOGIN`, and
+  provision only that person's own accounts: `@porelo.<login>`, `@porelo-relay-<project>+<conversation>.<login>`
+  and `@<task>.<login>`. Their own account is `@<login>`.
 - **A login** starts with a lower-case letter, contains only lower-case letters, digits and `-`, and is at most 32
   characters. It has no dot and is neither `porelo` nor a name beginning with `porelo-`; invalid logins are refused
   with 78.
-- **Registration:** a `unix:` or `*.localhost` homeserver is a host's gate, which registers by the caller's login and
-  never receives a token; on an external homeserver registration needs `PORELO_MATRIX_REGISTRATION_TOKEN` among the
-  secrets on its input.
-
-### What a person does there
-
-- **Make the project's room** from a Matrix client as invite-only (`join_rule: invite`, such as the `private_chat`
-  preset, whose invite power level is 0) with guests forbidden (`m.room.guest_access` set to `forbidden`), and set its
-  alias or room id as `room` in the project's settings.
-- **On an external homeserver, issue each login a registration token** as the homeserver's administrator:
-  `POST /_synapse/admin/v1/registration_tokens/new` with an administrator Bearer token. The person stores it as a
-  credential at the homeserver, the token on standard input: `porelo credentials declare --id <id> --instance
-  matrix@<homeserver>/ --holder PERSON --service chat:register --kind token`. The homeserver is `https://host[:port]`,
-  or `http://` only on loopback and with its port. Porelo lends it to `setup` and `enroll` alone, and a host's gate
-  needs none of this client-held token setup.
-- **Invite each person's `@porelo.<login>` into the room.** The first `setup` registers it and prints
-  `"admitted": false` until invited; the next `setup` joins the room, admits `@porelo-relay-<project>.<login>`, and
-  prints `"admitted": true`. Central `join` remains refused (77); the host's gate supplies the person's own sign-in.
+- **Registration:** the gate registers by the caller's login and never receives a token.
 
 ### Expelling a login
 
@@ -131,14 +111,6 @@ administrator token among the secrets on stdin: behind the gate, the token in `g
 - **After it:** the gate refuses registrations for an expelled login; the person returns under a new login.
 - **Locking is not expelling.** Locking a login or one project's access deactivates nothing: the gate refuses a locked
   login, and the host's `keep-room` takes a person it no longer names out of the project's room.
-
-### Moving a project from a homeserver elsewhere
-
-- **A project whose settings named `homeserver` without `room`** is refused (78) by `setup`, and named under
-  `refused` by `settings`, until `room` is set.
-- **Once `room` is set** and a person invites `@porelo.<login>` into it, Porelo makes the login's new accounts
-  (`@porelo.<login>`, `@porelo-relay-<project>.<login>`, `@<task>.<login>`); the old accounts stay on the homeserver
-  until a person removes them.
 
 ## The host's homeserver behind its gate
 
@@ -355,11 +327,10 @@ machine, as one of the host's people, through the gate:
   | 64 | a wrong call |
   | 70 | the build failed |
 
-  It closes the forward and leaves its direct chats and its session at the end, on a failure too.
+  It closes the forward and logs its session out at the end, on a failure too.
 - **ssh is the caller's**: its config, agent and known hosts decide how `<login>@<host>` is reached. The rehearsal is
   built from this checkout's tests and ships in no package.
-- **A signal ends it without leaving**: on SIGINT or SIGTERM the JVM stops without logging the person out or leaving
-  its direct chats. In the rented-host run that is the hard stop, and the rental is deleted after it.
+- **A signal ends it without leaving**: on SIGINT or SIGTERM the JVM stops without logging the person out. In the rented-host run that is the hard stop, and the rental is deleted after it.
 - **The rented-host run's step**, `build/rehearse-steps/busy-room`, runs this call from a fresh clone of `main` in a
   scratch directory of its own, from `REHEARSAL_MATRIX_SOURCE` or the public repository, and writes in no checkout. It
   names as further persons everyone the host's `org status` answer has active in the project, and stops (2) without

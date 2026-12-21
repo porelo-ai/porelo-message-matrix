@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.InputStream;
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -116,7 +115,7 @@ class LifecycleTest {
         final List<String> args = List.of(command.split(" "));
         final List<String> unitCalls = new java.util.ArrayList<>();
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            for (final String settings : List.of("{}", central(homeserver.url()))) {
+            for (final String settings : List.of("{}", GATE)) {
                 assertThatThrownBy(
                                 () ->
                                         Lifecycle.run(
@@ -168,12 +167,18 @@ class LifecycleTest {
     /** Harm guarded: a room left over under the name can never be taken away again. */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"clear --project default", "retire --project default --task t"})
+            strings = {
+                "clear --project default",
+                "retire --project default --task porelo-default-t"
+            })
     void whatIsLeftOverOfTheDefaultProjectCanStillGo(final String command) throws Exception {
         final List<String> args = List.of(command.split(" "));
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}");
-            exit(central(homeserver.url()), centralAccount(), args.toArray(String[]::new));
+            final Map<String, String> env = new java.util.HashMap<>(centralAccount());
+            env.put(Config.HOMESERVER, homeserver.url());
+            env.put(Config.LOGIN, "");
+            exit("{}", env, args.toArray(String[]::new));
             org.assertj.core.api.Assertions.assertThat(homeserver.requests())
                     .as("%s reaches the homeserver", command)
                     .isNotEmpty();
@@ -230,11 +235,7 @@ class LifecycleTest {
                 java.nio.file.Files.writeString(dir.resolve("token"), "from-the-file");
         java.nio.file.Files.setPosixFilePermissions(
                 file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-        final String named =
-                "{\"homeserver\":\"https://192.0.2.2\",\"room\":\"#p:example.org\","
-                        + "\"registration_token_file\":\""
-                        + file
-                        + "\"}";
+        final String named = "{\"registration_token_file\":\"" + file + "\"}";
 
         org.assertj.core.api.Assertions.assertThat(
                         reason(named, account(), "setup", "--project", "demo", "--login", "hosta"))
@@ -258,11 +259,13 @@ class LifecycleTest {
     void invalidLoginsAreRefusedBeforeAnyRequest(final String login) {
         org.assertj.core.api.Assertions.assertThat(
                         reason(
-                                central("https://matrix.example.org"),
+                                GATE,
                                 account(),
                                 "setup",
                                 "--project",
                                 "demo",
+                                "--conversation",
+                                "c",
                                 "--login",
                                 login))
                 .as("the suffix '%s' must never reach the homeserver", login)
@@ -272,11 +275,13 @@ class LifecycleTest {
         env.put("PORELO_MATRIX_LOGIN", login);
         org.assertj.core.api.Assertions.assertThat(
                         reason(
-                                central("https://matrix.example.org"),
+                                GATE,
                                 env,
                                 "retire",
                                 "--project",
                                 "demo",
+                                "--conversation",
+                                "c",
                                 "--task",
                                 "work"))
                 .as("kept login names follow the same rule")
@@ -290,11 +295,13 @@ class LifecycleTest {
     void aLoginMustMatchTheKeptLogin() {
         org.assertj.core.api.Assertions.assertThat(
                         reason(
-                                central("https://matrix.example.org"),
+                                GATE,
                                 centralAccount(),
                                 "setup",
                                 "--project",
                                 "demo",
+                                "--conversation",
+                                "c",
                                 "--login",
                                 "bob"))
                 .as("a mismatched login is refused before registration")
@@ -314,54 +321,6 @@ class LifecycleTest {
         }
     }
 
-    /**
-     * Harm guarded: the host's gate is treated as an external server needing a client-held token.
-     */
-    @Test
-    void theHostsGateNeedsNoRegistrationToken() {
-        org.assertj.core.api.Assertions.assertThat(
-                        reason(
-                                central("https://matrix.localhost"),
-                                account(),
-                                "setup",
-                                "--project",
-                                "demo",
-                                "--login",
-                                "bob"))
-                .as("gate registration asks no token, whatever then comes of reaching it")
-                .doesNotContain(Config.REGISTRATION_TOKEN);
-        org.assertj.core.api.Assertions.assertThat(
-                        reason(
-                                central("https://matrix.example.org"),
-                                account(),
-                                "setup",
-                                "--project",
-                                "demo",
-                                "--login",
-                                "bob"))
-                .as("an external homeserver still requires its registration token")
-                .startsWith(Exit.CONFIG + " " + Config.REGISTRATION_TOKEN + " is not set");
-    }
-
-    /**
-     * Harm guarded: a registration token lent from the person's vault goes on towards a host's gate
-     * on a socket or a {@code *.localhost}, which registers by the caller's login and needs none.
-     */
-    @Test
-    void aTokenLentForAHostsGateIsDropped() throws Failure {
-        for (final String homeserver :
-                List.of("unix:/run/room.sock", "http://gate.localhost:8008")) {
-            final Settings settings =
-                    new Settings(URI.create(homeserver), null, true, "#p:example.org");
-            assertThat(
-                            Place.elsewhereToken(
-                                    settings,
-                                    Held.from(Map.of(Config.REGISTRATION_TOKEN, "lent-token"))))
-                    .as("nothing lent goes on to %s", homeserver)
-                    .isEmpty();
-        }
-    }
-
     private Map<String, String> centralAccount() {
         final Map<String, String> env = new java.util.HashMap<>(account());
         env.put(Config.MACHINE_SECRET, "machine-secret");
@@ -370,9 +329,8 @@ class LifecycleTest {
         return env;
     }
 
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
-    }
+    /** This machine's gate under a name that nothing answers, so no verb gets past its checks. */
+    private static final String GATE = "{\"homeserver\":\"http://gate.localhost:1\"}";
 
     /**
      * Harm guarded: a task enrolled under a name the room's readers do not take as a task of its
@@ -388,24 +346,7 @@ class LifecycleTest {
                 "porelo-demo-x.",
                 "porelo-relay-demo-x"
             })
-    void enrollRefusesATaskNameMembersCannotReadBack(final String task) throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            org.assertj.core.api.Assertions.assertThat(
-                            reason(
-                                    central(homeserver.url()),
-                                    centralAccount(),
-                                    "enroll",
-                                    "--project",
-                                    "demo",
-                                    "--task",
-                                    task))
-                    .as("'%s' is no task of demo as members reads one", task)
-                    .startsWith(Exit.CONFIG + " ")
-                    .contains("porelo-demo-<task>");
-            org.assertj.core.api.Assertions.assertThat(homeserver.requests())
-                    .as("nothing reaches the homeserver for a refused name")
-                    .isEmpty();
-        }
+    void enrollRefusesATaskNameMembersCannotReadBack(final String task) {
         org.assertj.core.api.Assertions.assertThat(
                         reason("{}", account(), "enroll", "--project", "demo", "--task", task))
                 .as("the account's own homeserver refuses '%s' before it is started", task)

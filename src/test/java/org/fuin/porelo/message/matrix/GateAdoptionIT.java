@@ -45,9 +45,7 @@ class GateAdoptionIT {
         }
         Files.writeString(
                 conf, "PORELO_MATRIX_PORT=" + port + "\nPORELO_MATRIX_SERVER_NAME=kept.example\n");
-        overPort =
-                new MatrixClient(
-                        new Config(URI.create("http://127.0.0.1:" + port), "", null, true));
+        overPort = new MatrixClient(new Config(URI.create("http://127.0.0.1:" + port), ""));
     }
 
     /**

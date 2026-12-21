@@ -234,13 +234,7 @@ class RoomTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                Config.ACCESS_TOKEN,
-                Config.ADMIN_TOKEN,
-                Config.REGISTRATION_TOKEN,
-                Config.MACHINE_SECRET
-            })
+    @ValueSource(strings = {Config.ACCESS_TOKEN, Config.ADMIN_TOKEN, Config.MACHINE_SECRET})
     void refusesEveryInheritedSecretEvenWhenEmpty(final String variable) {
         assertThatThrownBy(
                         () ->

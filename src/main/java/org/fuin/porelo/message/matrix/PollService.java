@@ -2,12 +2,9 @@ package org.fuin.porelo.message.matrix;
 
 import static org.fuin.porelo.message.matrix.AtomicFiles.writeAtomically;
 import static org.fuin.porelo.message.matrix.InboundWriter.deliver;
-import static org.fuin.porelo.message.matrix.InboundWriter.handDirect;
 import static org.fuin.porelo.message.matrix.PositionStore.Position;
 import static org.fuin.porelo.message.matrix.PositionStore.key;
-import static org.fuin.porelo.message.matrix.PositionStore.mark;
 import static org.fuin.porelo.message.matrix.PositionStore.readPosition;
-import static org.fuin.porelo.message.matrix.PositionStore.sha256;
 import static org.fuin.porelo.message.matrix.PositionStore.tryLock;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -65,9 +62,9 @@ final class PollService {
 
     /**
      * Where to write what arrives, and what, waiting up to {@code waitSeconds} seconds for
-     * something new. With {@code central}, a central homeserver's account.
+     * something new. With {@code ofALogin}, a conversation's account, made for a login.
      */
-    record Request(Path inbound, Mode mode, int waitSeconds, boolean central) {
+    record Request(Path inbound, Mode mode, int waitSeconds, boolean ofALogin) {
 
         Request {
             if (waitSeconds < 0 || waitSeconds > MAX_WAIT_SECONDS) {
@@ -77,14 +74,10 @@ final class PollService {
         }
     }
 
-    /**
-     * What a poll delivers: the room's messages; a person's words in the room too; or, with a
-     * task's token, only its direct chats with people.
-     */
+    /** What a poll delivers: the room's messages, or a person's words in the room too. */
     enum Mode {
         ROOM,
-        PERSONS,
-        DIRECT
+        PERSONS
     }
 
     private final MatrixClient client;
@@ -141,9 +134,9 @@ final class PollService {
             final Path stateDir,
             final Path state)
             throws Failure {
-        final String central = request.central() ? AdminRoom.server(self) : null;
+        final String loginServer = request.ofALogin() ? AdminRoom.server(self) : null;
         final int wait = request.waitSeconds();
-        final PollContext context = new PollContext(self, central, request, stateDir, state);
+        final PollContext context = new PollContext(self, loginServer, request, stateDir, state);
         final Position position = readPosition(state);
         final String since = position.since();
         final List<String> joined = new ArrayList<>();
@@ -202,9 +195,8 @@ final class PollService {
             final List<String> skipped)
             throws Failure {
         final String self = context.self();
-        final String central = context.central();
+        final String loginServer = context.loginServer();
         final boolean persons = context.request().mode() == Mode.PERSONS;
-        final boolean direct = context.request().mode() == Mode.DIRECT;
         final long timeoutMillis = syncState.timeoutMillis();
         final String since = syncState.since();
         final List<String> joined = syncState.joined();
@@ -227,79 +219,14 @@ final class PollService {
         int handed = 0;
         // The names each room's members show, asked once in this sync for the heads people type.
         final Map<String, Map<String, String>> shown = new HashMap<>();
-        // A task's direct chats: answer the invitations first, so a chat a person just opened is
-        // joined and read now.
-        final Map<String, Set<String>> directRooms = new java.util.HashMap<>();
-        final Path toRead = stateDir.resolve("chats-to-read");
-        if (direct) {
-            final List<String> chatsJoined = new ArrayList<>();
-            try {
-                skipped.addAll(
-                        Direct.answerInvitations(
-                                client,
-                                self,
-                                central,
-                                sync.path("rooms").path("invite"),
-                                chatsJoined));
-            } finally {
-                // Marked until read, so a poll failing after the join leaves the chat to the next.
-                for (final String chat : chatsJoined) {
-                    mark(toRead.resolve(sha256(self + "\n" + chat)), stateDir);
-                }
-            }
-            directRooms.putAll(Direct.rooms(client, self));
-        }
         // Paging back from a cut-short timeline can return events the timeline holds too: each is
         // handled once.
         final Set<String> seen = new HashSet<>();
-        for (final String chat : directRooms.values().stream().flatMap(Set::stream).toList()) {
-            final Path mark = toRead.resolve(sha256(self + "\n" + chat));
-            if (!Files.exists(mark)) {
-                continue;
-            }
-            // What the person said before the join lies before the position the next poll starts
-            // at.
-            for (final JsonNode event : before(client, chat, next, skipped)) {
-                if (seen.add(event.path("event_id").asText(""))
-                        && handDirect(
-                                client, self, central, chat, event, inbound, stateDir, skipped)) {
-                    handed++;
-                }
-            }
-            try {
-                Files.deleteIfExists(mark);
-            } catch (final IOException ex) {
-                throw new Failure(
-                        Exit.TEMPORARY,
-                        "cannot note the direct chat " + chat + " read: " + ex.getMessage(),
-                        ex);
-            }
-        }
         for (final Map.Entry<String, JsonNode> room :
                 sync.path("rooms").path("join").properties()) {
-            // With --direct only the task's direct chats are read: the project's room is the
-            // relay's to read.
-            final String person = direct ? Direct.person(directRooms, room.getKey()) : null;
-            if (direct && person == null) {
-                continue;
-            }
             for (final JsonNode event :
                     timeline(client, room.getKey(), room.getValue().path("timeline"), since)) {
                 if (!seen.add(event.path("event_id").asText(""))) {
-                    continue;
-                }
-                if (direct) {
-                    if (handDirect(
-                            client,
-                            self,
-                            central,
-                            room.getKey(),
-                            event,
-                            inbound,
-                            stateDir,
-                            skipped)) {
-                        handed++;
-                    }
                     continue;
                 }
                 // A client that encrypts - nheko in a chat it opens - writes words nobody here can
@@ -340,8 +267,7 @@ final class PollService {
                                         event,
                                         inbound,
                                         stateDir,
-                                        central,
-                                        null,
+                                        loginServer,
                                         shown)
                                 : "not a Porelo message (poll --persons hands a person's words over): from "
                                         + event.path("sender").asText("?")
@@ -366,47 +292,16 @@ final class PollService {
 
     /** The fixed account, delivery request, and state files of one poll. */
     private record PollContext(
-            String self, @Nullable String central, Request request, Path stateDir, Path state) {}
+            String self,
+            @Nullable String loginServer,
+            Request request,
+            Path stateDir,
+            Path state) {}
 
     /** The position, room set, and remaining wait of one sync. */
     private record SyncState(long timeoutMillis, @Nullable String since, List<String> joined) {}
 
     private static final String MESSAGES = "{\"types\":[\"m.room.message\",\"m.room.encrypted\"]}";
-
-    /**
-     * What was said in a chat before a position, oldest first: one page back, since a chat a person
-     * just opened holds a few lines; more are named on {@code skipped}, not read to the start.
-     */
-    private static List<JsonNode> before(
-            final MatrixClient client,
-            final String chat,
-            final String position,
-            final List<String> skipped)
-            throws Failure {
-        final JsonNode page =
-                client.get(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(chat)
-                                + "/messages?dir=b&limit="
-                                + PAGE
-                                + "&filter="
-                                + MatrixClient.segment(MESSAGES)
-                                + "&from="
-                                + MatrixClient.segment(position));
-        final List<JsonNode> events = new ArrayList<>();
-        page.path("chunk").forEach(events::add);
-        if (events.size() >= PAGE && !page.path("end").asText("").isEmpty()) {
-            skipped.add(
-                    "the direct chat "
-                            + chat
-                            + " held more than "
-                            + PAGE
-                            + " lines before the task joined it; only the newest "
-                            + PAGE
-                            + " are handed over");
-        }
-        return events.reversed();
-    }
 
     /**
      * The room's new events, oldest first. A sync may cut a busy timeline short; what it left out

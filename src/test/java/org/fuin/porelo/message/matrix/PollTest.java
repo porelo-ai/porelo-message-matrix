@@ -94,6 +94,7 @@ class PollTest {
                     {"--wait", "0"},
                     {"--wait", "31"},
                     {"--wait", "x"},
+                    {"--direct"},
                     {"--persons", "--direct"},
                     {"--persons", "--persons"},
                     {"--wait", "5", "--wait", "5"},
@@ -105,6 +106,28 @@ class PollTest {
             System.arraycopy(wrong, 0, args, 2, wrong.length);
             assertThat(poll(env(), args)).as(String.join(" ", wrong)).isEqualTo(Exit.USAGE);
         }
+        assertThat(homeserver.requests()).isEmpty();
+    }
+
+    /**
+     * Harm guarded: a relay on the machine's homeserver behind its gate takes another login's task,
+     * or a relay's text, for a person's words, since no login says whose own account is a person.
+     */
+    @Test
+    @DisplayName("A poll on the machine's gate with no login is 78, and nothing is asked")
+    void aPollOnTheGateNeedsItsLogin() {
+        for (final String login : new String[] {null, "", " "}) {
+            final Map<String, String> env = env();
+            env.put(Config.HOMESERVER, homeserver.url().replace("127.0.0.1", "gate.localhost"));
+            if (login != null) {
+                env.put(Config.LOGIN, login);
+            }
+
+            assertThat(poll(env, "--into", inbound.toString(), "--persons"))
+                    .as("the login %s", login)
+                    .isEqualTo(Exit.CONFIG);
+        }
+        assertThat(stderr()).contains("names no login");
         assertThat(homeserver.requests()).isEmpty();
     }
 

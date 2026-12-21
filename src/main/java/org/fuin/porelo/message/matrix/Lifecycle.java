@@ -88,17 +88,13 @@ final class Lifecycle {
             return;
         }
         final Request options = LifecycleOptions.request(verb, args);
-        final Settings read = Settings.read(in).materialized(env);
+        final Settings read = Settings.read(in);
         final Settings settings;
         if (options instanceof ConversationService.Request) {
             settings = read.behindTheGate(Path.of(Describe.CLIENT_SOCKET));
         } else {
             refuseARoomForTheDefaultProject(verb, options.project());
             settings = read;
-        }
-        // As loud as the environment's switch: said on every start, so it never goes unnoticed.
-        if (!settings.verifyTls()) {
-            err.println(Main.NAME + " " + verb + ": " + Settings.VERIFY_OFF_WARNING);
         }
         // An offline project may reach this machine's loopback and nothing else - refused before
         // any request.
@@ -134,6 +130,14 @@ final class Lifecycle {
             final Held held,
             final OwnHomeserver home)
             throws Failure {
+        // A homeserver the settings name is the machine's, behind its gate, where only a
+        // conversation has rooms; there is no other homeserver to make a project's room on. clear
+        // takes this login's accounts out of the project's conversations there.
+        if (settings.homeserver() != null
+                && !(request instanceof ConversationService.Request)
+                && !(request instanceof ClearService.Request)) {
+            throw new Failure(Exit.CONFIG, Settings.HOMESERVER_ONLY_FOR_A_CONVERSATION);
+        }
         return switch (request) {
             case SetupService.Request setup -> new SetupService(held, home).answer(setup, settings);
             case EnrollService.Request enroll ->
@@ -247,7 +251,7 @@ final class Lifecycle {
         return node;
     }
 
-    private static void account(final ObjectNode node, final SetupService.CentralAccount account) {
+    private static void account(final ObjectNode node, final SetupService.LoginAccount account) {
         node.putObject("account")
                 .put(Config.ADMIN_TOKEN, account.adminToken())
                 .put(Config.MACHINE_SECRET, account.machineSecret())

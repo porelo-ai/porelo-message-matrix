@@ -125,10 +125,6 @@ public final class Main {
                 env = given;
                 in = InputStream.nullInputStream();
             }
-            // Said on every start, so a switched-off check never goes unnoticed in a log.
-            if ("off".equals(env.get(Config.TLS_VERIFY))) {
-                err.println(NAME + ": " + Config.VERIFY_OFF_WARNING);
-            }
             try (FeatureLock held = MatrixFeature.guard(args[0], env)) {
                 MatrixFeature.before(args[0], env);
                 boolean done = false;
@@ -136,7 +132,7 @@ public final class Main {
                     switch (args[0]) {
                         case "describe" -> Describe.run(rest, out);
                         case "check" -> Check.run(rest, env);
-                        case "send" -> Send.run(rest, Config.from(env), Login.central(env), out);
+                        case "send" -> Send.run(rest, Config.from(env), out);
                         case "poll" -> Poll.run(rest, Config.from(env), env, err);
                         case "receipt" -> Receipt.run(rest, Config.from(env), env, out, err);
                         case "read" -> Read.run(rest, Config.from(env), env);

@@ -1,8 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.membersElsewhereCentral;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.LoginRooms.login;
+import static org.fuin.porelo.message.matrix.LoginRooms.membersElsewhere;
 import static org.fuin.porelo.message.matrix.Place.client;
 import static org.fuin.porelo.message.matrix.Place.place;
 import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
@@ -24,9 +23,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class ClearService {
 
-    /**
-     * What {@code clear --project} is asked: the project, and on a central homeserver the login.
-     */
+    /** What {@code clear --project} is asked: the project, and for its conversations the login. */
     record Request(String project, @Nullable String login) implements Lifecycle.Request {}
 
     /** What was taken away, and what was left with why, each in the order it was met. */
@@ -66,13 +63,12 @@ final class ClearService {
             final OwnHomeserver home)
             throws Failure {
         if (settings.homeserver() != null) {
-            return clearCentral(request, settings, settings.homeserver(), held, home);
+            return clearConversations(request, settings.homeserver(), held, home);
         }
         if (heldBehindTheGate(held)) {
             // Settings that name no homeserver: only conversations were made there.
-            return clearCentral(
+            return clearConversations(
                     request,
-                    settings,
                     Config.homeserver(Objects.requireNonNull(held.homeserver())),
                     held,
                     home);
@@ -87,7 +83,7 @@ final class ClearService {
         }
         final Place place;
         try {
-            place = place(settings, held, home);
+            place = place(held);
         } catch (final Failure failure) {
             report.kept(
                     "the project's room and accounts on " + held.homeserver(),
@@ -180,27 +176,22 @@ final class ClearService {
     }
 
     /**
-     * Central {@code clear --project}: has this login's relay and tasks in the project's room that
-     * are in no other room this login's account is in leave the room and log out every session,
-     * each as itself with its derived password, and forgets the relay's poll position; leaves
-     * {@code @porelo.<login>}, the room, people and other logins' accounts alone. The project's
-     * conversations here are cleared the same way: each room stands with its content.
+     * {@code clear --project} behind the machine's gate: has this login's relays and tasks in the
+     * project's conversations leave them and log out every session, each as itself with its derived
+     * password; leaves {@code @porelo.<login>}, the rooms with their content, people and other
+     * logins' accounts alone.
      */
-    private static Answer clearCentral(
-            final Request request,
-            final Settings settings,
-            final URI url,
-            final Held held,
-            final OwnHomeserver home)
+    private static Answer clearConversations(
+            final Request request, final URI url, final Held held, final OwnHomeserver home)
             throws Failure {
         final String project = request.project();
-        final String login = centralLogin(request.login(), held, home);
+        final String login = login(request.login(), held);
         final String secret =
                 held.required(
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");
         final String adminToken =
                 held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
-        final MatrixClient nobody = client(url, "", settings);
+        final MatrixClient nobody = client(url, "");
         final MatrixClient asLogin = nobody.as(adminToken);
         final ClearReport report = new ClearReport();
         final String loginId;
@@ -220,28 +211,11 @@ final class ClearService {
         }
         final String server = AdminRoom.server(loginId);
         final OwnAccounts own = new OwnAccounts(nobody, asLogin, login, server, secret);
-        if (Settings.hosted(url)) {
-            clearConversations(project, own, home, report);
-        }
-        final String configuredRoom = settings.room();
-        if (configuredRoom == null) {
-            return report.answer();
-        }
-        final String relay = "@porelo-relay-" + project + "." + login + ":" + server;
-        try {
-            final String room = resolveCentralRoom(asLogin, configuredRoom);
-            takeOutOwn(own, room, report);
-        } catch (final Failure failure) {
-            if (failure.exitCode() == Exit.TEMPORARY) {
-                throw failure;
-            }
-            report.kept("the room " + configuredRoom, failure.getMessage());
-        }
-        forget(nobody, relay, home, report);
+        takeOutOfConversations(project, own, home, report);
         return report.answer();
     }
 
-    /** One login's accounts on a central homeserver, and what signs them in. */
+    /** One login's accounts behind the machine's gate, and what signs them in. */
     private record OwnAccounts(
             MatrixClient nobody, MatrixClient asLogin, String login, String server, String secret) {
 
@@ -257,7 +231,7 @@ final class ClearService {
             final OwnAccounts own, final String room, final ClearReport report) throws Failure {
         final String suffix = ":" + own.server();
         final String loginSuffix = "." + own.login() + suffix;
-        final Map<String, String> elsewhere = membersElsewhereCentral(own.asLogin(), room);
+        final Map<String, String> elsewhere = membersElsewhere(own.asLogin(), room);
         for (final JsonNode member :
                 own.asLogin()
                         .get("/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/members")
@@ -293,7 +267,7 @@ final class ClearService {
      * This login's relay and tasks out of each of the project's conversations. No room goes: what
      * was said in it is archived nowhere, and its people stay and read it.
      */
-    private static void clearConversations(
+    private static void takeOutOfConversations(
             final String project,
             final OwnAccounts own,
             final OwnHomeserver home,

@@ -1,25 +1,21 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
-import static org.fuin.porelo.message.matrix.Place.client;
+import static org.fuin.porelo.message.matrix.LoginRooms.checkRoom;
 import static org.fuin.porelo.message.matrix.Place.place;
 import static org.fuin.porelo.message.matrix.Place.roomId;
-import static org.fuin.porelo.message.matrix.ProjectAccounts.central;
-import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
 import static org.fuin.porelo.message.matrix.RoomMembership.joined;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /** {@code members}: who is in the project's room, read only. */
 final class MembersService {
 
-    /** What {@code members} is asked: the project, and on a central homeserver the login. */
+    /**
+     * What {@code members} is asked: the project, and a login, checked by its rule but unused here.
+     */
     record Request(String project, @Nullable String login, boolean loopbackOnly)
             implements Lifecycle.Request {}
 
@@ -51,8 +47,7 @@ final class MembersService {
 
     /**
      * Who is in the project's room, read and never changed: on the account's own homeserver as its
-     * administrator in the administrator's own room, on a central homeserver as the login in the
-     * room configured for it, which must be closed and hold this project's relay.
+     * administrator in the administrator's own room.
      */
     private static Answer members(
             final Request options,
@@ -61,26 +56,12 @@ final class MembersService {
             final OwnHomeserver home)
             throws Failure {
         final String token = java.util.Objects.requireNonNullElse(held.adminToken(), "").strip();
-        final URI central = settings.homeserver();
-        if (central != null) {
-            // The login is checked as for every central verb, before anything is answered.
-            final String login = centralLogin(options.login(), held, home);
-            if (token.isEmpty()) {
-                return Members.answer(
-                        Objects.requireNonNull(settings.room()),
-                        options.project(),
-                        "",
-                        login,
-                        List.of());
-            }
-            return membersCentral(options, settings, held, home, central, token, login);
-        }
         if (token.isEmpty()
                 || java.util.Objects.requireNonNullElse(held.homeserver(), "").isBlank()) {
             // No setup yet: nobody is in a room that has not been made, nor is its name known.
             return new Answer(null, List.of());
         }
-        final Place place = place(settings, held, home);
+        final Place place = place(held);
         final String server = AdminRoom.server(place.adminId());
         final String alias = ProjectRoom.alias(options.project(), server);
         final JsonNode found =
@@ -93,27 +74,6 @@ final class MembersService {
                 ProjectRoom.ours(place.admin(), place.adminId(), alias, roomId(found, alias));
         return Members.answer(
                 alias, options.project(), server, null, memberEvents(place.admin(), room));
-    }
-
-    private static Answer membersCentral(
-            final Request options,
-            final Settings settings,
-            final Held held,
-            final OwnHomeserver home,
-            final URI url,
-            final String token,
-            final String login)
-            throws Failure {
-        final MatrixClient nobody = client(url, "", settings);
-        final MatrixClient asLogin = nobody.as(token);
-        final String server = AdminRoom.server(loginId(nobody, asLogin, login));
-        return membersIn(
-                asLogin,
-                server,
-                options.project(),
-                login,
-                Objects.requireNonNull(settings.room()),
-                "@porelo-relay-" + options.project() + "." + login + ":" + server);
     }
 
     /** Who is in the room {@code configuredRoom} names, which must hold {@code relay}. */
@@ -142,7 +102,7 @@ final class MembersService {
             // Out of the room, a member list would be the one of the moment the login left.
             return Members.answer(configuredRoom, project, server, login, List.of());
         }
-        checkCentralRoom(asLogin, configuredRoom, room, false);
+        checkRoom(asLogin, configuredRoom, room);
         final JsonNode relayIn =
                 asLogin.find(
                         "/_matrix/client/v3/rooms/"

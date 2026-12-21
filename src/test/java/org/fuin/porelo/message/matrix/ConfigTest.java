@@ -58,7 +58,7 @@ class ConfigTest {
         assertThatThrownBy(() -> Config.homeserver(url.toString()))
                 .as("no token may travel in plain HTTP to a remote host")
                 .isInstanceOf(Failure.class)
-                .hasMessageContaining("plain http on another host");
+                .hasMessageContaining("is on another host");
     }
 
     @Test

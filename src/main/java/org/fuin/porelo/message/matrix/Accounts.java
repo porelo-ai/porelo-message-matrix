@@ -49,8 +49,8 @@ final class Accounts {
     }
 
     /**
-     * 32 random bytes, 256 bits, as base64url without padding: the secret a person keeps on a
-     * central homeserver to derive its accounts' passwords.
+     * 32 random bytes, 256 bits, as base64url without padding: the secret a person keeps on this
+     * machine's homeserver to derive the passwords of their conversations' accounts.
      */
     static String secret() {
         final byte[] bytes = new byte[32];
@@ -98,9 +98,9 @@ final class Accounts {
     }
 
     /**
-     * Registers through the gate without a token, or completes an external homeserver's token
-     * challenge. A host's gate, on a socket or a {@code *.localhost}, is never handed a token; only
-     * the gate's own homeserver is, on a socket whose listener the client checks.
+     * Registers through the gate without a token, or completes the token challenge of the account's
+     * own homeserver. A host's gate, on a socket or a {@code *.localhost}, is never handed a token;
+     * only the gate's own homeserver is, on a socket whose listener the client checks.
      */
     static Session register(
             final MatrixClient anybody,
@@ -140,9 +140,7 @@ final class Accounts {
         } else if (offers(first, TOKEN_STAGE)) {
             throw new Failure(
                     Exit.CONFIG,
-                    "the homeserver registers only with a token, and "
-                            + Config.REGISTRATION_TOKEN
-                            + " was not lent for it");
+                    "the homeserver registers only with a token, and none is known for it");
         } else {
             auth.put("type", DUMMY_STAGE);
         }

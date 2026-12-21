@@ -24,7 +24,7 @@ class KeepRoomServiceTest {
 
     private static MatrixClient client(final FakeHomeserver homeserver, final String token)
             throws Failure {
-        return new MatrixClient(new Config(URI.create(homeserver.url()), token, null, true));
+        return new MatrixClient(new Config(URI.create(homeserver.url()), token));
     }
 
     private KeepRoomService service(final FakeHomeserver homeserver) throws Failure {

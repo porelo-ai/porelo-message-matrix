@@ -48,8 +48,8 @@ final class PartService {
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String person = localPerson(options.person(), settings);
-        final Place place = place(settings, held, home);
+        final String person = localPerson(options.person());
+        final Place place = place(held);
         final String server = AdminRoom.server(place.adminId());
         final String id = "@" + person + ":" + server;
         final String room = place.room(options.project());

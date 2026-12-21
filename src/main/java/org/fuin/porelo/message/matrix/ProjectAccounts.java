@@ -67,8 +67,8 @@ final class ProjectAccounts {
         }
     }
 
-    /** A central account's poll and send take only a login's own account for a person. */
-    static SequencedMap<String, String> central(
+    /** A conversation account's poll takes only a login's own account for a person. */
+    static SequencedMap<String, String> withLogin(
             final SequencedMap<String, String> secrets, final String login) {
         secrets.put(Config.LOGIN, login);
         return secrets;

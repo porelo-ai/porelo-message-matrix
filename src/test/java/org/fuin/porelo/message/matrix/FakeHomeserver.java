@@ -41,7 +41,7 @@ final class FakeHomeserver implements AutoCloseable {
 
     /** A client of this homeserver with the given token, as a service under test takes it. */
     MatrixClient client(final String token) throws Failure {
-        return new MatrixClient(new Config(java.net.URI.create(url()), token, null, true));
+        return new MatrixClient(new Config(java.net.URI.create(url()), token));
     }
 
     synchronized FakeHomeserver answer(final int status, final String body) {

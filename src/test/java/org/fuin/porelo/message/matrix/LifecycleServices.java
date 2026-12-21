@@ -32,8 +32,7 @@ final class LifecycleServices {
         }
         final Lifecycle.Request request = LifecycleOptions.request(verb, rest);
         final Settings read =
-                Settings.read(new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)))
-                        .materialized(env);
+                Settings.read(new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)));
         return written(Lifecycle.answer(request, read, held, home));
     }
 

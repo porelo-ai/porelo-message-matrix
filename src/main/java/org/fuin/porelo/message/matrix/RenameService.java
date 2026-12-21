@@ -1,9 +1,9 @@
 package org.fuin.porelo.message.matrix;
 
 /**
- * The name a task's account shows in the room and its direct chats, changed. Only the name a client
- * shows changes; the account's id, and so every address Porelo keeps, stays, and so does the token,
- * which enrolling again would replace.
+ * The name a task's account shows in the room, changed. Only the name a client shows changes; the
+ * account's id, and so every address Porelo keeps, stays, and so does the token, which enrolling
+ * again would replace.
  */
 final class RenameService {
 

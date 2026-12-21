@@ -161,7 +161,7 @@ class PersonTest {
                                             "t")));
 
             final String skipped =
-                    Person.deliver(client, "@relay:x", "!room", event, inbound, state, null, null);
+                    Person.deliver(client, "@relay:x", "!room", event, inbound, state, null);
 
             assertThat(skipped).as("why the message was not delivered").isNull();
             final List<Path> files;
@@ -237,18 +237,17 @@ class PersonTest {
     /** Whom a person's typed line is meant for, in a room whose members show {@link #MEMBERS}. */
     private List<String> toOfTyped(final FakeHomeserver homeserver, final String body)
             throws Exception {
-        return typed(homeserver, body, null, "@ann:x")
+        return typed(homeserver, body, "@ann:x")
                 .path("to")
                 .valueStream()
                 .map(JsonNode::asText)
                 .toList();
     }
 
-    /** The person file a typed line gives, from {@code sender}, in the room or a direct chat. */
+    /** The person file a typed line gives, from {@code sender}, in the room. */
     private JsonNode typed(
             final FakeHomeserver homeserver,
             final String body,
-            final String directTo,
             final String sender,
             final String... mentions)
             throws Exception {
@@ -262,7 +261,7 @@ class PersonTest {
                 ids.add(mention);
             }
         }
-        return handedOver(homeserver, event, directTo);
+        return handedOver(homeserver, event);
     }
 
     /** A typed line's event, from {@code sender}, mentioning nobody. */
@@ -277,9 +276,8 @@ class PersonTest {
         return event;
     }
 
-    /** The one person file {@code event} gives, in the room or a direct chat. */
-    private JsonNode handedOver(
-            final FakeHomeserver homeserver, final ObjectNode event, final String directTo)
+    /** The one person file {@code event} gives, in the room. */
+    private JsonNode handedOver(final FakeHomeserver homeserver, final ObjectNode event)
             throws Exception {
         final MatrixClient client =
                 new MatrixClient(
@@ -290,9 +288,7 @@ class PersonTest {
                                         Config.ACCESS_TOKEN,
                                         "t")));
 
-        assertThat(
-                        Person.deliver(
-                                client, "@relay:x", "!room", event, inbound, state, null, directTo))
+        assertThat(Person.deliver(client, "@relay:x", "!room", event, inbound, state, null))
                 .as("the person's words are handed over")
                 .isNull();
 
@@ -313,7 +309,7 @@ class PersonTest {
             strings = {"All agents: the Build is green", "all agents: hi", "Hi, All Agents: x"})
     void aHeadForAllAgentsMarksTheLineForAll(final String body) throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final JsonNode file = typed(homeserver, body, null, "@ann:x");
+            final JsonNode file = typed(homeserver, body, "@ann:x");
 
             assertThat(file.path("all").isBoolean() && file.path("all").booleanValue())
                     .as("marked as meant for all agents, a JSON true")
@@ -334,7 +330,7 @@ class PersonTest {
             })
     void onlyAWholeBroadcastInTheHeadIsForAll(final String body) throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final JsonNode file = typed(homeserver, body, null, "@ann:x");
+            final JsonNode file = typed(homeserver, body, "@ann:x");
 
             assertThat(file.has("all")).as("marked for all agents").isFalse();
         }
@@ -348,14 +344,14 @@ class PersonTest {
     void aBroadcastBeyondTheHeadsReachIsNotForAll() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final JsonNode within =
-                    typed(homeserver, "x".repeat(288) + " All agents: hi", null, "@ann:x");
+                    typed(homeserver, "x".repeat(288) + " All agents: hi", "@ann:x");
             assertThat(within.path("all").booleanValue())
                     .as("colon at code point 299, marked for all agents")
                     .isTrue();
         }
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final JsonNode beyond =
-                    typed(homeserver, "x".repeat(289) + " All agents: hi", null, "@ann:x");
+                    typed(homeserver, "x".repeat(289) + " All agents: hi", "@ann:x");
             assertThat(beyond.has("all"))
                     .as("colon at code point 300, marked for all agents")
                     .isFalse();
@@ -366,7 +362,7 @@ class PersonTest {
     @Test
     void aLineForAllAgentsIsNeverForTheHelpersAlone() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final JsonNode file = typed(homeserver, "All agents: hi", null, "@ann:x", "@relay:x");
+            final JsonNode file = typed(homeserver, "All agents: hi", "@ann:x", "@relay:x");
 
             assertThat(file.path("all").isBoolean() && file.path("all").booleanValue())
                     .as("marked as meant for all agents, a JSON true")
@@ -385,21 +381,11 @@ class PersonTest {
             homeserver.answer(200, MEMBERS);
 
             final JsonNode file =
-                    typed(homeserver, "All agents, Agent Pi: hi", null, "@ann:x", "@relay:x");
+                    typed(homeserver, "All agents, Agent Pi: hi", "@ann:x", "@relay:x");
 
             assertThat(file.path("to").valueStream().map(JsonNode::asText).toList())
                     .as("whom else it is meant for")
                     .containsExactly("@pi:x");
-        }
-    }
-
-    /** Harm guarded: one task's direct chat wakes every task of the project. */
-    @Test
-    void aDirectChatIsNeverForAll() throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final JsonNode file = typed(homeserver, "All agents: hi", "@pi:x", "@ann:x");
-
-            assertThat(file.has("all")).as("marked for all agents").isFalse();
         }
     }
 
@@ -415,7 +401,7 @@ class PersonTest {
                     .putArray("user_ids")
                     .add("@relay:x");
 
-            final JsonNode file = handedOver(homeserver, event, null);
+            final JsonNode file = handedOver(homeserver, event);
 
             assertThat(file.path("all").isBoolean() && file.path("all").booleanValue())
                     .as("marked as meant for all agents, a JSON true")
@@ -431,17 +417,7 @@ class PersonTest {
     void onlyARoomMentionThatIsTrueIsForAll(final String room) throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             final JsonNode file =
-                    handedOver(homeserver, roomMention(MatrixClient.JSON.readTree(room)), null);
-
-            assertThat(file.has("all")).as("marked for all agents").isFalse();
-        }
-    }
-
-    /** Harm guarded: one task's direct chat wakes every task of the project. */
-    @Test
-    void aDirectChatMentioningTheRoomIsNeverForAll() throws Exception {
-        try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            final JsonNode file = handedOver(homeserver, roomMention(BooleanNode.TRUE), "@pi:x");
+                    handedOver(homeserver, roomMention(MatrixClient.JSON.readTree(room)));
 
             assertThat(file.has("all")).as("marked for all agents").isFalse();
         }
@@ -542,7 +518,6 @@ class PersonTest {
                                         event,
                                         inbound,
                                         state,
-                                        null,
                                         null,
                                         shown))
                         .as("the person's words are handed over")

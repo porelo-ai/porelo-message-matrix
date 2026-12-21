@@ -430,7 +430,7 @@ class LifecycleIT {
         final Map<String, String> kept =
                 with(firstRun(), first.path("account"), first.path("secrets"));
         kept.put("XDG_STATE_HOME", dir.resolve("state").toString());
-        final MatrixClient nobody = new MatrixClient(new Config(URI.create(url()), "", null, true));
+        final MatrixClient nobody = new MatrixClient(new Config(URI.create(url()), ""));
         final Accounts.Session mallory =
                 Accounts.register(
                         nobody,
@@ -1013,8 +1013,7 @@ class LifecycleIT {
         final JsonNode joined =
                 run(kept, "join", "--project", PROJECT, "--person", "core", "--token");
         final String earlier = joined.path("secrets").path(Config.ACCESS_TOKEN).asText();
-        final MatrixClient person =
-                new MatrixClient(new Config(URI.create(url()), earlier, null, true));
+        final MatrixClient person = new MatrixClient(new Config(URI.create(url()), earlier));
         final JsonNode first = person.get("/_matrix/client/v3/devices").path("devices");
         assertThat(first.isArray()).as("the device list is returned").isTrue();
         assertThat(first.size()).as("registration leaves exactly its one device").isEqualTo(1);
@@ -1038,7 +1037,7 @@ class LifecycleIT {
                 with(firstRun(), setup.path("account"), setup.path("secrets"));
         final JsonNode login =
                 run(kept, "join", "--project", PROJECT, "--person", "core").path("login");
-        final MatrixClient nobody = new MatrixClient(new Config(URI.create(url()), "", null, true));
+        final MatrixClient nobody = new MatrixClient(new Config(URI.create(url()), ""));
         if (parted) {
             run(kept, "part", "--project", PROJECT, "--person", "core");
             AdminRoom.of(nobody.as(kept.get(Config.ADMIN_TOKEN)), "@porelo:" + SERVER_NAME)
@@ -1384,7 +1383,7 @@ class LifecycleIT {
 
     @Test
     @DisplayName(
-            "Settings the transport does not know, or a relative CA file, are refused with 78"
+            "Settings the transport does not know, a CA file among them, are refused with 78"
                     + " before anything is made")
     void badSettings() {
         settings = "{\"federation\":true}";

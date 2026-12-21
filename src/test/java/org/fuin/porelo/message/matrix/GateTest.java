@@ -97,10 +97,7 @@ class GateTest {
                             public MatrixClient client(final String token) throws Failure {
                                 return new MatrixClient(
                                         new Config(
-                                                java.net.URI.create("http://127.0.0.1:1"),
-                                                token,
-                                                null,
-                                                true));
+                                                java.net.URI.create("http://127.0.0.1:1"), token));
                             }
 
                             @Override

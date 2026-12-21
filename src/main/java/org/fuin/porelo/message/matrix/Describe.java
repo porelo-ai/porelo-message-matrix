@@ -73,9 +73,6 @@ final class Describe {
                 // poll takes --persons: a person's words in the room, handed over as their
                 // own kind of file.
                 .put("persons", true)
-                // poll takes --direct, with a task's token: its direct chats with people;
-                // send --to @user writes there.
-                .put("direct", true)
                 // poll takes --wait <seconds>: the homeserver holds the sync open until
                 // something arrives.
                 .put("waits", true)
@@ -84,7 +81,7 @@ final class Describe {
                 .put("mention", true)
                 // enroll takes --display <nickname>, and rename --display <nickname>
                 // changes it with the task's
-                // own token: the name the room and the direct chat show for the task.
+                // own token: the name the room shows for the task.
                 .put("display", true)
                 // setup to members take --conversation, a room of its own within the project, and
                 // close ends one. Porelo refuses a transport naming a function its contract does
@@ -96,14 +93,6 @@ final class Describe {
         // One environment variable per credential, named per credential.
         final var credentials = description.putArray("credentials");
         credentials.addObject().put("name", Config.ACCESS_TOKEN).put("as", "env");
-        // Lent from the person's vault for the verbs that register on a homeserver elsewhere.
-        credentials
-                .addObject()
-                .put("name", Config.REGISTRATION_TOKEN)
-                .put("as", "env")
-                .putArray("lent")
-                .add("setup")
-                .add("enroll");
         // The homeserver the package installs, once it does; until then no host is claimed.
         description.putArray("hosts");
         // "sender" once Porelo defines the evidence that proves it; claimed without it, every
@@ -113,7 +102,7 @@ final class Describe {
         // accounts.
         final var lifecycle = description.putArray("lifecycle");
         LIFECYCLE.forEach(lifecycle::add);
-        // --login scopes the accounts made on a central homeserver to one person.
+        // --login: the person on this machine whose conversations the verb acts in.
         description.putArray("takes").add("login");
         // The host's client socket, which a person reaches over ssh; the host installs it here.
         description

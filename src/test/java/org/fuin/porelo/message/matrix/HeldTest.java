@@ -19,10 +19,9 @@ class HeldTest {
                                 Config.HOMESERVER, "https://user:pass-word@matrix.example.org",
                                 Config.ADMIN_TOKEN, "admin-secret",
                                 Config.ACCESS_TOKEN, "access-secret",
-                                Config.REGISTRATION_TOKEN, "registration-secret",
                                 Config.MACHINE_SECRET, " "));
         assertThat(held.toString())
-                .doesNotContain("pass-word", "admin-secret", "access-secret", "registration-secret")
+                .doesNotContain("pass-word", "admin-secret", "access-secret")
                 .contains("homeserver=set", "machineSecret=blank", "login=null");
     }
 

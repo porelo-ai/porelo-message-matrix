@@ -113,6 +113,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   page at the forward the request came in on; any other `redirectUrl`, and a sign-in request with an `Origin`, is
   refused with 400.
 
+### Removed
+
+- Direct chats: `poll --direct` and `send --to @user` end with 64, a person's file has no `direct`, and `describe`
+  no longer answers `"direct": true`.
+- A homeserver elsewhere: `https`, a project's `room`, `ca_file` and `tls_verify` settings, and
+  `PORELO_MATRIX_CA_FILE`, `PORELO_MATRIX_TLS_VERIFY` and `PORELO_MATRIX_REGISTRATION_TOKEN`, which are no longer
+  read. The settings name only `homeserver`, the machine's behind its gate as `unix:<absolute path>` or
+  `http://<name>.localhost[:<port>]`, for a conversation; any other is refused with 78, and `settings` no longer
+  answers `lent` or `person`. `describe` lends no registration token to `setup` and `enroll`.
+- A verb without `--conversation` whose settings, or whose homeserver kept from `setup`, are the machine's gate ends
+  with 78 (`clear` still takes this login's accounts out of the project's conversations there), and a `poll` on the
+  gate whose secrets name no login ends with 78.
+
 ### Added
 
 - Every verb takes `--limits <line>` before it, Porelo's four time factors: each time limit of the transport is its

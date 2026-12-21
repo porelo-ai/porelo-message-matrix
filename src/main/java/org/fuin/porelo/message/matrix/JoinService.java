@@ -77,20 +77,15 @@ final class JoinService {
             final Held held,
             final OwnHomeserver home)
             throws Failure {
-        final String person = localPerson(options.person(), settings);
-        final Place place = place(settings, held, home);
+        final String person = localPerson(options.person());
+        final Place place = place(held);
         final String server = AdminRoom.server(place.adminId());
         final String id = "@" + person + ":" + server;
         final String password = Accounts.password();
         final String room = place.room(options.project());
         final Accounts.Session account;
         if (Accounts.available(place.nobody(), person)) {
-            account =
-                    Accounts.register(
-                            place.nobody(),
-                            person,
-                            password,
-                            place.registrationToken(settings, held, home));
+            account = Accounts.register(place.nobody(), person, password, home.registrationToken());
         } else if (options.reset()
                 || (partedFrom(place, room, id)
                         && !membersElsewhere(place.admin(), server, null).containsKey(id))) {

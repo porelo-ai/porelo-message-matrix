@@ -107,9 +107,7 @@ class RecordTextTest {
                 new Config(
                                 URI.create(
                                         "https://user:pw-marker-77@matrix.example.org:8448/base?access_token=q-marker-12#f"),
-                                "",
-                                null,
-                                true)
+                                "")
                         .toString();
 
         assertThat(text)
@@ -121,7 +119,7 @@ class RecordTextTest {
     @Test
     @DisplayName("A configuration on a Unix socket shows the socket's path")
     void aConfigurationOnASocketShowsItsPath() {
-        assertThat(new Config(URI.create("unix:/run/user/1000/hs.sock"), "", null, true).toString())
+        assertThat(new Config(URI.create("unix:/run/user/1000/hs.sock"), "").toString())
                 .as("where it is")
                 .contains("homeserver=unix:/run/user/1000/hs.sock");
     }
@@ -131,8 +129,7 @@ class RecordTextTest {
     void aConfigurationsTextHidesItsToken() {
         final String token = "access-marker-9c2e";
 
-        final String text =
-                new Config(URI.create("https://matrix.example.org"), token, null, true).toString();
+        final String text = new Config(URI.create("https://matrix.example.org"), token).toString();
 
         assertThat(text).as("the access token acts as the account").doesNotContain(token);
     }

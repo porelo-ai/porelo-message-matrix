@@ -223,7 +223,7 @@ class KeepTest {
         Files.writeString(HomeserverToken.file(env), "Q7\n");
         try {
             Keep.retake(
-                    new MatrixClient(new Config(URI.create("http://127.0.0.1:1"), "", null, true)),
+                    new MatrixClient(new Config(URI.create("http://127.0.0.1:1"), "")),
                     URI.create("http://127.0.0.1:1"),
                     env,
                     retaking,
@@ -265,7 +265,7 @@ class KeepTest {
         final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         try {
             Keep.retake(
-                    new MatrixClient(new Config(URI.create("http://127.0.0.1:1"), "", null, true)),
+                    new MatrixClient(new Config(URI.create("http://127.0.0.1:1"), "")),
                     URI.create("http://127.0.0.1:1"),
                     env,
                     retaking,

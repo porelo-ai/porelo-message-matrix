@@ -10,31 +10,6 @@ final class RoomMembership {
 
     private RoomMembership() {}
 
-    /** Whether the login's account holds an invitation into the configured room. */
-    static boolean invited(final MatrixClient asLogin, final String configuredRoom) throws Failure {
-        final String roomId;
-        if (configuredRoom.startsWith("#")) {
-            final JsonNode found =
-                    asLogin.find(
-                            "/_matrix/client/v3/directory/room/"
-                                    + MatrixClient.segment(configuredRoom));
-            if (found == null) {
-                return false;
-            }
-            roomId = found.path("room_id").asText("");
-        } else {
-            roomId = configuredRoom;
-        }
-        final String filter =
-                "{\"room\":{\"timeline\":{\"limit\":0},\"state\":{\"types\":[]},"
-                        + "\"ephemeral\":{\"types\":[]},\"account_data\":{\"types\":[]}},"
-                        + "\"presence\":{\"types\":[]},\"account_data\":{\"types\":[]}}";
-        final JsonNode sync =
-                asLogin.get(
-                        "/_matrix/client/v3/sync?timeout=0&filter=" + MatrixClient.segment(filter));
-        return sync.path("rooms").path("invite").has(roomId);
-    }
-
     /**
      * A person another project's room already has keeps their account as it is: the administrator
      * invites it into this room, once, and the person accepts in their own client. No password is

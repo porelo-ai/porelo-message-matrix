@@ -1,15 +1,15 @@
 package org.fuin.porelo.message.matrix;
 
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.centralLogin;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.checkCentralRoom;
-import static org.fuin.porelo.message.matrix.CentralRoomPolicy.resolveCentralRoom;
+import static org.fuin.porelo.message.matrix.LoginRooms.checkRoom;
+import static org.fuin.porelo.message.matrix.LoginRooms.login;
+import static org.fuin.porelo.message.matrix.LoginRooms.resolveRoom;
 import static org.fuin.porelo.message.matrix.Place.client;
 import static org.fuin.porelo.message.matrix.PollPositions.forgetPosition;
 import static org.fuin.porelo.message.matrix.PollPositions.pollWait;
-import static org.fuin.porelo.message.matrix.ProjectAccounts.central;
 import static org.fuin.porelo.message.matrix.ProjectAccounts.derivedAccount;
 import static org.fuin.porelo.message.matrix.ProjectAccounts.displayName;
 import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
+import static org.fuin.porelo.message.matrix.ProjectAccounts.withLogin;
 import static org.fuin.porelo.message.matrix.RoomMembership.joinRoom;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -99,7 +99,7 @@ final class ConversationService {
                     "a conversation is kept on the machine's homeserver behind its gate, and the"
                             + " settings name another");
         }
-        final String login = centralLogin(request.login(), held, home);
+        final String login = login(request.login(), held);
         return switch (request) {
             case Setup setup -> setup(setup.conversation(), settings, login);
             case Enroll enroll -> enroll(enroll, settings, login);
@@ -119,7 +119,7 @@ final class ConversationService {
             final Conversation conversation, final Settings settings, final String login)
             throws Failure {
         final URI url = Objects.requireNonNull(settings.homeserver());
-        final MatrixClient nobody = client(url, "", settings);
+        final MatrixClient nobody = client(url, "");
         final MatrixClient asLogin = nobody.as(held.required(Config.ADMIN_TOKEN, NO_SECRETS));
         final String server = AdminRoom.server(loginId(nobody, asLogin, login));
         return new Reached(url, nobody, asLogin, server, conversation.alias(server));
@@ -129,14 +129,14 @@ final class ConversationService {
             final Conversation conversation, final Settings settings, final String login)
             throws Failure {
         final URI url = Objects.requireNonNull(settings.homeserver());
-        final MatrixClient nobody = client(url, "", settings);
+        final MatrixClient nobody = client(url, "");
         final String kept = held.machineSecret();
         final String secret = kept == null || kept.isBlank() ? Accounts.secret() : kept;
         final boolean first = !secret.equals(kept);
         final Accounts.Session own =
                 SetupService.loginAccount(nobody, login, secret, held.adminToken(), "");
-        final SetupService.CentralAccount account =
-                new SetupService.CentralAccount(own.accessToken(), secret, login);
+        final SetupService.LoginAccount account =
+                new SetupService.LoginAccount(own.accessToken(), secret, login);
         try {
             return admitted(conversation, settings, account, nobody, own);
         } catch (final Failure failure) {
@@ -156,7 +156,7 @@ final class ConversationService {
     private SetupService.Answer admitted(
             final Conversation conversation,
             final Settings settings,
-            final SetupService.CentralAccount account,
+            final SetupService.LoginAccount account,
             final MatrixClient nobody,
             final Accounts.Session own)
             throws Failure {
@@ -167,7 +167,7 @@ final class ConversationService {
         asLogin.post(
                 "/_matrix/client/v3/join/" + MatrixClient.segment(room),
                 MatrixClient.JSON.createObjectNode());
-        checkCentralRoom(asLogin, conversation.alias(AdminRoom.server(own.userId())), room, false);
+        checkRoom(asLogin, conversation.alias(AdminRoom.server(own.userId())), room);
         final Accounts.Session relay =
                 derivedAccount(
                         nobody,
@@ -180,7 +180,7 @@ final class ConversationService {
         SetupService.forgetAPositionFromRoomsLeft(held, home, nobody, relay);
         return new SetupService.Answer.Admitted(
                 account,
-                central(settings.environment(url, relay.accessToken()), account.login()),
+                withLogin(settings.environment(url, relay.accessToken()), account.login()),
                 room,
                 SetupService.reaches(url),
                 account.login());
@@ -254,7 +254,7 @@ final class ConversationService {
         joinRoom(at.asLogin(), room, account, at.nobody());
         // retire takes it out of the room and frees its name, so Porelo retires it when it stops.
         return new EnrollService.Answer(
-                central(settings.environment(at.url(), account.accessToken()), login),
+                withLogin(settings.environment(at.url(), account.accessToken()), login),
                 account.userId(),
                 true);
     }
@@ -265,7 +265,7 @@ final class ConversationService {
         EnrollService.refuseANameNoTask(conversation.project(), request.task());
         final String secret = held.required(Config.MACHINE_SECRET, NO_SECRETS);
         final Reached at = reached(conversation, settings, login);
-        final String room = resolveCentralRoom(at.asLogin(), at.alias());
+        final String room = resolveRoom(at.asLogin(), at.alias());
         final String localpart = request.task() + "." + login;
         if (Accounts.available(at.nobody(), localpart)) {
             return new RetireService.Answer();
@@ -320,8 +320,8 @@ final class ConversationService {
 
     /** The conversation's room, this login in it, while it has not ended. */
     private static String openRoom(final Reached at) throws Failure {
-        final String room = resolveCentralRoom(at.asLogin(), at.alias());
-        checkCentralRoom(at.asLogin(), at.alias(), room, false);
+        final String room = resolveRoom(at.asLogin(), at.alias());
+        checkRoom(at.asLogin(), at.alias(), room);
         if (at.asLogin().find(path(room) + "/state/" + Conversation.CLOSED) != null) {
             throw new Failure(Exit.CONFIG, at.alias() + " has ended, and is only read from now on");
         }
@@ -360,8 +360,8 @@ final class ConversationService {
             throws Failure {
         final String person = another(request.person(), login);
         final Reached at = reached(request.conversation(), settings, login);
-        final String room = resolveCentralRoom(at.asLogin(), at.alias());
-        checkCentralRoom(at.asLogin(), at.alias(), room, false);
+        final String room = resolveRoom(at.asLogin(), at.alias());
+        checkRoom(at.asLogin(), at.alias(), room);
         final List<String> removed =
                 KeepRoomService.takeOut(
                         at.asLogin(),

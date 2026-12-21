@@ -66,7 +66,7 @@ final class Expel {
             final Map<String, String> env, final Unit unit, final PrintStream err) throws Failure {
         if (!gated(env)) {
             final LocalHomeserver.Running local = LocalHomeserver.ensure(env, unit, err);
-            return new MatrixClient(new Config(local.url(), "", null, true));
+            return new MatrixClient(new Config(local.url(), ""));
         }
         return behindGate(env);
     }

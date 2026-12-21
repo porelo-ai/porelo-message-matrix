@@ -146,7 +146,7 @@ class ServicesTest {
                     "Place",
                     "OptionChecks",
                     "RoomMembership",
-                    "CentralRoomPolicy");
+                    "LoginRooms");
 
     /**
      * The files of the process a literal could name; ArchUnit keeps no string constants, so the

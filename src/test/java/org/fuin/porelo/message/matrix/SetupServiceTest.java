@@ -41,18 +41,6 @@ class SetupServiceTest {
         }
     }
 
-    private Map<String, String> centralAccount() {
-        final Map<String, String> env = new java.util.HashMap<>(account());
-        env.put(Config.MACHINE_SECRET, "machine-secret");
-        env.put(Config.ADMIN_TOKEN, "admin-token");
-        env.put("PORELO_MATRIX_LOGIN", "hosta");
-        return env;
-    }
-
-    private static String central(final String url) {
-        return "{\"homeserver\":\"" + url + "\",\"room\":\"!room:example.org\"}";
-    }
-
     /**
      * Harm guarded: a task started on a host while the gate's socket is down, or while its account
      * cannot open it, is made anyway and reports into no room; a 75 naming the socket and the cause
@@ -80,11 +68,13 @@ class SetupServiceTest {
             for (final java.nio.file.Path socket : List.of(down, closed)) {
                 final String reason =
                         reason(
-                                central("unix:" + socket),
+                                "{\"homeserver\":\"unix:" + socket + "\"}",
                                 env,
                                 "setup",
                                 "--project",
                                 "demo",
+                                "--conversation",
+                                "c",
                                 "--login",
                                 "hosta");
                 assertThat(reason)
@@ -102,11 +92,48 @@ class SetupServiceTest {
         }
     }
 
-    /** Harm guarded: a project's room is made on a homeserver the project may not reach. */
+    /** Harm guarded: a project's room is looked for in a room the settings name elsewhere. */
     @Test
-    @org.junit.jupiter.api.DisplayName("setup with a central room but no homeserver is refused")
+    @org.junit.jupiter.api.DisplayName("setup with a room in the settings is refused")
     void setupWithARoomButNoHomeserverIsRefused() {
         assertThat(reason("{\"room\":\"#p:example.org\"}", account(), "setup", "--project", "demo"))
                 .startsWith(Exit.CONFIG + " ");
+    }
+
+    /**
+     * Harm guarded: setup with no conversation sends the tokens Porelo kept from the machine's gate
+     * to the account's own homeserver, or starts it for them.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"http://gate.localhost:1", "unix:/run/gate-sample/client.sock"})
+    @org.junit.jupiter.api.DisplayName(
+            "setup with no conversation where the kept homeserver is the gate ends 78, starting nothing")
+    void setupOnAKeptGateNeedsAConversation(final String kept) {
+        final List<String> calls = new java.util.ArrayList<>();
+        final Unit recording =
+                (Unit)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                Unit.class.getClassLoader(),
+                                new Class<?>[] {Unit.class},
+                                (proxy, method, args) -> {
+                                    calls.add(method.getName());
+                                    throw new IllegalStateException("no unit is asked");
+                                });
+        final Map<String, String> env = new java.util.HashMap<>(account());
+        env.put(Config.HOMESERVER, kept);
+        env.put(Config.ADMIN_TOKEN, "admin-token");
+        String reason;
+        try {
+            LifecycleServices.out("{}", env, recording, "setup", "--project", "demo");
+            reason = "";
+        } catch (final Failure failure) {
+            reason = failure.exitCode() + " " + failure.getMessage();
+        } catch (final RuntimeException ex) {
+            reason = ex.toString();
+        }
+
+        assertThat(reason).startsWith(Exit.CONFIG + " ").contains("serves only a conversation");
+        assertThat(calls).as("no homeserver is looked at or started").isEmpty();
     }
 }

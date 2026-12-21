@@ -104,7 +104,15 @@ class SendTest {
     }
 
     @ParameterizedTest(name = "--to {0}")
-    @CsvSource({"#alias:matrix.test", "room:matrix.test", "!", "'!room with space'", "''"})
+    @CsvSource({
+        "#alias:matrix.test",
+        "room:matrix.test",
+        "!",
+        "'!room with space'",
+        "''",
+        "@bob:matrix.test",
+        "@t.bob:matrix.test"
+    })
     @DisplayName("an address that is not a room id is 64, and nothing reaches the homeserver")
     void notARoomId(final String to) {
         assertThat(send(message.toString(), signature.toString(), "--to", to))
@@ -159,39 +167,5 @@ class SendTest {
         assertThat(send(message.toString(), signature.toString(), "--to", id))
                 .as("%d bytes: %s", bytes, stderr())
                 .isEqualTo(exit);
-    }
-
-    /** Harm guarded: a question for the operator goes to another person's task or relay. */
-    @ParameterizedTest(name = "--to {0}")
-    @CsvSource({
-        "@t.bob:matrix.test",
-        "@porelo.bob:matrix.test",
-        "@porelo:matrix.test",
-        "@bob:other.test"
-    })
-    @DisplayName("on a central homeserver a direct chat goes only to a person's own account")
-    void centralDirectChatOnlyToAPerson(final String to) {
-        homeserver.answer(200, "{\"user_id\":\"@t.alice:matrix.test\"}");
-
-        final int exit =
-                send(
-                        Map.of(
-                                Config.HOMESERVER,
-                                homeserver.url(),
-                                Config.ACCESS_TOKEN,
-                                TOKEN,
-                                Config.LOGIN,
-                                "alice"),
-                        message.toString(),
-                        signature.toString(),
-                        "--to",
-                        to);
-
-        assertThat(exit).as("refused").isEqualTo(Exit.CONFIG);
-        assertThat(stderr()).as("why").contains(to);
-        assertThat(homeserver.requests())
-                .as("only whoami was asked, no chat opened and nothing sent")
-                .singleElement()
-                .satisfies(r -> assertThat(r.rawPath()).contains("whoami"));
     }
 }

@@ -186,33 +186,6 @@ class KeepRoomIT {
         return "@" + localpart + ":" + SERVER;
     }
 
-    private String settings(final String project) {
-        return "{\"homeserver\":\"unix:"
-                + listener.toUri().getRawPath()
-                + "\",\"room\":\"#porelo-"
-                + project
-                + ":"
-                + SERVER
-                + "\"}";
-    }
-
-    private Map<String, String> porelo() {
-        return new HashMap<>(Map.of("XDG_STATE_HOME", dir.resolve("porelo").toString()));
-    }
-
-    /** The person's Porelo: first setup of the project with whatever account it holds. */
-    private JsonNode setup(final Map<String, String> held, final String project) throws Exception {
-        final Transport.Result setup =
-                Transport.runWithInput(
-                        held, settings(project), "setup", "--project", project, "--login", login);
-        assertThat(setup.exit()).as("setup: %s", setup.err()).isZero();
-        final JsonNode answer = MatrixClient.JSON.readTree(setup.out());
-        answer.path("account")
-                .properties()
-                .forEach(e -> held.put(e.getKey(), e.getValue().asText()));
-        return answer;
-    }
-
     /**
      * Harm guarded: a person named is not let in without anybody's Porelo running, a person dropped
      * stays in with their tasks, the same person leaves another project's room with them, a kick
@@ -243,40 +216,13 @@ class KeepRoomIT {
                 .containsEntry(id("porelo.bob"), "invite")
                 .containsEntry(id("porelo"), "join");
 
-        final Map<String, String> held = porelo();
-        final JsonNode admitted = setup(held, "demo");
-        assertThat(admitted.path("admitted").asBoolean())
-                .as("a login invited before it existed joins with no further step")
-                .isTrue();
-        assertThat(admitted.path("conversation").asText())
-                .as("the host's room")
-                .isEqualTo(conversation);
         keep("other", login);
-        assertThat(setup(held, "other").path("admitted").asBoolean()).as("second room").isTrue();
-        final Map<String, String> lifecycle = new HashMap<>(held);
-        admitted.path("secrets")
-                .properties()
-                .forEach(e -> lifecycle.put(e.getKey(), e.getValue().asText()));
-        final Transport.Result enroll =
-                Transport.runWithInput(
-                        lifecycle,
-                        settings("demo"),
-                        "enroll",
-                        "--project",
-                        "demo",
-                        "--task",
-                        "porelo-demo-worker",
-                        "--login",
-                        login);
-        assertThat(enroll.exit()).as("enroll: %s", enroll.err()).isZero();
-        assertThat(room("demo"))
-                .as("the login's accounts by name")
-                .containsEntry(id("porelo." + login), "join")
-                .containsEntry(id("porelo-demo-worker." + login), "join");
-
-        final MatrixClient asPorelo = nobody.as(held.get(Config.ADMIN_TOKEN));
+        final MatrixClient person = signedIn();
+        person.post(
+                "/_matrix/client/v3/join/" + MatrixClient.segment(conversation),
+                MatrixClient.JSON.createObjectNode());
         assertThat(
-                        asPorelo.exchange(
+                        person.exchange(
                                         "POST",
                                         "/_matrix/client/v3/rooms/"
                                                 + MatrixClient.segment(conversation)
@@ -290,9 +236,8 @@ class KeepRoomIT {
 
         final JsonNode dropped = keep("demo", "bob");
         assertThat(texts(dropped.path("removed")))
-                .as("the dropped login's every account, its provisioning one first")
-                .startsWith(id("porelo." + login))
-                .contains(id("porelo-demo-worker." + login), id(login));
+                .as("the dropped login's every account")
+                .contains(id("porelo." + login), id(login));
         assertThat(room("demo").entrySet())
                 .as("nothing of the login is left in the room")
                 .noneMatch(
@@ -301,7 +246,7 @@ class KeepRoomIT {
                                         && KeepRoom.in(member.getValue()));
         assertThat(room("other"))
                 .as("still in the other project's room")
-                .containsEntry(id("porelo." + login), "join");
+                .containsEntry(id("porelo." + login), "invite");
         assertThat(texts(keep("demo", login + ",bob").path("invited")))
                 .as("a kick is no ban: named again, invited again")
                 .contains(id("porelo." + login));
@@ -324,12 +269,12 @@ class KeepRoomIT {
                                 .status())
                 .as("the conversation cannot be read, even by the administrator")
                 .isIn(403, 404);
-        assertThat(asPorelo.exchange("GET", "/_matrix/client/v3/account/whoami", null).status())
-                .as("the person's accounts still sign in")
+        assertThat(person.exchange("GET", "/_matrix/client/v3/account/whoami", null).status())
+                .as("the person's account still signs in")
                 .isEqualTo(200);
         assertThat(room("other"))
                 .as("another project's room is untouched")
-                .containsEntry(id("porelo." + login), "join");
+                .containsEntry(id("porelo." + login), "invite");
         final JsonNode second = answered("drop-room", "--project", "demo");
         assertThat(second.path("deleted").asBoolean()).as("nothing to do").isFalse();
 
@@ -338,9 +283,6 @@ class KeepRoomIT {
         assertThat(anew.path("conversation").asText())
                 .as("not the old one")
                 .isNotEqualTo(conversation);
-        assertThat(setup(held, "demo").path("conversation").asText())
-                .as("the same person joins it")
-                .isEqualTo(anew.path("conversation").asText());
     }
 
     /**
@@ -394,16 +336,30 @@ class KeepRoomIT {
         assertThat(asAPerson.exit()).as("a person's token: %s", asAPerson.err()).isEqualTo(78);
         assertThat(room("mine")).as("no room was made").isEmpty();
 
-        final Map<String, String> held = porelo();
-        final JsonNode admin = setup(held, "client");
-        assertThat(admin.path("admitted").asBoolean()).as("no room yet").isFalse();
+        final Map<String, String> held =
+                new HashMap<>(Map.of("XDG_STATE_HOME", dir.resolve("porelo").toString()));
+        final Transport.Result setup =
+                Transport.runWithInput(
+                        held,
+                        "{\"homeserver\":\"unix:" + listener.toUri().getRawPath() + "\"}",
+                        "setup",
+                        "--project",
+                        "client",
+                        "--conversation",
+                        "c",
+                        "--login",
+                        login);
+        assertThat(setup.exit()).as("setup: %s", setup.err()).isZero();
+        MatrixClient.JSON
+                .readTree(setup.out())
+                .path("account")
+                .properties()
+                .forEach(e -> held.put(e.getKey(), e.getValue().asText()));
         final MatrixClient throughGate =
                 new MatrixClient(
                         new Config(
                                 URI.create("unix:" + listener.toUri().getRawPath()),
-                                held.get(Config.ADMIN_TOKEN),
-                                null,
-                                true));
+                                held.get(Config.ADMIN_TOKEN)));
         assertThat(
                         throughGate
                                 .exchange(
@@ -494,11 +450,7 @@ class KeepRoomIT {
     private MatrixClient signedIn() throws Exception {
         final MatrixClient client =
                 new MatrixClient(
-                        new Config(
-                                URI.create("unix:" + listener.toUri().getRawPath()),
-                                "",
-                                null,
-                                true));
+                        new Config(URI.create("unix:" + listener.toUri().getRawPath()), ""));
         final Wire.Reply redirect =
                 client.rawExchange(
                         "GET",
@@ -541,58 +493,6 @@ class KeepRoomIT {
                 .asText();
     }
 
-    private Map<String, String> relayOf(final Map<String, String> held, final JsonNode setup) {
-        final Map<String, String> relay = new HashMap<>(held);
-        setup.path("secrets")
-                .properties()
-                .forEach(e -> relay.put(e.getKey(), e.getValue().asText()));
-        return relay;
-    }
-
-    /** The task's message sent, then the relay's poll read: what it handed over this time. */
-    private List<String> sentThenPolled(
-            final Map<String, String> relay, final String conversation, final String text)
-            throws Exception {
-        final Transport.Result enroll =
-                Transport.runWithInput(
-                        relay,
-                        settings("demo"),
-                        "enroll",
-                        "--project",
-                        "demo",
-                        "--task",
-                        "porelo-demo-worker",
-                        "--login",
-                        login);
-        assertThat(enroll.exit()).as("enroll: %s", enroll.err()).isZero();
-        final Map<String, String> task = new HashMap<>();
-        MatrixClient.JSON
-                .readTree(enroll.out())
-                .path("secrets")
-                .properties()
-                .forEach(e -> task.put(e.getKey(), e.getValue().asText()));
-        final Path message = Files.writeString(dir.resolve("m.json"), text);
-        final Path sig = Files.write(dir.resolve("m.json.sig"), new byte[] {1, 2, 3});
-        final Transport.Result sent =
-                Transport.run(
-                        task, "send", message.toString(), sig.toString(), "--to", conversation);
-        assertThat(sent.exit()).as("send: %s", sent.err()).isZero();
-        return polled(relay);
-    }
-
-    private List<String> polled(final Map<String, String> relay) throws Exception {
-        final Path inbound = Files.createTempDirectory(dir, "in");
-        final Transport.Result poll = Transport.run(relay, "poll", "--into", inbound.toString());
-        assertThat(poll.exit()).as("poll: %s", poll.err()).isZero();
-        final List<String> handed = new java.util.ArrayList<>();
-        try (var files = Files.list(inbound)) {
-            for (final Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
-                handed.add(Files.readString(file));
-            }
-        }
-        return handed;
-    }
-
     private void sayAsTheAdministrator(final String room, final String text) throws Exception {
         nobody.as(adminToken)
                 .put(
@@ -606,11 +506,10 @@ class KeepRoomIT {
                                 .put("body", text));
     }
 
-    /** What the account of this token reads of the room, or what stopped it. */
-    private String readBy(final String token, final String room) {
+    /** What this client's account reads of the room, or what stopped it. */
+    private static String readBy(final MatrixClient client, final String room) {
         try {
-            return nobody.as(token)
-                    .get(
+            return client.get(
                             "/_matrix/client/v3/rooms/"
                                     + MatrixClient.segment(room)
                                     + "/messages?dir=b&limit=50")
@@ -624,46 +523,18 @@ class KeepRoomIT {
     @Test
     @Timeout(240)
     void aMemberTakenOutReadsNothingSaidAfter() throws Exception {
-        final Map<String, String> held = porelo();
         final String room = keep("demo", login).path("conversation").asText();
-        final String token = relayOf(held, setup(held, "demo")).get(Config.ACCESS_TOKEN);
+        final MatrixClient person = signedIn();
+        person.post(
+                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                MatrixClient.JSON.createObjectNode());
         sayAsTheAdministrator(room, "said-while-in");
-        assertThat(readBy(token, room)).as("a member reads").contains("said-while-in");
+        assertThat(readBy(person, room)).as("a member reads").contains("said-while-in");
 
         final JsonNode out = keep("demo", "");
-        assertThat(texts(out.path("removed")))
-                .as("the answer names who went")
-                .contains(id("porelo." + login));
+        assertThat(texts(out.path("removed"))).as("the answer names who went").contains(id(login));
         sayAsTheAdministrator(room, "said-after-out");
-        final String after = readBy(token, room);
+        final String after = readBy(person, room);
         assertThat(after).as("what it reads now").doesNotContain("said-after-out");
-    }
-
-    /**
-     * Harm guarded: a relay's position taken in a room since deleted stops its poll for good, so a
-     * project put back on the host hears nothing until a person removes a file; or a setup in the
-     * same room forgets the position and hands the conversation over twice.
-     */
-    @Test
-    @Timeout(240)
-    void aRelayGoesOnInTheRoomItIsAdmittedToWithNoHand() throws Exception {
-        final Map<String, String> held = porelo();
-        final String first = keep("demo", login).path("conversation").asText();
-        final Map<String, String> relay = relayOf(held, setup(held, "demo"));
-        assertThat(sentThenPolled(relay, first, "{\"to\":\"one\"}"))
-                .as("the first room's message")
-                .containsExactly("{\"to\":\"one\"}");
-
-        keep("demo", "");
-        keep("demo", login);
-        final Map<String, String> back = relayOf(held, setup(held, "demo"));
-        assertThat(polled(back)).as("taken out and named again: nothing twice").isEmpty();
-
-        answered("drop-room", "--project", "demo");
-        final String second = keep("demo", login).path("conversation").asText();
-        final Map<String, String> anew = relayOf(held, setup(held, "demo"));
-        assertThat(sentThenPolled(anew, second, "{\"to\":\"two\"}"))
-                .as("the new room's message, with no file removed by hand")
-                .containsExactly("{\"to\":\"two\"}");
     }
 }

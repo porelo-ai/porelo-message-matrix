@@ -36,7 +36,7 @@ class MatrixClientOwnerTest {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(200, "{\"ok\":true}");
             final URI url = URI.create(homeserver.url().replace("127.0.0.1", "forward.localhost"));
-            final MatrixClient client = new MatrixClient(new Config(url, "syt_token", null, true));
+            final MatrixClient client = new MatrixClient(new Config(url, "syt_token"));
 
             assertThat(client.get("/_matrix/test").path("ok").asBoolean())
                     .as("the IPv4 loopback listener answers a localhost subdomain without DNS")
@@ -54,7 +54,7 @@ class MatrixClientOwnerTest {
         Files.write(tcp, List.of(HEAD, listening(8008, own + 1)), StandardCharsets.US_ASCII);
         final MatrixClient client =
                 new MatrixClient(
-                        new Config(URI.create("http://a.localhost:8008"), "syt_token", null, true),
+                        new Config(URI.create("http://a.localhost:8008"), "syt_token"),
                         List.of(tcp));
 
         assertThatThrownBy(() -> client.get("/_matrix/client/v3/account/whoami"))
@@ -82,7 +82,7 @@ class MatrixClientOwnerTest {
             Files.write(
                     tcp, List.of(HEAD, listening(url.getPort(), own)), StandardCharsets.US_ASCII);
             final MatrixClient client =
-                    new MatrixClient(new Config(url, "syt_token", null, true), List.of(tcp));
+                    new MatrixClient(new Config(url, "syt_token"), List.of(tcp));
             homeserver.answer(200, "{\"user_id\":\"@bob:matrix.test\"}");
             client.get("/_matrix/client/v3/account/whoami");
 
