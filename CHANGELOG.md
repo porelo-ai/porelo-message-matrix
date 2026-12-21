@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The gate's sign-in also goes back to a listener on the person's computer at `http://localhost:<port>` or
+  `http://127.0.0.1:<port>` on any port, so Matrix clients such as Nheko and FluffyChat sign in through it.
+- At each sign-in through the gate, it marks recovery and key storage off in the person's account data
+  (`io.element.recovery`, `m.key_backup`, `m.org.matrix.custom.backup_disabled`), so Element asks nothing about them
+  in a project's chat. A refusal of the homeserver ends that sign-in with its answer.
 - A project's conversations, such as its plans', each have a room and a relay of their own on the machine's homeserver
   behind its gate: `setup`, `enroll`, `retire`, `join`, `part` and `members` take `--conversation <name>`, and the new
   verb `close` ends one, its room kept to read. The gate makes and closes the room for the login it reads from the

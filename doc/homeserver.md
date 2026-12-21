@@ -84,10 +84,11 @@ login on the host.
 
 1. Forward a local port to the host's socket:
    `ssh -N -L 8008:/run/porelo-matrix/client.sock <login>@<host>`.
-2. In your Matrix client, use `http://localhost:8008` as the homeserver.
+2. In your Matrix client, use `http://127.0.0.1:8008` as the homeserver.
 3. Sign in with "Your login on this host".
 
-Element Desktop works this way. A client that receives its sign-in on a local port it opens itself is refused.
+Element Desktop works this way, and so do clients such as Nheko and FluffyChat, which receive the sign-in on a local
+port they open themselves.
 
 ## You want to read along on your own machine
 
@@ -95,5 +96,19 @@ When Porelo's installation on your own machine runs the Matrix feature, it gives
 reaches the homeserver as you.
 
 1. Read the port from `/etc/porelo-host/local.json` (`matrix_port`).
-2. In your Matrix client, use `http://localhost:<port>` as the homeserver.
+2. In your Matrix client, use `http://127.0.0.1:<port>` as the homeserver.
 3. Sign in with "Your login on this host".
+
+## What the gate does at a sign-in
+
+- **The sign-in goes back to Element Desktop, to the gate's own page, or to a listener on your computer.** The last
+  is `http://localhost:<port>` or `http://127.0.0.1:<port>` on any port, where Nheko, FluffyChat and other clients
+  receive it. The accepted risk: a program listening on your computer could receive a login token if it lures you
+  into a sign-in. That includes a web page served from another port of this computer, such as another service's web
+  page reached through the same forward, if a link you open sends you to the gate's sign-in.
+- **The gate marks recovery and key storage off in your account at each sign-in through it.** It sets
+  `io.element.recovery` `{"enabled":false}`, `m.key_backup` `{"enabled":false}` and
+  `m.org.matrix.custom.backup_disabled` `{"disabled":true}`, so Element asks nothing about recovery or key backup in
+  a project's chat, whose rooms are not encrypted. The first sign-in is the first moment any client holds the
+  account, so a new account is marked before a client reads it. Other clients such as Nheko and FluffyChat ignore
+  these marks and still ask once about keys; that question can be passed.

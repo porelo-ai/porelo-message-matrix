@@ -88,8 +88,10 @@ final class GateRules {
 
     /**
      * A target that gets the person's login token: Element Desktop's own callback, which is its
-     * page's {@code vector://vector} address under the scheme {@code element}, or a page at the
-     * forward the request came in on. Any other site may be one a page the person opened named.
+     * page's {@code vector://vector} address under the scheme {@code element}, a page at the
+     * forward the request came in on, or a listener on the person's own computer at {@code
+     * localhost} or {@code 127.0.0.1} on any port, where Matrix clients such as Nheko and
+     * FluffyChat take their sign-in. Any other site may be one a page the person opened named.
      */
     static boolean redirectAllowed(final String url, final String host) {
         try {
@@ -114,8 +116,8 @@ final class GateRules {
                             : scheme.equals("http")
                                     && uri.getHost() != null
                                     && uri.getPort() <= 65535
-                                    && host.equalsIgnoreCase(authority)
-                                    && hostAllowed(host);
+                                    && (host.equalsIgnoreCase(authority) && hostAllowed(host)
+                                            || localListener(uri));
             if (!ownClient || !onePath) {
                 return false;
             }
@@ -126,6 +128,18 @@ final class GateRules {
         } catch (final java.io.IOException ex) {
             return false;
         }
+    }
+
+    /**
+     * A client's own listener on the person's computer: {@code localhost} or {@code 127.0.0.1}, on
+     * a port of its choosing, with no user part that could name another host.
+     */
+    private static boolean localListener(final URI uri) {
+        final String name = uri.getHost();
+        return uri.getRawUserInfo() == null
+                && uri.getPort() != 0
+                && name != null
+                && (name.equalsIgnoreCase("localhost") || name.equals("127.0.0.1"));
     }
 
     /**

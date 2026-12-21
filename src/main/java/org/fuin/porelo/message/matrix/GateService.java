@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -402,12 +403,89 @@ final class GateService {
                 backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
                 return forbidden();
             }
+            final GateResponse refused = marked(token, "@" + login + ":" + admin.server());
+            if (refused != null) {
+                return refused;
+            }
             final ObjectNode answer =
                     session(((ObjectNode) identity.json()).deepCopy().put("access_token", token));
             answer.put("home_server", admin.server());
             return new GateResponse(200, answer);
         }
         return GateResponse.error(400, "M_UNKNOWN");
+    }
+
+    /**
+     * The person's session {@code token} with recovery and key storage marked off, or the
+     * homeserver's refusal; a session whose marks failed is ended, so nobody holds it unmarked.
+     */
+    private @Nullable GateResponse marked(final String token, final String id)
+            throws IOException, Failure {
+        final GateResponse refused;
+        if (token.isEmpty()) {
+            throw new IOException("homeserver answered a session without a token");
+        }
+        try {
+            refused = recoveryOff(token, id);
+        } catch (final IOException | Failure | RuntimeException ex) {
+            try {
+                end(token);
+            } catch (final IOException | Failure | RuntimeException again) {
+                ex.addSuppressed(again);
+            }
+            throw ex;
+        }
+        if (refused != null) {
+            end(token);
+        }
+        return refused;
+    }
+
+    /** Ends a session the person was never given; one the homeserver keeps fails the sign-in. */
+    private void end(final String token) throws IOException, Failure {
+        final GateResponse ended =
+                backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
+        if (ended.status() != 200) {
+            throw new IOException(
+                    "homeserver kept a session the gate ended: "
+                            + ended.status()
+                            + " "
+                            + ended.json());
+        }
+    }
+
+    /**
+     * Marks recovery and key storage off in the account {@code id}, as the account itself with
+     * {@code token}, so Element asks nothing about them in a room nobody encrypts: the homeserver's
+     * refusal, or null once every mark stands.
+     */
+    private @Nullable GateResponse recoveryOff(final String token, final String id)
+            throws IOException, Failure {
+        final List<Map.Entry<String, ObjectNode>> marks =
+                List.of(
+                        Map.entry(
+                                "io.element.recovery",
+                                JSON.createObjectNode().put("enabled", false)),
+                        Map.entry("m.key_backup", JSON.createObjectNode().put("enabled", false)),
+                        Map.entry(
+                                "m.org.matrix.custom.backup_disabled",
+                                JSON.createObjectNode().put("disabled", true)));
+        for (final Map.Entry<String, ObjectNode> mark : marks) {
+            final GateResponse written =
+                    backend.exchange(
+                            token,
+                            "PUT",
+                            CLIENT
+                                    + "v3/user/"
+                                    + MatrixClient.segment(id)
+                                    + "/account_data/"
+                                    + MatrixClient.segment(mark.getKey()),
+                            mark.getValue());
+            if (written.status() != 200) {
+                return written;
+            }
+        }
+        return null;
     }
 
     private GateResponse checkedLogin(final GateResponse response) throws IOException, Failure {
@@ -422,6 +500,14 @@ final class GateService {
                 backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
             }
             return forbidden();
+        }
+        // The person's own account is marked at every sign-in; a task's is the transport's alone.
+        final String id = body.path("user_id").asText("");
+        if (GateRules.localpart(id).equals(login)) {
+            final GateResponse refused = marked(body.path("access_token").asText(""), id);
+            if (refused != null) {
+                return refused;
+            }
         }
         return response;
     }

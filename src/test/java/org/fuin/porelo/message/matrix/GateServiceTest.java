@@ -49,6 +49,14 @@ class GateServiceTest {
     private int asked;
     private String lastAnswer = "";
 
+    /** What the person's account data was set to through the gate, by path, with whose token. */
+    private final Map<String, String> accountData = new java.util.LinkedHashMap<>();
+
+    private final List<String> accountDataTokens = new ArrayList<>();
+    private int accountDataStatus = 200;
+    private boolean accountDataUnreachable;
+    private int logoutStatus = 200;
+
     /** As a real administrator's API words a failure: what the caller must not read. */
     private static GateResponse adminFailure(final int status) {
         return new GateResponse(
@@ -81,8 +89,25 @@ class GateServiceTest {
                                     final String token,
                                     final String method,
                                     final String path,
-                                    final @Nullable JsonNode body) {
+                                    final @Nullable JsonNode body)
+                                    throws IOException {
                                 calls.add(path);
+                                if (path.endsWith("/v3/logout") && logoutStatus != 200) {
+                                    return GateResponse.error(logoutStatus, "M_UNKNOWN");
+                                }
+                                if (method.equals("PUT") && path.contains("/account_data/")) {
+                                    if (accountDataUnreachable) {
+                                        throw new IOException("the homeserver went away");
+                                    }
+                                    if (accountDataStatus != 200) {
+                                        return GateResponse.error(
+                                                accountDataStatus, "M_LIMIT_EXCEEDED");
+                                    }
+                                    accountData.put(path, String.valueOf(body));
+                                    accountDataTokens.add(token);
+                                    return new GateResponse(
+                                            200, MatrixClient.JSON.createObjectNode());
+                                }
                                 if (path.endsWith("whoami")) {
                                     return new GateResponse(
                                             token.equals(adminToken) ? 200 : identityStatus,
@@ -569,18 +594,22 @@ class GateServiceTest {
     }
 
     /**
-     * Harm guarded: a page on another local port or name, or one that fetches instead of
-     * navigating, receives or reads the person's login token.
+     * Harm guarded: a page on another local name, or one that fetches instead of navigating,
+     * receives or reads the person's login token; or a client's own listener gets none.
      */
     @Test
-    void ssoAnswersOnlyANavigationBackToTheForwardItCameIn() throws Exception {
+    void ssoAnswersOnlyANavigationBackToTheForwardOrAListenerOnThePersonsComputer()
+            throws Exception {
         final String forward = "walk.localhost:8448";
         assertThat(sso("http://walk.localhost:8448/callback", forward, ""))
                 .as("a page at the forward the request came in on")
                 .isEqualTo(302);
+        assertThat(sso("http://127.0.0.1:3001/login", forward, ""))
+                .as("a client's listener on the person's computer")
+                .isEqualTo(302);
         for (final String elsewhere :
                 List.of(
-                        "http://localhost/callback",
+                        "http://other.localhost:8448/callback",
                         "http://walk.localhost:9999/callback",
                         "https://walk.localhost:8448/callback")) {
             assertThat(sso(elsewhere, forward, ""))
@@ -719,6 +748,149 @@ class GateServiceTest {
                 .as("no replay")
                 .isEqualTo(403);
         assertThat(calls).as("replay makes no upstream call").isEmpty();
+    }
+
+    /**
+     * Harm guarded: Element stops the person in a plan's chat with questions about recovery and key
+     * storage, or a sign-in goes on with the marks missing and nobody told.
+     */
+    @Test
+    void aTokenSignInMarksRecoveryAndKeyStorageOffAsThePerson() throws Exception {
+        assertThat(request("POST", "/_matrix/client/v3/login", "", ssoCredentials()))
+                .as("sign-in with the gate's token")
+                .isEqualTo(200);
+        final String user = "/_matrix/client/v3/user/%40alice%3Aexample.org/account_data/";
+        assertThat(accountData)
+                .as("the person's own account data, each mark off")
+                .containsExactlyInAnyOrderEntriesOf(
+                        Map.of(
+                                user + "io.element.recovery", "{\"enabled\":false}",
+                                user + "m.key_backup", "{\"enabled\":false}",
+                                user + "m.org.matrix.custom.backup_disabled",
+                                        "{\"disabled\":true}"));
+        assertThat(accountDataTokens)
+                .as("written as the person, never as the administrator")
+                .containsOnly(sessionToken);
+
+        accountData.clear();
+        assertThat(request("POST", "/_matrix/client/v3/login", "", ssoCredentials()))
+                .as("a second sign-in of the same account")
+                .isEqualTo(200);
+        assertThat(accountData).as("marked again on each sign-in").hasSize(3);
+    }
+
+    /**
+     * Harm guarded: a sign-in whose marks the homeserver refused hands out a session anyway, or
+     * leaves the session it was issued open with nobody holding it.
+     */
+    @Test
+    void aRefusedMarkEndsTheSessionAndPassesTheHomeserversAnswer() throws Exception {
+        accountDataStatus = 429;
+        calls.clear();
+        assertThat(request("POST", "/_matrix/client/v3/login", "", ssoCredentials()))
+                .as("the homeserver's refusal")
+                .isEqualTo(429);
+        assertThat(lastAnswer)
+                .as("the homeserver's own words, and no session")
+                .contains("M_LIMIT_EXCEEDED")
+                .doesNotContain(sessionToken);
+        assertThat(calls).as("the issued session ended").contains("/_matrix/client/v3/logout");
+    }
+
+    /**
+     * Harm guarded: a sign-in whose marks could not be written because the homeserver went away
+     * leaves the session it was issued open, with nobody holding it.
+     */
+    @Test
+    void aMarkThatCannotBeWrittenEndsTheSessionAndFailsTheSignIn() throws Exception {
+        final String credentials = ssoCredentials();
+        accountDataUnreachable = true;
+        calls.clear();
+        assertThatThrownBy(() -> request("POST", "/_matrix/client/v3/login", "", credentials))
+                .as("the sign-in fails loud")
+                .hasMessageContaining("the homeserver went away");
+        assertThat(calls).as("the issued session ended").contains("/_matrix/client/v3/logout");
+    }
+
+    /**
+     * Harm guarded: a refused sign-in leaves its session open on the homeserver while the gate says
+     * nothing about it.
+     */
+    @Test
+    void aSessionTheHomeserverWillNotEndFailsTheSignInLoud() throws Exception {
+        final String credentials = ssoCredentials();
+        accountDataStatus = 429;
+        logoutStatus = 500;
+        assertThatThrownBy(() -> request("POST", "/_matrix/client/v3/login", "", credentials))
+                .as("the sign-in fails loud, naming what the homeserver answered")
+                .hasMessageContaining("homeserver kept a session the gate ended: 500");
+    }
+
+    /**
+     * Harm guarded: the person's own account, signed in or made with a password through the gate,
+     * meets Element's questions about recovery and key storage; or a task's account is changed.
+     */
+    @Test
+    void aPasswordSignInOrRegistrationOfThePersonsOwnAccountIsMarkedToo() throws Exception {
+        final String password =
+                "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\","
+                        + "\"user\":\"%s\"},\"password\":\"fixture\"}";
+        assertThat(request("POST", "/_matrix/client/v3/login", "", password.formatted("alice")))
+                .as("the person's password sign-in")
+                .isEqualTo(200);
+        assertThat(accountData).as("the person's account marked").hasSize(3);
+
+        accountData.clear();
+        identity = "@porelo.alice:example.org";
+        assertThat(
+                        request(
+                                "POST",
+                                "/_matrix/client/v3/login",
+                                "",
+                                password.formatted("porelo.alice")))
+                .as("the person's Porelo signs in")
+                .isEqualTo(200);
+        assertThat(accountData).as("a task's or Porelo's account left as it is").isEmpty();
+
+        identity = "@alice:example.org";
+        assertThat(
+                        request(
+                                "POST",
+                                "/_matrix/client/v3/register",
+                                "",
+                                "{\"username\":\"alice\",\"password\":\"fixture\","
+                                        + "\"auth\":{\"type\":\"m.login.dummy\"}}"))
+                .as("the person registers their own account")
+                .isEqualTo(200);
+        assertThat(accountData).as("the new account marked").hasSize(3);
+    }
+
+    /** Signs in through the gate's SSO and gives the token login's body. */
+    private String ssoCredentials() throws Exception {
+        assertThat(
+                        request(
+                                "GET",
+                                "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
+                                        + MatrixClient.segment("element://vector/webapp/"),
+                                "",
+                                ""))
+                .as("SSO redirect")
+                .isEqualTo(302);
+        final String location =
+                lastAnswer
+                        .lines()
+                        .filter(line -> line.startsWith("Location: "))
+                        .findFirst()
+                        .orElseThrow()
+                        .substring(10);
+        return MatrixClient.JSON
+                .createObjectNode()
+                .put("type", "m.login.token")
+                .put(
+                        "token",
+                        GateRequest.query(java.net.URI.create(location).getRawQuery())
+                                .get("loginToken"))
+                .toString();
     }
 
     /** Harm guarded: token validation failure falls through to a protected homeserver request. */

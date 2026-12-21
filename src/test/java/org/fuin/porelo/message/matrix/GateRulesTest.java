@@ -204,7 +204,6 @@ class GateRulesTest {
                         "io.element.desktop://vector/webapp/",
                         "http://walk.localhost:9999/",
                         "http://other.localhost:8448/",
-                        "http://127.0.0.1:8448/",
                         "http://walk.localhost:8448.example.org/",
                         "https://walk.localhost:8448/",
                         "http://walk.localhost:8448//evil.example/",
@@ -220,6 +219,45 @@ class GateRulesTest {
         assertThat(GateRules.redirectAllowed("http://.localhost/", ".localhost"))
                 .as("an authority that names no host")
                 .isFalse();
+    }
+
+    /**
+     * Harm guarded: a Matrix client of the person's choice, which takes its sign-in on a listener
+     * of its own on the person's computer, cannot sign in; or a site elsewhere passes as one.
+     */
+    @Test
+    void aLoginTokenGoesToAClientsListenerOnThePersonsComputer() {
+        final String forward = "127.0.0.1:8448";
+        for (final String url :
+                List.of(
+                        "http://localhost:41237/sso",
+                        "http://localhost:3001/login",
+                        "http://127.0.0.1:3001/login?state=x",
+                        "http://LOCALHOST:65535/",
+                        "http://localhost/")) {
+            assertThat(GateRules.redirectAllowed(url, forward))
+                    .as("a listener on the person's computer %s", url)
+                    .isTrue();
+        }
+        for (final String url :
+                List.of(
+                        "https://localhost:3001/login",
+                        "http://localhost.example.org:3001/login",
+                        "http://localhost:3001@example.org/login",
+                        "http://example.org#@localhost:3001/login",
+                        "http://evil@localhost:3001/login",
+                        "http://127.0.0.2:3001/login",
+                        "http://[::1]:3001/login",
+                        "http://0.0.0.0:3001/login",
+                        "http://localhost:0/login",
+                        "http://localhost:65536/login",
+                        "http://localhost:3001//example.org/",
+                        "http://localhost:3001/login?loginToken=old",
+                        "http://other.localhost:3001/login")) {
+            assertThat(GateRules.redirectAllowed(url, forward))
+                    .as("no listener of the person's own %s", url)
+                    .isFalse();
+        }
     }
 
     /**
@@ -247,7 +285,6 @@ class GateRulesTest {
                 List.of(
                         "https://example.org/#/room/#element://vector/webapp/",
                         "http://example.org#@127.0.0.1:8448/#/room/#a:b",
-                        "http://127.0.0.1:9999/#/room/#a:b",
                         "https://127.0.0.1:8448/#/room/#a:b",
                         "io.element.desktop://vector/webapp/#/room/#a:b",
                         "element://evil.example/webapp/#/room/#a:b",
