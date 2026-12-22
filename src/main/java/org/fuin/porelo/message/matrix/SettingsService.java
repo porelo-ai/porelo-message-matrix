@@ -52,7 +52,7 @@ final class SettingsService {
          * installation's homeserver behind its gate, else null.
          */
         @Nullable String feature() {
-            return ("unix:" + Describe.CLIENT_SOCKET).equals(instance) ? "matrix" : null;
+            return ServerInstance.OWN.equals(instance) ? "matrix" : null;
         }
 
         Answer(final List<String> refused, final List<String> warnings) {

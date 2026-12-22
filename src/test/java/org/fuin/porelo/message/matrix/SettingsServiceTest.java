@@ -90,7 +90,8 @@ class SettingsServiceTest {
         "http://Host-A.localhost, http://host-a.localhost:80/",
         "http://host-a.localhost:80/, http://host-a.localhost:80/",
         "http://host-a.localhost:8008, http://host-a.localhost:8008/",
-        "unix:/run/porelo-matrix/client.sock, unix:/run/porelo-matrix/client.sock"
+        "unix:/run/porelo-matrix/client.sock, own",
+        "unix:/run/other/client.sock, unix:/run/other/client.sock"
     })
     @DisplayName("Every accepted homeserver names its server, one value for one server")
     void everyAcceptedHomeserverNamesItsServer(final String homeserver, final String instance) {
@@ -102,15 +103,14 @@ class SettingsServiceTest {
     }
 
     /**
-     * Harm guarded: settings with no homeserver are kept apart from the machine's gate they reach,
-     * so Porelo keeps two accounts for one server, or a refused draft is given an account at all.
+     * Harm guarded: Porelo finds an account's secrets by this value, so another name for the
+     * machine's homeserver leaves every account kept under {@code own} refused by it; or a refused
+     * draft is given an account at all.
      */
     @Test
-    @DisplayName("No homeserver named is the machine's gate, and a refused draft has none")
+    @DisplayName("The machine's homeserver keeps the name own, and a refused draft has none")
     void noHomeserverNamedIsTheMachinesGate() {
-        assertThat(check("{}", false).instance())
-                .as("no homeserver named")
-                .isEqualTo("unix:/run/porelo-matrix/client.sock");
+        assertThat(check("{}", false).instance()).as("no homeserver named").isEqualTo("own");
         assertThat(check("{}", true).instance())
                 .as("an offline project, which the gate's socket does not serve")
                 .isNull();

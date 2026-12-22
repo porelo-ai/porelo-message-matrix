@@ -96,13 +96,15 @@ project, which the contract does not have.
 - With `--loopback-only`, a homeserver that is not loopback, the socket that no `homeserver` means among them, is one
   of the findings.
 - `instance` is printed where nothing is refused:
-  - `unix:/run/porelo-matrix/client.sock` where the settings name no homeserver: this machine's, behind its gate.
-  - `unix:<path>` for a gate socket the settings name.
+  - `own` for this machine's homeserver behind its gate, where the settings name no homeserver or its socket
+    `/run/porelo-matrix/client.sock`. Porelo finds an account's secrets by this name, so it never changes: under
+    another one the homeserver refuses every account that already has a conversation.
+  - `unix:<path>` for another gate socket the settings name.
   - `http://<name>.localhost:<port>/` for a gate under `.localhost`, the name in lower case and port 80 written out
     where none is named, so one gate spelled two ways gives one value.
   - A value over 128 characters is given as `sha256:` and the hex digest of that form.
-- `feature` is `matrix` where `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, and
-  absent for every other draft. porelod holds that feature while it polls or enrolls in a conversation there.
+- `feature` is `matrix` where `instance` is `own`, and absent for every other draft. porelod holds that feature while it polls or
+  enrolls in a conversation there.
 
 ### A conversation
 

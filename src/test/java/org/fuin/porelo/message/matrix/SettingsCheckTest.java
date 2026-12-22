@@ -152,8 +152,7 @@ class SettingsCheckTest {
 
         assertThat(texts(answer.path("refused"))).isEmpty();
         assertThat(texts(answer.path("warnings"))).isEmpty();
-        assertThat(answer.path("instance").asText())
-                .isEqualTo("unix:/run/porelo-matrix/client.sock");
+        assertThat(answer.path("instance").asText()).isEqualTo("own");
     }
 
     /**
@@ -208,7 +207,7 @@ class SettingsCheckTest {
         assertThat(gate.path("instance").asText()).isEqualTo("http://host-a.localhost:8008/");
         assertThat(own.path("instance").asText())
                 .as("no homeserver named is this machine's, behind its gate")
-                .isEqualTo("unix:/run/porelo-matrix/client.sock");
+                .isEqualTo("own");
         assertThat(own.path("feature").asText())
                 .as("porelod holds the installation's feature for its homeserver")
                 .isEqualTo("matrix");

@@ -48,8 +48,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `/run/porelo-matrix/client.sock`, ending with 78 where it is missing, and ask the vault for the entry's token with
   `protocol=http` and `host=localhost`. A room position is kept per homeserver address, so one kept for a loopback
   port is not used: the first read through the socket starts a new one.
-- `settings` answers `instance` `unix:/run/porelo-matrix/client.sock` for settings that name no homeserver, the
-  machine's behind its gate.
+- `settings` answers `instance` `own` for the machine's homeserver behind its gate, whether the settings name no
+  homeserver or its socket `/run/porelo-matrix/client.sock`, so an account that already has a conversation there keeps
+  its secrets. An account whose first conversation was set up by a snapshot that answered the socket's address is
+  refused with `exists on … with another password`: Porelo no longer finds its secrets, and the person returns under a
+  new login once the host has expelled the old one.
 - `clear --project` takes this login's relays and tasks out of the project's conversations, on the homeserver the
   settings name or else the gate `setup` kept; it deletes no room and deactivates no account of the project.
 - `restore` alone has the homeserver's holder hold before it changes anything, and count again after.
@@ -137,7 +140,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answers `lent` or `person`. `describe` lends no registration token to `setup` and `enroll`.
 - The homeserver of a person's own account: no verb for a project starts, makes or clears a homeserver, and every
   conversation is on the machine's homeserver behind its gate. `clear` without `--project`, which removed the
-  account's own homeserver, ends with 64; `settings` never answers `instance` `own`.
+  account's own homeserver, ends with 64.
 - A project's room `#porelo-<project>`: `setup`, `enroll`, `retire`, `join`, `part` and `members` need
   `--conversation` and end with 64 without it. `join` takes no `--reset` (64), and `part` answers no `kept`.
 - A `poll` on the gate whose secrets name no login ends with 78.

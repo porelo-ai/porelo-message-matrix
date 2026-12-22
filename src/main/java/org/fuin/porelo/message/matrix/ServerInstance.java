@@ -11,13 +11,20 @@ import org.jspecify.annotations.Nullable;
 /**
  * The server a project's accepted settings point at, which Porelo keeps a provisioning account per:
  * one value for one server, however its address is spelled, and a different one for another server,
- * so no setup is handed another server's account. Settings that name no homeserver point at this
- * machine's, behind its gate, {@code unix:} and its client socket; a Unix socket is {@code
- * unix:<path>}; a gate under {@code .localhost} is {@code http://<host>:<port><path>} with the host
- * in lower case and port 80 written out where none is named. A value over 128 characters is named
- * by {@code sha256:} and the hex digest of that form, so Porelo can keep it under a short name.
+ * so no setup is handed another server's account. This machine's homeserver behind its gate is
+ * {@code own}, whether the settings name no homeserver or its client socket; another Unix socket is
+ * {@code unix:<path>}; a gate under {@code .localhost} is {@code http://<host>:<port><path>} with
+ * the host in lower case and port 80 written out where none is named. A value over 128 characters
+ * is named by {@code sha256:} and the hex digest of that form, so Porelo can keep it under a short
+ * name.
  */
 final class ServerInstance {
+
+    /**
+     * This machine's homeserver behind its gate. Porelo finds an account's secrets by this name, so
+     * another one would lock every account kept under it out of the homeserver.
+     */
+    static final String OWN = "own";
 
     /** The longest value Porelo takes. */
     private static final int MAX_LENGTH = 128;
@@ -34,11 +41,13 @@ final class ServerInstance {
      * @return The server's value, 1 to 128 characters with no control character.
      */
     static String of(final @Nullable URI homeserver) {
-        final String spelled =
-                spelled(
-                        homeserver == null
-                                ? URI.create("unix:" + Describe.CLIENT_SOCKET)
-                                : homeserver);
+        if (homeserver == null) {
+            return OWN;
+        }
+        final String spelled = spelled(homeserver);
+        if (spelled.equals("unix:" + Describe.CLIENT_SOCKET)) {
+            return OWN;
+        }
         return spelled.length() <= MAX_LENGTH && printable(spelled) ? spelled : digest(spelled);
     }
 
