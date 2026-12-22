@@ -430,7 +430,7 @@ What this transport answers in the contract's members:
   - `.sender` is the account that sent it, as the homeserver says.
   - Each file is whole.
 - With `--persons`, writes a person's text in the room too, as `<time>--matrix-person-<uuid>.json`, no `.sig`.
-- `--wait` takes at most 30 s; more is 64.
+- `--wait` holds the sync for at most 30 s: a larger number is taken and held for 30 s.
 - With `--wait`, an answer with nothing in it, such as a read receipt the homeserver woke for, does not end the wait.
 - An event the polling account sent itself is there only to answer a person for Porelo.
 - Anything else is skipped and named on stderr.

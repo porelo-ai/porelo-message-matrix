@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * {@code poll}'s entry point: its calling shape and where it keeps its state. What it delivers is
@@ -92,7 +95,6 @@ class PollTest {
                 new String[][] {
                     {"--wait"},
                     {"--wait", "0"},
-                    {"--wait", "31"},
                     {"--wait", "x"},
                     {"--direct"},
                     {"--persons", "--direct"},
@@ -107,6 +109,21 @@ class PollTest {
             assertThat(poll(env(), args)).as(String.join(" ", wrong)).isEqualTo(Exit.USAGE);
         }
         assertThat(homeserver.requests()).isEmpty();
+    }
+
+    /**
+     * Harm guarded: Porelo waits longer where its limits are widened, and a poll refused for that
+     * brings no message in any more.
+     */
+    @ParameterizedTest
+    @CsvSource({"1,1", "30,30", "31,30", "60,30", "3000,30", "99999999999,30"})
+    @DisplayName("Every whole number of seconds is taken, and the homeserver holds 30 at most")
+    void aLongerWaitIsHeldForThirtySeconds(final String asked, final int held) throws Failure {
+        assertThat(
+                        Poll.request(List.of("--into", inbound.toString(), "--wait", asked), false)
+                                .waitSeconds())
+                .as("seconds held when asked for %s", asked)
+                .isEqualTo(held);
     }
 
     /**

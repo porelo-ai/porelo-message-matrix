@@ -269,6 +269,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `poll --wait` takes every whole number of seconds from 1 and holds the homeserver's answer open for at most 30. Before,
+  a number above 30 was refused with 64, so with Porelo's time factor `services` above 1.0 no waiting poll brought a
+  message in.
 - `join` answers in the form Porelo reads: `where` with `homeserver`, `loopback` as a boolean and, on the loopback, `port`
   as a number, 80 where the address names none; beside it `user`, `room` and `shown`. Before, it answered `login` and
   `invited`, so Porelo let the person in but neither listed them nor said what to do.

@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import java.io.PrintStream;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -49,10 +50,7 @@ final class Poll {
         // so a Porelo that does not know such files never finds one in its inbound.
         // --wait <seconds>: the homeserver holds the sync open until something arrives, so it is
         // handed over at once rather than at the next poll.
-        final String usage =
-                "usage: poll --into <inbound> [--persons] [--wait <seconds, at most "
-                        + PollService.MAX_WAIT_SECONDS
-                        + ">]";
+        final String usage = "usage: poll --into <inbound> [--persons] [--wait <seconds>]";
         boolean persons = false;
         int wait = 0;
         if (args.size() < 2 || !"--into".equals(args.get(0))) {
@@ -65,9 +63,8 @@ final class Poll {
             } else if (wait == 0
                     && "--wait".equals(arg)
                     && i + 1 < args.size()
-                    && args.get(i + 1).matches("[1-9][0-9]?")
-                    && Integer.parseInt(args.get(i + 1)) <= PollService.MAX_WAIT_SECONDS) {
-                wait = Integer.parseInt(args.get(++i));
+                    && args.get(i + 1).matches("[1-9][0-9]*")) {
+                wait = held(args.get(++i));
             } else {
                 throw new Failure(Exit.USAGE, usage);
             }
@@ -81,5 +78,15 @@ final class Poll {
                 persons ? PollService.Mode.PERSONS : PollService.Mode.ROOM,
                 wait,
                 ofALogin);
+    }
+
+    /**
+     * How long the homeserver holds the sync for a wait of {@code seconds}: never past what each
+     * limit that outlasts a held sync is set for.
+     */
+    private static int held(final String seconds) {
+        return new BigInteger(seconds)
+                .min(BigInteger.valueOf(PollService.MAX_WAIT_SECONDS))
+                .intValueExact();
     }
 }
