@@ -431,8 +431,7 @@ absolute directory and prints one JSON object.
   - `confirms: read`.
   - `max_bytes: 10240`.
   - `shown: true`, `persons: true`, `waits: true`, `mention: true`, `display: true`,
-    `conversations: true`: `setup` to `members` need `--conversation`, and there is `close`, which no
-    list of functions names.
+    `conversations: true`: `setup` to `members` need `--conversation`, and `close` ends one.
   - `takes: ["login"]`.
   - `secrets: "input"`.
   - Its credentials and its lifecycle verbs; no credential is lent to a verb.

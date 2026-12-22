@@ -269,6 +269,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `join` answers in the form Porelo reads: `where` with `homeserver`, `loopback` as a boolean and, on the loopback, `port`
   as a number, 80 where the address names none; beside it `user`, `room` and `shown`. Before, it answered `login` and
   `invited`, so Porelo let the person in but neither listed them nor said what to do.
+- `describe` names `close` among its functions and in `lifecycle`, so Porelo closes a conversation when its last task is
+  removed. Before, Porelo took the transport for one without `close` and left the conversation open.
 - The host's gate signs Element in when it is opened at a room by its alias: it refused the return address with 400,
   since Element writes the alias with a `#` of its own behind its page's. Scheme, host and path are judged as before.
 - A lifecycle verb given the same flag twice, such as `--project a --project b`, stops with 64 instead of acting on

@@ -33,6 +33,7 @@ class DescribeTest {
                     "part",
                     "members",
                     "clear",
+                    "close",
                     "settings",
                     "admit",
                     "dismiss");
@@ -98,6 +99,7 @@ class DescribeTest {
                         "part",
                         "clear",
                         "members",
+                        "close",
                         "settings");
         assertThat(description.path("takes"))
                 .as("central lifecycle verbs take --login")
@@ -318,6 +320,7 @@ class DescribeTest {
                         "part",
                         "clear",
                         "members",
+                        "close",
                         "settings");
         assertThat(CONTRACT_FUNCTIONS)
                 .as("every function is one the contract knows")
