@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.fuin.porelo.contracts.messaging.transport.ReceiptAnswer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -60,6 +61,7 @@ class ReceiptTest {
         assertThat(receipt(EVENT, "--by", "@bob:matrix.test")).isEqualTo(Exit.OK);
         assertThat(MatrixClient.JSON.readTree(outBytes.toByteArray()))
                 .isEqualTo(MatrixClient.JSON.readTree("{\"state\":\"unknown\"}"));
+        ContractForm.holds(outBytes.toString(StandardCharsets.UTF_8), ReceiptAnswer::read);
         assertThat(errBytes.toString(StandardCharsets.UTF_8))
                 .isEqualTo("receipt: cannot say: no room this account is in holds " + EVENT + "\n");
     }
@@ -84,6 +86,7 @@ class ReceiptTest {
                 .isEqualTo(
                         MatrixClient.JSON.readTree(
                                 "{\"state\":\"read\",\"at\":\"2026-09-21T14:13:20Z\"}"));
+        ContractForm.holds(outBytes.toString(StandardCharsets.UTF_8), ReceiptAnswer::read);
     }
 
     @Test

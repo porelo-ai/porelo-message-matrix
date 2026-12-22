@@ -1,11 +1,10 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.PrintStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.messaging.transport.ReceiptAnswer;
 
 /**
  * {@code receipt <event id> --by <account>}: what became of a message this account sent, as seen by
@@ -42,15 +41,11 @@ final class Receipt {
     }
 
     private static void print(final PrintStream out, final ReceiptService.Answer answer) {
-        final ObjectNode json = MatrixClient.JSON.createObjectNode().put("state", answer.state());
         final Long at = answer.at();
-        if (at != null) {
-            json.put("at", Instant.ofEpochMilli(at).toString());
-        }
-        try {
-            out.println(MatrixClient.JSON.writeValueAsString(json));
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+        out.println(
+                new ReceiptAnswer(
+                                answer.state(),
+                                at == null ? null : Instant.ofEpochMilli(at).toString())
+                        .toJson());
     }
 }

@@ -80,7 +80,8 @@ over a Matrix homeserver. Porelo's side of it - the peer table, a task's account
 - **A transport decides nothing and never parses a message.** What may pass is the filter's, in
   `porelo-message-sluice`, so "was this checked?" never depends on the route a message took.
 - **Porelo drives a transport by placing files and running it as a program**, a CLI over files that nothing
-  compiles against; its contract, `doc/transport.md`, changes here and in `porelo` together.
+  compiles against; its contract, Transport, is written in `porelo-contracts` alone and changes there first.
+  `doc/transport.md` holds only what is this transport's own.
 - **The homeserver is a service beside Porelo, never a task.** On one machine the transport reaches it on
   loopback, and nothing crosses the host boundary.
 - **A task's Matrix account lives exactly as long as the task.** The signature on a message is the

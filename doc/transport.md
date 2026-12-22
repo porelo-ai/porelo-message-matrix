@@ -4,21 +4,20 @@
 filter let through into a conversation's room on this machine's homeserver, behind its gate, and brings the room's
 messages back for Porelo to deliver. No verb for a project starts, makes or clears a homeserver: the homeserver is
 what the machine's homeserver account runs. It never reads a message: what may pass is the filter's, and who gets what is
-Porelo's. This page is the contract, for whoever works on Porelo or on the transport.
+Porelo's.
+
+What Porelo and any transport agree on - the command lines, the documents, the form of stdin and the exit codes - is
+[the contract Transport](https://github.com/porelo-ai/porelo-contracts/blob/main/doc/transport.md).
+This page holds what is this transport's own, for whoever works on it.
 
 ## Configuration
 
-On stdin, never from an argument. A Porelo whose transport's `describe` says `"secrets": "input"` hands every
-verb it gives secrets or settings one JSON object on stdin and closes it:
+On stdin, never from an argument, in the contract's form: `settings` and `secrets`. This transport's `describe` says
+`"secrets": "input"`.
 
-    {"settings": {...}, "secrets": {...}}
-
-- **`secrets`**:
-  - Is the whole map the transport printed under `secrets` and Porelo kept, key for key, those below
-    that are no secrets included.
-  - None of them is then in the environment, which the kernel shows in `/proc/<pid>/environ` from the moment
-    of `exec`, before the transport can make itself unreadable.
-- **`settings`** comes to the lifecycle verbs and `settings`; a lifecycle verb without it has empty settings.
+- **None of the secrets is in the environment**, which the kernel shows in `/proc/<pid>/environ` from the moment of
+  `exec`, before the transport can make itself unreadable.
+- **A lifecycle verb without `settings`** has empty settings.
 - **Reading stdin:**
   - The lifecycle verbs, `settings`, `check`, `send`, `poll`, `read`, `receipt` and `rename` read to its end,
     at most 1 MiB, before the first step, so a stdin left open makes the verb wait.
@@ -29,8 +28,7 @@ verb it gives secrets or settings one JSON object on stdin and closes it:
   - With `secrets` on stdin, no `PORELO_MATRIX_*` variable of the environment is read, not even one stdin lacks.
   - A key of `secrets` that does not start with `PORELO_MATRIX_`, a value that is not a string, a key twice,
     or another shape is refused (78; `check` answers 2), naming the key and never the value.
-- **Bare settings and environment secrets:**
-  - Porelo can hand the bare settings on stdin and the secrets as the environment.
+- **Bare settings and environment secrets**, as a person who runs a verb by hand gives them, are taken too:
   - Anything on stdin but an object with `settings` or `secrets` is treated as bare settings for a lifecycle
     verb and ignored by the others, and leaves the environment as it is.
   - An object with either beside any other key, or that does not parse strictly, is refused (78),
@@ -85,43 +83,31 @@ The held sync itself (`poll --wait`, at most 30 s, and `room wait`'s 30 s) follo
 
 ## The lifecycle
 
-Porelo runs these to make a project's conversations, and keeps what they print without reading it. Each
-takes the project's settings (`mail.transports.matrix`) and the secrets Porelo kept on stdin, as
-[Configuration](#configuration) says; each prints one JSON object. Every verb but `clear` and `settings` acts in one
-conversation and needs `--conversation N` (64 without it); `clear` acts in all of a project's conversations.
+Porelo runs these to make a project's conversations. Every verb but `clear` and `settings` acts in one conversation and
+needs `--conversation N` (64 without it); `clear` acts in all of a project's conversations.
 
-| Verb | What it does | What it prints |
-|---|---|---|
-| `setup --project P --conversation N [--login L] [--loopback-only]` | Has the gate make the conversation's room, and makes this login's provisioning account and relay | The account, the relay's secrets and the room, or that the login is not admitted yet |
-| `enroll --project P --conversation N --task T [--display S] [--login L] [--loopback-only]` | Enrolls a task's account in the conversation's room | `secrets`, `address` and `leaves` |
-| `retire --project P --conversation N --task T [--login L]` | Takes a task's account out of the room and frees its name | `{}` |
-| `join --project P --conversation N --person X [--login L] [--loopback-only]` | Invites another login of this machine into the room | `where`, `user`, `room` and `shown` |
-| `part --project P --conversation N --person X [--login L] [--loopback-only]` | Takes a login's accounts out of the room | `{"removed":"@X:server"}` or `{}` |
-| `members --project P --conversation N [--login L] [--loopback-only]` | Lists the room's members without changing anything | The room and its members, or an empty member list |
-| `close --project P --conversation N [--login L] [--loopback-only]` | Ends the conversation; its room stays to read | `{"closed":"<alias>"}` |
-| `clear --project P [--login L]` | Takes this login's relays and tasks out of the project's conversations | `removed` and `kept`, each kept entry with `what` and `why` |
-| `settings [--loopback-only]` | Checks the settings as a draft, with no network and no environment; with `--loopback-only`, for an offline project, a homeserver that is not loopback, the socket that no `homeserver` means among them, is one of the findings | `{"refused": […], "warnings": […]}`, and for a draft nothing refused `instance` |
+`setup`, `enroll`, `join`, `part`, `members`, `close` and `settings` also take `--loopback-only`, for an offline
+project, which the contract does not have.
 
 ### settings
 
-- Prints `refused` and `warnings`, every finding at once, in the order of the keys.
-- Where nothing is refused, it prints `instance`: the server the settings point at, which Porelo keeps the
-  provisioning account that `setup` prints under `account` per, so no setup is handed another server's account.
+- It reads no environment. Every finding comes at once, in the order of the keys, and `refused` and `warnings` are
+  both printed, empty where there is none.
+- With `--loopback-only`, a homeserver that is not loopback, the socket that no `homeserver` means among them, is one
+  of the findings.
+- `instance` is printed where nothing is refused:
   - `unix:/run/porelo-matrix/client.sock` where the settings name no homeserver: this machine's, behind its gate.
   - `unix:<path>` for a gate socket the settings name.
   - `http://<name>.localhost:<port>/` for a gate under `.localhost`, the name in lower case and port 80 written out
     where none is named, so one gate spelled two ways gives one value.
   - A value over 128 characters is given as `sha256:` and the hex digest of that form.
-  - It is 1 to 128 characters, with no control character.
-- Where nothing is refused and `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, it
-  also prints `"feature": "matrix"`: the installation feature a conversation there needs, which porelod holds while
-  it polls or enrolls in that conversation. No other draft prints `feature`.
+- `feature` is `matrix` where `instance` is the installation's gate socket `unix:/run/porelo-matrix/client.sock`, and
+  absent for every other draft. porelod holds that feature while it polls or enrolls in a conversation there.
 
 ### A conversation
 
 `--conversation N` names a conversation within the project, such as a plan's: a room of its own with a relay of its
-own for each login, apart from every other conversation. `N` is a lower-case letter, then up to 47 lower-case letters,
-digits or hyphens; any other is a usage error (64).
+own for each login, apart from every other conversation. A name outside the contract's form is a usage error (64).
 
 - **Only on the machine's homeserver behind its gate.** Settings that name no homeserver mean the one at
   `/run/porelo-matrix/client.sock`; where that socket is missing the verb ends 78 naming the feature `matrix`. Any
@@ -143,16 +129,13 @@ digits or hyphens; any other is a usage error (64).
 - A conversation that has ended, and one this login is not in, are refused (78). Only where Porelo kept no secret of
   the person yet, `setup` answers not admitted instead, so the secret it made is not lost.
 - A login let in by `join` runs `setup` itself before it enrolls its tasks.
-- Admitted, prints:
-  - `account`: `@porelo.<login>`'s token as `PORELO_MATRIX_ADMIN_TOKEN`, the person's secret as
-    `PORELO_MATRIX_MACHINE_SECRET`, and `PORELO_MATRIX_LOGIN`.
+- `account` holds `@porelo.<login>`'s token as `PORELO_MATRIX_ADMIN_TOKEN`, the person's secret as
+  `PORELO_MATRIX_MACHINE_SECRET`, and `PORELO_MATRIX_LOGIN`.
+- Admitted, it also prints:
   - `secrets`: the relay's environment, for `poll`, with `PORELO_MATRIX_LOGIN`.
   - `conversation`: the room id.
-  - `reaches`: a JSON array of the socket's path, or of `"host:port"` for a gate under `.localhost`, e.g.
-    `["/run/porelo-matrix/client.sock"]`.
-  - `login` (`"L"`) and `"admitted": true`.
-- Not admitted, prints `account`, `login`, `address` (`@porelo.<login>:<server>`), `room` for Porelo to name, and
-  `"admitted": false`, with no `secrets`, `conversation` or `reaches`.
+  - `reaches`: the socket's path, or `host:port` for a gate under `.localhost`.
+- Not admitted, `address` is `@porelo.<login>:<server>`, and there are no `secrets`, `conversation` or `reaches`.
 
 ### enroll
 
@@ -163,18 +146,14 @@ digits or hyphens; any other is a usage error (64).
 - A task in or invited to another of Porelo's rooms is refused (78) and left as it is, with its token: a task is in
   one conversation.
 - A conversation that has ended is refused (78).
-- Prints:
-  - `secrets`: the task's environment, with `PORELO_MATRIX_LOGIN`.
-  - `address`: its user id.
-  - `leaves: true`: `retire` takes the account out of the room and frees its name, so Porelo retires the task's
-    account when the task stops.
+- `secrets` is the task's environment, with `PORELO_MATRIX_LOGIN`, and `address` its user id.
+- `leaves` is always true: `retire` takes the account out of the room and frees its name.
 
 ### retire
 
 - `@<T>.<login>` leaves the room and logs out every session, so the name can be used again.
 - `T` follows `enroll`'s rule (78 otherwise). No such account: nothing to do.
 - One in another of Porelo's rooms is refused (78) and left as it is.
-- Prints `{}`.
 
 ### join
 
@@ -185,17 +164,15 @@ digits or hyphens; any other is a usage error (64).
   account, and the invitation stands.
 - A conversation that has ended is refused (78).
 - No task can let anybody in.
-- Prints `{"where":{"homeserver":…,"loopback":false},"user":"@X:server","room":"#porelo-P+N:server","shown":…}`;
-  `shown` says to sign in with "Your login on this host" and accept the invitation. Where the homeserver is a
-  loopback name, `loopback` is `true` and `where` carries its `port` too, a number: 80 where the address names none.
+- `user` is `@X:<server>`, `room` the room's alias, and `shown` says to sign in with "Your login on this host" and
+  accept the invitation.
+- `loopback` is true where the homeserver is a loopback name; its `port` is 80 where the address names none.
 
 ### part
 
 - `part --person X`, by the login that made the conversation, takes every account of X out of its room.
-- It refuses the login itself (78).
-- Prints, with exit 0 in both cases:
-  - `{"removed":"@X:server"}` when an account of X was taken out.
-  - `{}` when X had none in the room.
+- It refuses the login itself (78), and takes `--login L`, which Porelo never passes.
+- `removed` is `@X:<server>`.
 
 ### members
 
@@ -215,11 +192,8 @@ digits or hyphens; any other is a usage error (64).
 - `shown` is the member's display name in the room with control and format characters removed,
   cut to 64 code points, or the id when nothing is left.
 - A missing room and a room the login is not in answer an empty list under the room's alias.
-- Prints `{"room":"<alias>","members":[{"id":"@…","shown":"…","state":"join"|"invite","kind":"task"|"person"|"helper"|"other"}]}`:
-  - Ordered task, person, helper, other, then by `shown` and `id`.
-  - A `task` also carries `"task":"<the name enroll was given>"` and `"login":"<login>"`.
-  - Porelo maps a member to its task by `task`, never by `shown`, which can change and repeat.
-- Before `setup`, with no secrets from it yet, prints `{"members":[]}`.
+- The members are ordered task, person, helper, other, then by `shown` and `id`.
+- Before `setup`, with no secrets from it yet, the list is empty and `room` absent.
 - The login is checked first (78 as for every verb).
 - A homeserver naming no room for an alias is 76; exit 0 in all the others.
 
@@ -229,7 +203,7 @@ digits or hyphens; any other is a usage error (64).
 - Its people stay and read all of it; the relays leave and their accounts are deactivated.
 - Only the login that made the conversation closes it.
 - While a task is in it, `close` is refused (78) and changes nothing.
-- Run again it changes nothing.
+- `closed` is the room's alias.
 
 ### clear
 
@@ -245,7 +219,6 @@ digits or hyphens; any other is a usage error (64).
   - A homeserver that does not know the login's token has let it go already: `clear` ends 0 and says so in `kept`.
 - Where Porelo passed no secrets from `setup`, or what it kept names no gate, nothing is done and `kept` says why.
 - A homeserver not reached is 75.
-- Prints `removed` (what went) and `kept` (each `what` and `why`).
 
 ### The installation's feature behind the gate
 
@@ -406,40 +379,30 @@ absolute directory and prints one JSON object.
 
 ## Messages
 
+Porelo runs `describe`, `send`, `poll`, `receipt` and `read` as the contract says. Two verbs are this transport's own:
+
 | Verb | What it does |
 |---|---|
-| `describe` | Prints the transport's capabilities, credentials and lifecycle verbs, reading nothing |
 | `check` | Checks for complete configuration, an answering homeserver and an accepted token: 0 usable, 2 not |
-| `send <file> <sig> --to <room id> [--shown <file>] [--mention @user:server]...` | Sends one message to a room and prints `{"reference":"<event id>"}`; a `--to` that is no room id is 64 |
 | `rename --display <nickname>` | Changes a task account's display name and prints nothing |
-| `poll --into <dir> [--persons] [--wait <s>]` | Writes new Porelo messages and, with `--persons`, people's text into files |
-| `receipt <reference> --by <account>` | Prints `{"state":"read","at":…}`, `{"state":"delivered"}` or `{"state":"unknown"}` |
-| `read <reference>` | Posts the account's read receipt, so the sender's `receipt` answers `read` |
 
 ### describe
 
-- Reads nothing.
-- Prints:
-  - `adapter: "matrix"`, the transport's one name: the project's `mail.transports` key, its vault prefix and the part
-    before the colon of a peer's address.
-  - One service, `transport`, of contract `Transport` at version `1`, as Porelo's
-    transport contract gives it, with `credentialKinds: ["token"]` and no `git`.
-  - Its functions: `send`, `poll`, `receipt`, `read` and the lifecycle verbs, `settings` among them. The host
-    and room commands, `check` and `rename` are not functions.
-  - `waitsOn: "the room's homeserver"`: one line, at most 80 characters.
-  - `poll`.
-  - `confirms: read`.
-  - `max_bytes: 10240`.
-  - `shown: true`, `persons: true`, `waits: true`, `mention: true`, `display: true`,
-    `conversations: true`: `setup` to `members` need `--conversation`, and `close` ends one.
-  - `takes: ["login"]`.
-  - `secrets: "input"`.
-  - Its credentials and its lifecycle verbs; no credential is lent to a verb.
-  - `sockets: [{"role": "homeserver", "path": "/run/porelo-matrix/client.sock"}]`: the client socket a host installs
-    for its homeserver, which a person reaches over ssh. A host's setup reads it from here.
-  - `keeps: {"backup": ["backup", "<dir>"], "restore": ["restore", "<dir>"]}`: the commands that keep the machine's
-    homeserver, as [Keeping the conversation](#keeping-the-conversation) says; the argument `<dir>` is replaced whole
-    by the directory. They stay outside the contract's functions.
+What this transport answers in the contract's members:
+
+- `adapter` is `matrix`: the project's `mail.transports` key, its vault prefix and the part before the colon of a peer's
+  address.
+- Its functions are `send`, `poll`, `receipt`, `read` and the lifecycle verbs, `settings` among them. The host and room
+  commands, `check` and `rename` are not functions.
+- `credentialKinds` holds `token`, and there is no `git`.
+- `waitsOn` is `the room's homeserver`, `confirms` is `read`, `max_bytes` 10240, and `takes` holds `login`.
+- `poll`, `shown`, `persons`, `waits`, `mention`, `display` and `conversations` are true.
+- `setup` to `members` need `--conversation`, and `close` ends one.
+- No credential is lent to a verb.
+- `sockets` names the client socket `/run/porelo-matrix/client.sock` a host installs for its homeserver, which a person
+  reaches over ssh. A host's setup reads it from here.
+- `keeps` names `backup <dir>` and `restore <dir>`, the commands that keep the machine's homeserver, as
+  [Keeping the conversation](#keeping-the-conversation) says.
 
 ### send
 
@@ -450,7 +413,7 @@ absolute directory and prints one JSON object.
 - Each `--mention` is named in `m.mentions` and shown as a pill, by the name that person's or task's
   account shows, before the line, so that person's client highlights it.
 - Without one, `m.mentions` is empty and the message notifies nobody.
-- Prints `{"reference":"<event id>"}`.
+- `reference` is the event's id. A `--to` that is no room id is 64.
 - A retry is the same event.
 
 ### rename
@@ -467,11 +430,9 @@ absolute directory and prints one JSON object.
   - `.sender` is the account that sent it, as the homeserver says.
   - Each file is whole.
 - With `--persons`, writes a person's text in the room too, as `<time>--matrix-person-<uuid>.json`, no `.sig`.
-- With `--wait` (1 to 30 s):
-  - The homeserver holds the sync open and it answers as soon as a message to hand over arrives.
-  - An answer with nothing in it, such as a read receipt the homeserver woke for, does not end the wait.
-- An event the polling account sent itself is never handed over: it writes there only to answer a person for
-  Porelo.
+- `--wait` takes at most 30 s; more is 64.
+- With `--wait`, an answer with nothing in it, such as a read receipt the homeserver woke for, does not end the wait.
+- An event the polling account sent itself is there only to answer a person for Porelo.
 - Anything else is skipped and named on stderr.
 
 ### read
@@ -488,8 +449,7 @@ absolute directory and prints one JSON object.
     ending "… (cut; N characters in all)"; the message is never cut.
   - Without `--shown` the body is "A Porelo message.", never the message.
 - **An event without `org.fuin.porelo.message`**, with the message in its body, is not delivered.
-- **A person's file** is `{"sender", "account"?, "to": [...], "body", "eventId", "replyTo"?, "helpers"?, "all"?,
-  "at"}`.
+- **In a person's file**:
   - **Its `account`** is the person's login:
     - Present exactly when `sender` is a login's own account: a bare name, with no dot, on the polling account's
       homeserver, never `porelo` or `porelo-…`.
@@ -536,18 +496,16 @@ absolute directory and prints one JSON object.
 
 ## Exit codes
 
-`check` answers 0 or 2. For the other verbs, 0 is done and 75 is temporary - Porelo keeps the message and
-tries again; every other code refuses it.
+`check` answers 0 or 2. The other verbs use the contract's codes; where this transport uses one for more than the
+contract says, or for a case of its own, it means:
 
-| Code | Meaning |
+| Code | Meaning here |
 |---|---|
-| 0 | Done |
-| 64 | Arguments not in the contract's shape |
-| 65 | The message cannot be carried: not UTF-8, or too large |
+| 65 | The message is not UTF-8, or too large |
 | 69 | Behind the gate: the installation's feature `matrix` is not installed, its lock cannot be checked, or the homeserver's holder does not answer |
-| 75 | Temporary: the homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, unread addressed room lines holding a post, or the feature `matrix` being taken out of the installation |
+| 75 | The homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, unread addressed room lines holding a post, or the feature `matrix` being taken out of the installation |
 | 76 | An answer the transport does not understand, or a redirect |
-| 77 | Refused by the homeserver: the token, or a room the account is not in |
+| 77 | The homeserver refuses the token, or a room the account is not in |
 | 78 | The configuration: missing, unknown, a homeserver that is not this machine's, a reset homeserver, a loopback port another uid listens on, a gate configured with the homeserver's loopback port open; or a machine that will not keep the tokens from the account's other processes |
 
 The reason goes to stderr, and never contains a token.

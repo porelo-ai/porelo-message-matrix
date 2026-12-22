@@ -1,18 +1,18 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.messaging.transport.PersonsWords;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -161,36 +161,31 @@ final class Person {
             throw new Failure(Exit.PROTOCOL, "the sync returned a message without an event id");
         }
         final long ts = event.path("origin_server_ts").asLong(0);
-        final ObjectNode file = MatrixClient.JSON.createObjectNode().put("sender", sender);
         // Only a login's own account names a person Porelo can find in the access file; any other
         // account names nobody, and the field is left out rather than guessed.
         final String server = loginServer != null ? loginServer : AdminRoom.server(self);
-        if (Login.person(sender, server)) {
-            file.put("account", sender.substring(1, sender.length() - server.length() - 1));
-        }
-        to.forEach(file.putArray("to")::add);
-        file.put("body", content.path("body").asText());
-        if (helpers) {
-            file.put("helpers", true);
-        }
-        if (all) {
-            file.put("all", true);
-        }
-        file.put("eventId", eventId);
-        if (!replyTo.isEmpty()) {
-            file.put("replyTo", replyTo);
-        }
-        file.put("at", Instant.ofEpochMilli(ts).toString());
+        final PersonsWords words =
+                PersonsWords.builder()
+                        .sender(sender)
+                        .account(
+                                Login.person(sender, server)
+                                        ? sender.substring(1, sender.length() - server.length() - 1)
+                                        : null)
+                        .to(List.copyOf(to))
+                        .body(body)
+                        // Written only as true: absent says the same, and Porelo never reads false.
+                        .helpers(helpers ? true : null)
+                        .all(all ? true : null)
+                        .eventId(eventId)
+                        .replyTo(replyTo.isEmpty() ? null : replyTo)
+                        .at(Instant.ofEpochMilli(ts).toString())
+                        .build();
         final String reference = Reference.ofPerson(eventId, ts);
         Reference.remember(stateDir, reference, eventId);
-        try {
-            AtomicFiles.writeAtomically(
-                    inbound.resolve(reference + ".json"),
-                    MatrixClient.JSON.writeValueAsBytes(file),
-                    inbound);
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+        AtomicFiles.writeAtomically(
+                inbound.resolve(reference + ".json"),
+                words.toJson().getBytes(StandardCharsets.UTF_8),
+                inbound);
         return null;
     }
 

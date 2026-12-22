@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.fuin.porelo.contracts.messaging.transport.PersonsWords;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -92,19 +93,45 @@ class PersonTest {
         assertThat(written.has("account")).as("absent means no known person").isFalse();
     }
 
+    /**
+     * Harm guarded: a poll that fails on one message reads it again for ever and delivers none
+     * after it; a body may hold half of a surrogate pair, for which UTF-8 has no form.
+     */
+    @Test
+    void wordsWithHalfASurrogatePairAreHandedOverAsTheyWere() throws Exception {
+        final String body = "cut \ud83d here";
+
+        final JsonNode written = deliver("@ann:x", body);
+
+        assertThat(written.path("body").asText()).as("the person's words").isEqualTo(body);
+        assertThat(written.path("eventId").asText()).as("the event").isEqualTo("$helper");
+        assertThat(written.path("at").asText()).as("when").isEqualTo("2026-09-21T14:13:20Z");
+    }
+
+    /** A person's file, which must be the contract's document. */
+    private static JsonNode written(final Path file) throws Exception {
+        final String text = Files.readString(file);
+        ContractForm.holds(text, PersonsWords::read);
+        return MatrixClient.JSON.readTree(text);
+    }
+
     private JsonNode deliverMentions(final String... mentions) throws Exception {
         return deliverFrom("@ann:x", mentions);
     }
 
     private JsonNode deliverFrom(final String sender, final String... mentions) throws Exception {
+        return deliver(sender, "hello", mentions);
+    }
+
+    private JsonNode deliver(final String sender, final String body, final String... mentions)
+            throws Exception {
         final var event =
                 MatrixClient.JSON
                         .createObjectNode()
                         .put("event_id", "$helper")
                         .put("sender", sender)
                         .put("origin_server_ts", 1790000000000L);
-        final var content =
-                event.putObject("content").put("msgtype", "m.text").put("body", "hello");
+        final var content = event.putObject("content").put("msgtype", "m.text").put("body", body);
         final var ids = content.putObject("m.mentions").putArray("user_ids");
         for (final String mention : mentions) {
             ids.add(mention);
@@ -136,7 +163,7 @@ class PersonTest {
             files = list.toList();
         }
         assertThat(files).as("one person file is handed over").hasSize(1);
-        return MatrixClient.JSON.readTree(Files.readString(files.getFirst()));
+        return written(files.getFirst());
     }
 
     @Test
@@ -169,7 +196,7 @@ class PersonTest {
                 files = list.toList();
             }
             assertThat(files).as("the files written").hasSize(1);
-            final JsonNode written = MatrixClient.JSON.readTree(Files.readString(files.getFirst()));
+            final JsonNode written = written(files.getFirst());
             assertThat(written.path("to").valueStream().map(JsonNode::asText).toList())
                     .as("whom it is meant for")
                     .containsExactly("@task-one:x");
@@ -297,7 +324,7 @@ class PersonTest {
             files = list.toList();
         }
         assertThat(files).as("one person file is handed over").hasSize(1);
-        return MatrixClient.JSON.readTree(Files.readString(files.getFirst()));
+        return written(files.getFirst());
     }
 
     /**

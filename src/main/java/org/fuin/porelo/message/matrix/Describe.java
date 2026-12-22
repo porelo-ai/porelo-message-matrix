@@ -1,10 +1,15 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.PrintStream;
 import java.util.List;
 import java.util.stream.Stream;
+import org.fuin.porelo.contracts.base.Contract;
+import org.fuin.porelo.contracts.messaging.common.Service;
+import org.fuin.porelo.contracts.messaging.transport.Credential;
+import org.fuin.porelo.contracts.messaging.transport.DescribeAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Keeps;
+import org.fuin.porelo.contracts.messaging.transport.Socket;
+import org.fuin.porelo.contracts.messaging.transport.TransportContract;
 
 /**
  * {@code describe}: what the transport is, as one JSON object. It reads nothing - no configuration,
@@ -28,7 +33,7 @@ final class Describe {
     /** The argument a caller of {@code keeps} replaces whole by the directory it keeps. */
     static final String KEPT_DIRECTORY = "<dir>";
 
-    /** The delivery verbs Porelo may run, as functions of contract Transport 1. */
+    /** The delivery verbs Porelo may run, as functions of contract Transport. */
     private static final List<String> DELIVERY = List.of("send", "poll", "receipt", "read");
 
     /**
@@ -45,76 +50,71 @@ final class Describe {
         if (!args.isEmpty()) {
             throw new Failure(Exit.USAGE, "usage: describe");
         }
-        final ObjectNode description =
-                MatrixClient.JSON.createObjectNode().put("adapter", "matrix");
-        final ObjectNode service =
-                description
-                        .putArray("services")
-                        .addObject()
-                        .put("name", "transport")
-                        .put("contract", "Transport")
-                        .put("version", 1);
-        final var functions = service.putArray("functions");
-        DELIVERY.forEach(functions::add);
-        LIFECYCLE.forEach(functions::add);
-        service.putArray("credentialKinds").add("token");
-        description
-                .put("waitsOn", "the room's homeserver")
-                .put("poll", true)
+        out.println(description().toJson());
+    }
+
+    private static DescribeAnswer description() {
+        final Contract contract = TransportContract.CONTRACT;
+        return DescribeAnswer.builder()
+                .adapter("matrix")
+                .services(
+                        List.of(
+                                new Service(
+                                        contract.service(),
+                                        contract.contract(),
+                                        contract.version(),
+                                        Stream.concat(DELIVERY.stream(), LIFECYCLE.stream())
+                                                .toList(),
+                                        List.of("token"))))
+                .waitsOn("the room's homeserver")
+                .poll(true)
                 // receipt answers from the room's read receipts.
-                .put("confirms", "read")
-                .put("max_bytes", MAX_BYTES)
+                .confirms("read")
+                .max_bytes((long) MAX_BYTES)
                 // send takes --shown, the line a person reads in the room; the message
                 // itself travels beside it.
-                .put("shown", true)
+                .shown(true)
                 // poll takes --persons: a person's words in the room, handed over as their
                 // own kind of file.
-                .put("persons", true)
+                .persons(true)
                 // poll takes --wait <seconds>: the homeserver holds the sync open until
                 // something arrives.
-                .put("waits", true)
+                .waits(true)
                 // send takes --mention @user:server: a pill and m.mentions in the room, so
                 // that client highlights it.
-                .put("mention", true)
+                .mention(true)
                 // enroll takes --display <nickname>, and rename --display <nickname>
                 // changes it with the task's
                 // own token: the name the room shows for the task.
-                .put("display", true)
+                .display(true)
                 // setup to members need --conversation, a room of its own within the project, and
                 // close ends one.
-                .put("conversations", true);
-        // Porelo hands every secret on stdin, so none is in the environment, where /proc shows it
-        // from the moment of exec; a Porelo that does not read this still hands them as below.
-        description.put("secrets", "input");
-        // One environment variable per credential, named per credential.
-        final var credentials = description.putArray("credentials");
-        credentials.addObject().put("name", Config.ACCESS_TOKEN).put("as", "env");
-        // The homeserver the package installs, once it does; until then no host is claimed.
-        description.putArray("hosts");
-        // "sender" once Porelo defines the evidence that proves it; claimed without it, every
-        // message is held.
-        description.putArray("attests");
-        // What Porelo runs to make a project's conversation on this machine's homeserver: its room
-        // and its accounts.
-        final var lifecycle = description.putArray("lifecycle");
-        LIFECYCLE.forEach(lifecycle::add);
-        // --login: the person on this machine whose conversations the verb acts in.
-        description.putArray("takes").add("login");
-        // The host's client socket, which a person reaches over ssh; the host installs it here.
-        description
-                .putArray("sockets")
-                .addObject()
-                .put("role", "homeserver")
-                .put("path", CLIENT_SOCKET);
-        // How a host keeps the homeserver its homeserver account runs: backup and restore with
-        // their directory.
-        final ObjectNode keeps = description.putObject("keeps");
-        keeps.putArray("backup").add("backup").add(KEPT_DIRECTORY);
-        keeps.putArray("restore").add("restore").add(KEPT_DIRECTORY);
-        try {
-            out.println(MatrixClient.JSON.writeValueAsString(description));
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+                .conversations(true)
+                // Porelo hands every secret on stdin, so none is in the environment, where /proc
+                // shows it from the moment of exec; a Porelo that does not read this still hands
+                // them as below.
+                .secrets("input")
+                // One environment variable per credential, named per credential.
+                .credentials(List.of(new Credential(Config.ACCESS_TOKEN, "env", null)))
+                // The homeserver the package installs, once it does; until then no host is claimed.
+                .hosts(List.of())
+                // "sender" once Porelo defines the evidence that proves it; claimed without it,
+                // every message is held.
+                .attests(List.of())
+                // What Porelo runs to make a project's conversation on this machine's homeserver:
+                // its room and its accounts.
+                .lifecycle(LIFECYCLE)
+                // --login: the person on this machine whose conversations the verb acts in.
+                .takes(List.of("login"))
+                // The host's client socket, which a person reaches over ssh; the host installs it
+                // here.
+                .sockets(List.of(new Socket("homeserver", CLIENT_SOCKET)))
+                // How a host keeps the homeserver its homeserver account runs: backup and restore
+                // with their directory.
+                .keeps(
+                        new Keeps(
+                                List.of("backup", KEPT_DIRECTORY),
+                                List.of("restore", KEPT_DIRECTORY)))
+                .build();
     }
 }

@@ -72,5 +72,5 @@ nothing itself. The homeserver is a service beside Porelo, run by the machine's 
 its gate, and a task's account lives exactly as long as the task. The details are on pages of their own:
 
 - [The homeserver](homeserver.md): how to reach it, where it keeps its data, and how to move it;
-- [The transport](transport.md): the program's verbs and exit codes, as Porelo runs it;
+- [The transport](transport.md): what each of the program's verbs does on Matrix, its settings and its own commands;
 - [Decisions](decisions.md): why it is built this way, and the risks accepted.

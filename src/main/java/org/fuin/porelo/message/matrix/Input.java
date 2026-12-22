@@ -39,7 +39,8 @@ record Input(Map<String, String> env, InputStream settings) {
     /** Every key the transport prints among its secrets, and so every key it reads from them. */
     private static final String PREFIX = "PORELO_MATRIX_";
 
-    private static final Set<String> KEYS = Set.of("settings", "secrets");
+    /** The members of the contract's input; one more is refused here. */
+    static final Set<String> KEYS = Set.of("settings", "secrets");
 
     private static final ObjectReader READER =
             MatrixClient.JSON

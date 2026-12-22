@@ -69,7 +69,7 @@ The transport clears no homeserver. Starting from an empty database takes three 
 
 ## Onto another machine
 
-`backup <dir>` and `restore <dir>` ([the contract](transport.md#keeping-the-conversation)) carry the conversations
+`backup <dir>` and `restore <dir>` ([in detail](transport.md#keeping-the-conversation)) carry the conversations
 over, as the homeserver's account: `backup` on the old machine while the homeserver runs, `restore` on the new one
 before the homeserver's first start. The gate's `gate/admin-token` is not in the copy and comes over beside it, mode
 0600, before the gate is prepared there. Media are not in a backup.

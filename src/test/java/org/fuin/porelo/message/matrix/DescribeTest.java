@@ -12,31 +12,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.Function;
+import org.fuin.porelo.contracts.messaging.transport.DescribeAnswer;
+import org.fuin.porelo.contracts.messaging.transport.TransportContract;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class DescribeTest {
-
-    /** Every function contract Transport 1 knows; a function outside it is refused. */
-    private static final List<String> CONTRACT_FUNCTIONS =
-            List.of(
-                    "send",
-                    "poll",
-                    "receipt",
-                    "read",
-                    "setup",
-                    "enroll",
-                    "retire",
-                    "join",
-                    "part",
-                    "members",
-                    "clear",
-                    "close",
-                    "settings",
-                    "admit",
-                    "dismiss");
 
     private final ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
 
@@ -298,9 +282,10 @@ class DescribeTest {
         final JsonNode service = description.path("services").path(0);
         assertThat(service.path("name").asText()).isEqualTo("transport");
         assertThat(service.path("contract").asText()).isEqualTo("Transport");
-        assertThat(service.path("version").isInt() && service.path("version").asInt() == 1)
-                .as("version is the number 1: %s", service.path("version"))
+        assertThat(service.path("version").isTextual())
+                .as("the version is a text: %s", service.path("version"))
                 .isTrue();
+        assertThat(service.path("version").asText()).isEqualTo("1.0");
         assertThat(service.path("credentialKinds"))
                 .as("the only credential kind is token")
                 .extracting(JsonNode::asText)
@@ -322,9 +307,16 @@ class DescribeTest {
                         "members",
                         "close",
                         "settings");
-        assertThat(CONTRACT_FUNCTIONS)
+        final List<Function> contract = TransportContract.CONTRACT.functions();
+        assertThat(contract)
                 .as("every function is one the contract knows")
+                .extracting(Function::name)
                 .containsAll(functions);
+        assertThat(functions)
+                .as("every function the contract asks of each transport is offered")
+                .containsAll(
+                        contract.stream().filter(Function::mandatory).map(Function::name).toList());
+        ContractForm.holds(outBytes.toString(StandardCharsets.UTF_8), DescribeAnswer::read);
     }
 
     /**

@@ -37,6 +37,8 @@
         <jackson.version>2.22.3</jackson.version>
         <!-- The limits line and its four time factors, read the same way by every Porelo program. -->
         <porelo-wire.version>0.5.1-SNAPSHOT</porelo-wire.version>
+        <!-- The generated records of contract Transport and the Json that writes them. -->
+        <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
         <main.class>org.fuin.porelo.message.matrix.Main</main.class>
         <transport.name>porelo-message-transport-matrix</transport.name>
         <!-- Porelo runs an adapter only as adapters/<name>/adapter, <name> being what describe answers. -->
@@ -74,6 +76,16 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
             <version>${porelo-wire.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-base</artifactId>
+            <version>${porelo-contracts.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-messaging</artifactId>
+            <version>${porelo-contracts.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

@@ -1,11 +1,10 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.util.List;
+import org.fuin.porelo.contracts.messaging.transport.SettingsAnswer;
 
 /**
  * {@code settings [--loopback-only]}: the draft on stdin checked by {@link SettingsService}, its
@@ -34,19 +33,13 @@ final class SettingsCheck {
                             new byte[0], String.valueOf(ex.getMessage()), loopbackOnly);
         }
         final SettingsService.Answer found = new SettingsService().check(request);
-        final ObjectNode answer = MatrixClient.JSON.createObjectNode();
-        found.refused().forEach(answer.putArray("refused")::add);
-        found.warnings().forEach(answer.putArray("warnings")::add);
-        if (found.instance() != null) {
-            answer.put("instance", found.instance());
-        }
-        if (found.feature() != null) {
-            answer.put("feature", found.feature());
-        }
-        try {
-            out.println(MatrixClient.JSON.writeValueAsString(answer));
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+        out.println(
+                SettingsAnswer.builder()
+                        .refused(found.refused())
+                        .warnings(found.warnings())
+                        .instance(found.instance())
+                        .feature(found.feature())
+                        .build()
+                        .toJson());
     }
 }

@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.contracts.messaging.transport.SendAnswer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -93,6 +94,7 @@ class SendTest {
 
         assertThat(outBytes.toString(StandardCharsets.UTF_8))
                 .isEqualTo("{\"reference\":\"$abc\"}" + System.lineSeparator());
+        ContractForm.holds(outBytes.toString(StandardCharsets.UTF_8), SendAnswer::read);
     }
 
     @Test

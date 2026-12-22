@@ -11,6 +11,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.messaging.transport.SettingsAnswer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,7 @@ class SettingsCheckTest {
                         new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)),
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(OutputStream.nullOutputStream()));
+        ContractForm.holds(out.toString(StandardCharsets.UTF_8), SettingsAnswer::read);
         return MatrixClient.JSON.readTree(out.toByteArray());
     }
 
@@ -48,6 +50,7 @@ class SettingsCheckTest {
                         new ByteArrayInputStream(settings.getBytes(StandardCharsets.UTF_8)),
                         new PrintStream(out, true, StandardCharsets.UTF_8),
                         new PrintStream(OutputStream.nullOutputStream()));
+        ContractForm.holds(out.toString(StandardCharsets.UTF_8), SettingsAnswer::read);
         return MatrixClient.JSON.readTree(out.toByteArray());
     }
 
@@ -206,6 +209,10 @@ class SettingsCheckTest {
         assertThat(own.path("instance").asText())
                 .as("no homeserver named is this machine's, behind its gate")
                 .isEqualTo("unix:/run/porelo-matrix/client.sock");
+        assertThat(own.path("feature").asText())
+                .as("porelod holds the installation's feature for its homeserver")
+                .isEqualTo("matrix");
+        assertThat(gate.has("feature")).as("no feature for another homeserver").isFalse();
         for (final JsonNode answer : List.of(gate, own)) {
             assertThat(answer.has("lent") || answer.has("person")).as(answer.toString()).isFalse();
         }

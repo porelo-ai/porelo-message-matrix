@@ -1,12 +1,12 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.contracts.messaging.transport.SendAnswer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,13 +24,7 @@ final class Send {
         final String event = new SendService(new MatrixClient(config)).send(request);
         // Porelo keeps this beside the sent message and hands the reference back to receipt,
         // unread.
-        try {
-            out.println(
-                    MatrixClient.JSON.writeValueAsString(
-                            MatrixClient.JSON.createObjectNode().put("reference", event)));
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+        out.println(new SendAnswer(event).toJson());
     }
 
     /** The command line as a request, refused with 64 before any file is read. */

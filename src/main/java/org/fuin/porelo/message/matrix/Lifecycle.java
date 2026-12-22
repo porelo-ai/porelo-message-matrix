@@ -1,15 +1,25 @@
 package org.fuin.porelo.message.matrix;
 
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.messaging.transport.ClearAnswer;
+import org.fuin.porelo.contracts.messaging.transport.CloseAnswer;
+import org.fuin.porelo.contracts.messaging.transport.EnrollAnswer;
+import org.fuin.porelo.contracts.messaging.transport.JoinAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Kept;
+import org.fuin.porelo.contracts.messaging.transport.Member;
+import org.fuin.porelo.contracts.messaging.transport.MembersAnswer;
+import org.fuin.porelo.contracts.messaging.transport.PartAnswer;
+import org.fuin.porelo.contracts.messaging.transport.RetireAnswer;
+import org.fuin.porelo.contracts.messaging.transport.SetupAnswer;
+import org.fuin.porelo.contracts.messaging.transport.Where;
 
 /**
  * The verbs by which Porelo has the transport make what a project's conversation needs on this
@@ -94,104 +104,83 @@ final class Lifecycle {
 
     /** The one line Porelo keeps of a verb's answer, its keys as its contract names them. */
     static String written(final Answer answer) {
-        try {
-            return MatrixClient.JSON.writeValueAsString(json(answer));
-        } catch (final JacksonException ex) {
-            throw new IllegalStateException("A JSON tree could not be written", ex);
-        }
+        return document(answer).toJson();
     }
 
-    private static ObjectNode json(final Answer answer) {
-        final ObjectNode node = MatrixClient.JSON.createObjectNode();
-        switch (answer) {
-            case SetupService.Answer.Admitted admitted -> {
-                account(node, admitted.account());
-                putAll(node.putObject("secrets"), admitted.secrets());
-                node.put("conversation", admitted.conversation());
-                node.putArray("reaches").add(admitted.reaches());
-                node.put("login", admitted.login());
-                node.put("admitted", true);
-            }
-            case SetupService.Answer.NotAdmitted waiting -> {
-                account(node, waiting.account());
-                node.put("login", waiting.login());
-                node.put("address", waiting.address());
-                node.put("room", waiting.room());
-                node.put("admitted", false);
-            }
-            case EnrollService.Answer enrolled -> {
-                putAll(node.putObject("secrets"), enrolled.secrets());
-                node.put("address", enrolled.address());
-                if (enrolled.leaves()) {
-                    node.put("leaves", true);
-                }
-            }
-            case RetireService.Answer _ -> {
-                // Nothing to keep: the account is gone.
-            }
-            case JoinService.Answer.Invited invited -> {
-                where(node.putObject("where"), invited.where());
-                node.put("user", invited.user());
-                node.put("room", invited.room());
-                node.put("shown", invited.shown());
-            }
-            case PartService.Answer.Absent _ -> {
-                // Not in the room: nothing was done.
-            }
-            case PartService.Answer.Removed removed -> node.put("removed", removed.id());
-            case ClearService.Answer cleared -> {
-                final ArrayNode removed = node.putArray("removed");
-                cleared.removed().forEach(removed::add);
-                final ArrayNode kept = node.putArray("kept");
-                cleared.kept()
-                        .forEach(
-                                each ->
-                                        kept.addObject()
-                                                .put("what", each.what())
-                                                .put("why", each.why()));
-            }
-            case ConversationService.Closed closed -> node.put("closed", closed.room());
-            case MembersService.Answer members -> {
-                if (members.room() != null) {
-                    node.put("room", members.room());
-                }
-                final ArrayNode list = node.putArray("members");
-                for (final MembersService.Row member : members.members()) {
-                    final ObjectNode row =
-                            list.addObject()
-                                    .put("id", member.id())
-                                    .put("shown", member.shown())
-                                    .put("state", member.state())
-                                    .put("kind", member.kind());
-                    if (member.task() != null) {
-                        row.put("task", member.task());
-                    }
-                    if (member.login() != null) {
-                        row.put("login", member.login());
-                    }
-                }
-            }
-        }
-        return node;
+    private static WireRecord document(final Answer answer) {
+        return switch (answer) {
+            case SetupService.Answer.Admitted admitted ->
+                    SetupAnswer.builder()
+                            .admitted(true)
+                            .account(account(admitted.account()))
+                            .secrets(admitted.secrets())
+                            .conversation(admitted.conversation())
+                            .reaches(List.of(admitted.reaches()))
+                            .login(admitted.login())
+                            .build();
+            case SetupService.Answer.NotAdmitted waiting ->
+                    SetupAnswer.builder()
+                            .admitted(false)
+                            .account(account(waiting.account()))
+                            .login(waiting.login())
+                            .address(waiting.address())
+                            .room(waiting.room())
+                            .build();
+            // Written only as true: absent says that a stop leaves the task in its room.
+            case EnrollService.Answer enrolled ->
+                    new EnrollAnswer(
+                            enrolled.secrets(),
+                            enrolled.address(),
+                            enrolled.leaves() ? true : null);
+            // Nothing to keep: the account is gone.
+            case RetireService.Answer _ -> new RetireAnswer();
+            case JoinService.Answer.Invited invited ->
+                    new JoinAnswer(
+                            where(invited.where()),
+                            invited.user(),
+                            invited.room(),
+                            invited.shown());
+            // Not in the room: nothing was done.
+            case PartService.Answer.Absent _ -> new PartAnswer(null);
+            case PartService.Answer.Removed removed -> new PartAnswer(removed.id());
+            case ClearService.Answer cleared ->
+                    new ClearAnswer(
+                            cleared.removed(),
+                            cleared.kept().stream()
+                                    .map(each -> new Kept(each.what(), each.why()))
+                                    .toList());
+            case ConversationService.Closed closed -> new CloseAnswer(closed.room());
+            case MembersService.Answer members ->
+                    new MembersAnswer(
+                            members.room(),
+                            members.members().stream()
+                                    .map(
+                                            row ->
+                                                    new Member(
+                                                            row.id(),
+                                                            row.shown(),
+                                                            row.state(),
+                                                            row.kind(),
+                                                            row.task(),
+                                                            row.login()))
+                                    .toList());
+        };
     }
 
-    private static void account(final ObjectNode node, final SetupService.LoginAccount account) {
-        node.putObject("account")
-                .put(Config.ADMIN_TOKEN, account.adminToken())
-                .put(Config.MACHINE_SECRET, account.machineSecret())
-                .put(Config.LOGIN, account.login());
+    private static Map<String, String> account(final SetupService.LoginAccount account) {
+        final Map<String, String> secrets = new LinkedHashMap<>();
+        secrets.put(Config.ADMIN_TOKEN, account.adminToken());
+        secrets.put(Config.MACHINE_SECRET, account.machineSecret());
+        secrets.put(Config.LOGIN, account.login());
+        return secrets;
     }
 
     /** The port only where the homeserver is this machine's loopback, which a client forwards. */
-    private static void where(final ObjectNode node, final JoinService.Where where) {
-        node.put("homeserver", where.homeserver()).put("loopback", where.loopback());
-        if (where.loopback()) {
-            node.put("port", where.port());
-        }
-    }
-
-    private static void putAll(final ObjectNode node, final Map<String, String> values) {
-        values.forEach(node::put);
+    private static Where where(final JoinService.Where where) {
+        return new Where(
+                where.homeserver(),
+                where.loopback(),
+                where.loopback() ? (long) where.port() : null);
     }
 
     static boolean loopback(final URI url) {

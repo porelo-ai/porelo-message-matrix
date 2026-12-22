@@ -8,8 +8,9 @@ rules a change follows, which hold for a person as for an agent. Read it first:
 
 - **Build and test** as [Build](#build) says; podman is needed because the integration tests start the pinned
   Matrix homeserver in a container.
-- **What the transport is to Porelo** is its contract, [the transport](doc/transport.md): its verbs, settings and
-  exit codes. A change to it is made here and in `porelo` together.
+- **What the transport is to Porelo** is contract [Transport](https://github.com/porelo-ai/porelo-contracts/blob/main/doc/transport.md),
+  written in `porelo-contracts` alone; a change to it is made there first. What is this transport's own is in
+  [the transport](doc/transport.md).
 - **Why it is built as it is**, accepted risks included, is in [the decisions](doc/decisions.md).
 
 ## Build

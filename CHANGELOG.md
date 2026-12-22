@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `describe` names the contract's version as the text `"1.0"` instead of the number 1, which a Porelo that reads the
+  number refuses. Every document Porelo reads from the transport is written through the records of `porelo-contracts`,
+  where contract Transport is described now; apart from the version and the order of its members, no document changes.
 - A `homeserver.conf` in gate mode that leaves the homeserver's loopback port open is refused: the verbs run in the
   homeserver's account, `expel` and `hold` end with 78, and the gate forbids every caller (403), until
   `gate --prepare`, which always writes the closed inner port `8009`, closes it and the homeserver's unit is started

@@ -25,6 +25,6 @@ From the same package repository as Porelo:
 
 A program Porelo runs over files, written in Java 25 and built as a GraalVM native executable. It decides nothing
 about what may pass and never parses a message - that is the filter's, in `porelo-message-sluice`. Its contract with
-Porelo is [the transport](doc/transport.md), and why it is built this way is in [the decisions](doc/decisions.md).
+Porelo is [Transport](https://github.com/porelo-ai/porelo-contracts/blob/main/doc/transport.md) in `porelo-contracts`, what is its own is in [the transport](doc/transport.md), and why it is built this way is in [the decisions](doc/decisions.md).
 How to build and test it is in [CONTRIBUTING.md](CONTRIBUTING.md); a vulnerability is reported as
 [SECURITY.md](SECURITY.md) says.

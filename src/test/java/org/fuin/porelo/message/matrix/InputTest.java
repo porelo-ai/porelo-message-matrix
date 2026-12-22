@@ -202,4 +202,14 @@ class InputTest {
                 .hasMessageContaining("PATH")
                 .hasMessageNotContaining(TOKEN);
     }
+
+    /** Harm guarded: a member the contract renames is refused here, so no verb runs any more. */
+    @Test
+    void theMembersReadAreTheContracts() {
+        assertThat(
+                        new org.fuin.porelo.contracts.messaging.transport.Input(Map.of(), Map.of())
+                                .toDocument()
+                                .keySet())
+                .isEqualTo(Input.KEYS);
+    }
 }

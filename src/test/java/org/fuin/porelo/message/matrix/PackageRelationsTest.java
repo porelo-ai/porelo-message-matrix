@@ -38,7 +38,10 @@ class PackageRelationsTest {
      * exact.
      */
     private static final Map<String, String> ALLOWED =
-            Map.of("porelo-wire", "org.fuin.porelo.wire..");
+            Map.of(
+                    "porelo-wire", "org.fuin.porelo.wire..",
+                    "porelo-contracts-base", "org.fuin.porelo.contracts.base",
+                    "porelo-contracts-messaging", "org.fuin.porelo.contracts.messaging..");
 
     @Test
     void usesOnlyThePackagesOfWhatItsPomDeclares() {

@@ -180,6 +180,10 @@ class PackagesIT {
                 .containsPattern("(?m)^com\\.fasterxml\\.jackson\\.core:jackson-core:")
                 .containsPattern("(?m)^com\\.fasterxml\\.jackson\\.core:jackson-databind:")
                 .containsPattern("(?m)^org\\.jspecify:jspecify:")
+                .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-contracts-base:")
+                .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-contracts-messaging:")
+                .as("a transport is run over files and takes no HTTP library")
+                .doesNotContain("porelo-contracts-http")
                 .containsPattern("(?m)^GraalVM runtime ")
                 .contains("Werner Randelshofer");
 
