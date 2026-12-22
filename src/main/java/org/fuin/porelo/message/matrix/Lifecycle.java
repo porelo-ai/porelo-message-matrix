@@ -130,8 +130,9 @@ final class Lifecycle {
                 // Nothing to keep: the account is gone.
             }
             case JoinService.Answer.Invited invited -> {
-                login(node, invited.where(), invited.user(), invited.room());
-                node.put("invited", true);
+                where(node.putObject("where"), invited.where());
+                node.put("user", invited.user());
+                node.put("room", invited.room());
                 node.put("shown", invited.shown());
             }
             case PartService.Answer.Absent _ -> {
@@ -181,20 +182,11 @@ final class Lifecycle {
                 .put(Config.LOGIN, account.login());
     }
 
-    /** A person's login; the port only where the homeserver is this machine's loopback. */
-    private static void login(
-            final ObjectNode node,
-            final JoinService.Where where,
-            final String user,
-            final String room) {
-        final ObjectNode login =
-                node.putObject("login")
-                        .put("homeserver", where.homeserver())
-                        .put("user", user)
-                        .put("room", room);
-        login.put("loopback", Boolean.toString(where.loopback()));
+    /** The port only where the homeserver is this machine's loopback, which a client forwards. */
+    private static void where(final ObjectNode node, final JoinService.Where where) {
+        node.put("homeserver", where.homeserver()).put("loopback", where.loopback());
         if (where.loopback()) {
-            login.put("port", Integer.toString(where.port()));
+            node.put("port", where.port());
         }
     }
 

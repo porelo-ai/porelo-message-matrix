@@ -95,7 +95,7 @@ conversation and needs `--conversation N` (64 without it); `clear` acts in all o
 | `setup --project P --conversation N [--login L] [--loopback-only]` | Has the gate make the conversation's room, and makes this login's provisioning account and relay | The account, the relay's secrets and the room, or that the login is not admitted yet |
 | `enroll --project P --conversation N --task T [--display S] [--login L] [--loopback-only]` | Enrolls a task's account in the conversation's room | `secrets`, `address` and `leaves` |
 | `retire --project P --conversation N --task T [--login L]` | Takes a task's account out of the room and frees its name | `{}` |
-| `join --project P --conversation N --person X [--login L] [--loopback-only]` | Invites another login of this machine into the room | `login`, `invited` and `shown` |
+| `join --project P --conversation N --person X [--login L] [--loopback-only]` | Invites another login of this machine into the room | `where`, `user`, `room` and `shown` |
 | `part --project P --conversation N --person X [--login L] [--loopback-only]` | Takes a login's accounts out of the room | `{"removed":"@X:server"}` or `{}` |
 | `members --project P --conversation N [--login L] [--loopback-only]` | Lists the room's members without changing anything | The room and its members, or an empty member list |
 | `close --project P --conversation N [--login L] [--loopback-only]` | Ends the conversation; its room stays to read | `{"closed":"<alias>"}` |
@@ -185,9 +185,9 @@ digits or hyphens; any other is a usage error (64).
   account, and the invitation stands.
 - A conversation that has ended is refused (78).
 - No task can let anybody in.
-- Prints `{"login":{"homeserver":…,"user":"@X:server","room":"#porelo-P+N:server","loopback":"false"},"invited":true,"shown":…}`;
+- Prints `{"where":{"homeserver":…,"loopback":false},"user":"@X:server","room":"#porelo-P+N:server","shown":…}`;
   `shown` says to sign in with "Your login on this host" and accept the invitation. Where the homeserver is a
-  loopback name, `loopback` is `"true"` and `login` carries its `port` too.
+  loopback name, `loopback` is `true` and `where` carries its `port` too, a number: 80 where the address names none.
 
 ### part
 

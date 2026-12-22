@@ -88,20 +88,41 @@ class LifecycleWrittenTest {
                 .isEqualTo("{}");
     }
 
+    private static String joined(final String homeserver) {
+        return Lifecycle.written(
+                new JoinService.Answer.Invited(
+                        JoinService.Where.of(URI.create(homeserver)),
+                        "@ann:s",
+                        "#r:s",
+                        "accept it"));
+    }
+
     @Test
-    void aPersonInvitedKeepsTheirAccountAndGetsNoPassword() {
-        assertThat(
-                        Lifecycle.written(
-                                new JoinService.Answer.Invited(
-                                        JoinService.Where.of(URI.create("http://127.0.0.1:8008")),
-                                        "@ann:s",
-                                        "#r:s",
-                                        "accept it")))
-                .as("a join's answer for a person another room has")
+    void aPersonInvitedKeepsWhereTheySignInAndGetsNoPassword() {
+        assertThat(joined("http://127.0.0.1:8008"))
+                .as("a join's answer on this machine's loopback")
                 .isEqualTo(
-                        "{\"login\":{\"homeserver\":\"http://127.0.0.1:8008\",\"user\":\"@ann:s\","
-                                + "\"room\":\"#r:s\",\"loopback\":\"true\",\"port\":\"8008\"},"
-                                + "\"invited\":true,\"shown\":\"accept it\"}");
+                        "{\"where\":{\"homeserver\":\"http://127.0.0.1:8008\","
+                                + "\"loopback\":true,\"port\":8008},"
+                                + "\"user\":\"@ann:s\",\"room\":\"#r:s\",\"shown\":\"accept it\"}");
+    }
+
+    /** Harm guarded: Porelo refuses the port -1, so the person let in is never listed. */
+    @Test
+    void aLoopbackHomeserverThatNamesNoPortAnswersTheOneItListensOn() {
+        assertThat(joined("http://localhost"))
+                .as("a join's answer for a loopback name without a port")
+                .contains(
+                        "\"where\":{\"homeserver\":\"http://localhost\",\"loopback\":true,\"port\":80}");
+    }
+
+    @Test
+    void aHomeserverBehindASocketIsNoLoopbackAndHasNoPort() {
+        assertThat(joined("unix:/run/gate-sample/client.sock"))
+                .as("a join's answer for the machine's gate")
+                .contains(
+                        "\"where\":{\"homeserver\":\"unix:/run/gate-sample/client.sock\","
+                                + "\"loopback\":false}");
     }
 
     @Test

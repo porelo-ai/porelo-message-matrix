@@ -512,12 +512,14 @@ class ConversationIT {
 
         final JsonNode joined = done(at(talk, "join", "--person", login), "join");
 
-        assertThat(joined.path("invited").asBoolean()).as("%s", joined).isTrue();
-        assertThat(joined.path("login").path("user").asText()).isEqualTo(own);
-        assertThat(joined.path("login").path("room").asText())
-                .isEqualTo("#porelo-demo+plan-a:localhost");
-        assertThat(joined.path("login").path("homeserver").asText()).startsWith("unix:");
-        assertThat(joined.path("login").has("password")).as("no password").isFalse();
+        assertThat(joined.path("user").asText()).as("%s", joined).isEqualTo(own);
+        assertThat(joined.path("room").asText()).isEqualTo("#porelo-demo+plan-a:localhost");
+        assertThat(joined.path("where").path("homeserver").asText()).startsWith("unix:");
+        assertThat(joined.path("where").path("loopback").isBoolean())
+                .as("loopback is a boolean: %s", joined)
+                .isTrue();
+        assertThat(joined.path("shown").asText()).as("what the person does next").isNotBlank();
+        assertThat(joined.findValue("password")).as("no password at any level").isNull();
 
         final MatrixClient person = person();
         assertThat(
@@ -533,9 +535,9 @@ class ConversationIT {
         assertThat(person.get(path(talk) + "/messages?dir=b&limit=100").path("chunk").toString())
                 .as("the person reads what the task wrote")
                 .contains("waiting");
-        assertThat(done(at(talk, "join", "--person", login), "join again").path("invited"))
+        assertThat(done(at(talk, "join", "--person", login), "join again"))
                 .as("asked again, the person in the room gets the same answer")
-                .isEqualTo(joined.path("invited"));
+                .isEqualTo(joined);
         assertThat(membersOf(talk)).containsEntry(own, "join");
     }
 }

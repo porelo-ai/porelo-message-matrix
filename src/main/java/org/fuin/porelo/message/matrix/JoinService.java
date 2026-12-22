@@ -8,8 +8,13 @@ final class JoinService {
     /** Where a person signs in: the homeserver, and its port when it is this machine's loopback. */
     record Where(String homeserver, boolean loopback, int port) {
 
+        /** The port a homeserver's plain HTTP address means when it names none. */
+        private static final int HTTP_PORT = 80;
+
         static Where of(final URI url) {
-            return new Where(url.toString(), Lifecycle.loopback(url), url.getPort());
+            final int port = url.getPort();
+            return new Where(
+                    url.toString(), Lifecycle.loopback(url), port == -1 ? HTTP_PORT : port);
         }
     }
 
