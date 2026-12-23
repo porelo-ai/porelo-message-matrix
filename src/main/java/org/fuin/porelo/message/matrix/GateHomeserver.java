@@ -37,13 +37,9 @@ final class GateHomeserver implements GateService.Backend {
     }
 
     @Override
-    public GateResponse exchange(
-            final String token,
-            final String method,
-            final String path,
-            final @Nullable JsonNode body)
+    public GateResponse exchange(final String token, final Ask ask, final @Nullable JsonNode body)
             throws Failure, IOException {
-        return GateResponse.upstream(client(token).rawExchange(method, path, body));
+        return GateResponse.upstream(client(token).rawExchange(ask, body));
     }
 
     @Override

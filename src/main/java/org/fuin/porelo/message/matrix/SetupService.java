@@ -73,7 +73,7 @@ final class SetupService {
             throws Failure {
         final List<String> joined = new ArrayList<>();
         nobody.as(relay.accessToken())
-                .get("/_matrix/client/v3/joined_rooms")
+                .get(Ask.of(MatrixRoutes.JOINED_ROOMS))
                 .path("joined_rooms")
                 .forEach(room -> joined.add(room.asText()));
         final ClearReport report = new ClearReport();

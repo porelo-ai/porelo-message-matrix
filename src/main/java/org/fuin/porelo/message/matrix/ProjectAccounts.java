@@ -17,9 +17,7 @@ final class ProjectAccounts {
             throws Failure {
         nobody.as(account.accessToken())
                 .put(
-                        "/_matrix/client/v3/profile/"
-                                + MatrixClient.segment(account.userId())
-                                + "/displayname",
+                        Ask.of(MatrixRoutes.SET_DISPLAY_NAME, account.userId()),
                         MatrixClient.JSON.createObjectNode().put("displayname", name));
     }
 
@@ -37,7 +35,7 @@ final class ProjectAccounts {
             throws Failure {
         if (keptToken != null && !keptToken.isBlank()) {
             final MatrixClient.Answer whoami =
-                    nobody.as(keptToken).exchange("GET", "/_matrix/client/v3/account/whoami", null);
+                    nobody.as(keptToken).exchange(Ask.of(MatrixRoutes.WHOAMI), null);
             final String userId = whoami.body().path("user_id").asText("");
             if (whoami.status() == 200 && userId.startsWith("@" + localpart + ":")) {
                 return new Accounts.Session(userId, keptToken);

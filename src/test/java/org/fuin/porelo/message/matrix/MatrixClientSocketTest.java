@@ -31,7 +31,11 @@ class MatrixClientSocketTest {
                 new FakeSocketHomeserver(
                         dir.resolve("hs.sock"),
                         "HTTP/1.1 200 OK\r\ncOnTeNt-LeNgTh: 11\r\n\r\n{\"ok\":true}")) {
-            assertThat(client("syt_token").get("/_matrix/test?q=%2F").path("ok").asBoolean())
+            assertThat(
+                            client("syt_token")
+                                    .get(RawAsk.get("/_matrix/test?q=%2F"))
+                                    .path("ok")
+                                    .asBoolean())
                     .as("the socket's JSON answer")
                     .isTrue();
             assertThat(server.request())
@@ -52,7 +56,7 @@ class MatrixClientSocketTest {
                         dir.resolve("hs.sock"),
                         "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"ok\":true}")) {
             final var body = MatrixClient.JSON.createObjectNode().put("text", "café");
-            assertThat(client("").post("/_matrix/login", body).path("ok").asBoolean())
+            assertThat(client("").post(RawAsk.post("/_matrix/login"), body).path("ok").asBoolean())
                     .as("a response delimited by close")
                     .isTrue();
             assertThat(server.request())
@@ -74,7 +78,7 @@ class MatrixClientSocketTest {
                 new FakeSocketHomeserver(
                         dir.resolve("hs.sock"),
                         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=yes\r\n{\"ok\"\r\n6\r\n:true}\r\n0\r\nX-Trailer: done\r\n\r\n")) {
-            assertThat(client("").get("/_matrix/test").path("ok").asBoolean())
+            assertThat(client("").get(RawAsk.get("/_matrix/test")).path("ok").asBoolean())
                     .as("chunk framing and trailers do not enter the JSON")
                     .isTrue();
             assertThat(server.request()).as("the request reached the socket").startsWith("GET ");
@@ -89,12 +93,11 @@ class MatrixClientSocketTest {
                         "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{",
                         true)) {
             final SocketWire wire = new SocketWire(dir.resolve("hs.sock"), Duration.ofSeconds(10));
-            final HttpRequest request =
+            final HttpRequest.Builder request =
                     HttpRequest.newBuilder(URI.create("http://localhost/_matrix/test"))
                             .timeout(Duration.ofMillis(100))
-                            .GET()
-                            .build();
-            assertThatThrownBy(() -> wire.send(request))
+                            .GET();
+            assertThatThrownBy(() -> wire.send(MatrixRoutes.VERSIONS, request))
                     .as("a peer that withholds the end of a body cannot hang a verb")
                     .isInstanceOf(HttpTimeoutException.class);
             assertThat(server.request())
@@ -106,7 +109,7 @@ class MatrixClientSocketTest {
     @Test
     void unreachableSocketIsTemporary() throws Failure {
         final MatrixClient client = client("t");
-        assertThatThrownBy(() -> client.get("/_matrix/test"))
+        assertThatThrownBy(() -> client.get(RawAsk.get("/_matrix/test")))
                 .as("an unreachable socket can be retried like TCP")
                 .isInstanceOfSatisfying(
                         Failure.class,

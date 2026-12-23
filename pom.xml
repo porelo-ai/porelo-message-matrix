@@ -39,6 +39,8 @@
         <porelo-wire.version>0.5.1-SNAPSHOT</porelo-wire.version>
         <!-- The generated records of contract Transport and the Json that writes them. -->
         <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
+        <porelo-forge-http.version>0.1.0-SNAPSHOT</porelo-forge-http.version>
+        <porelo-telemetry.version>0.1.0-SNAPSHOT</porelo-telemetry.version>
         <main.class>org.fuin.porelo.message.matrix.Main</main.class>
         <transport.name>porelo-message-transport-matrix</transport.name>
         <!-- Porelo runs an adapter only as adapters/<name>/adapter, <name> being what describe answers. -->
@@ -88,6 +90,16 @@
             <version>${porelo-contracts.version}</version>
         </dependency>
         <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+            <version>${porelo-forge-http.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-telemetry</artifactId>
+            <version>${porelo-telemetry.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
@@ -107,6 +119,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The build's version, for the telemetry to name. -->
+            <resource>
+                <directory>src/main/filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>

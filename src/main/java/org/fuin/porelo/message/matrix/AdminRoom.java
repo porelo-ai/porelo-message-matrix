@@ -47,12 +47,10 @@ final class AdminRoom {
     static AdminRoom of(final MatrixClient admin, final String adminId) throws Failure {
         final String alias = "#admins:" + server(adminId);
         for (final JsonNode joined :
-                admin.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                admin.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final JsonNode name =
                     admin.find(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(joined.asText())
-                                    + "/state/m.room.canonical_alias");
+                            Ask.of(MatrixRoutes.STATE, joined.asText(), "m.room.canonical_alias"));
             if (name != null && alias.equals(name.path("alias").asText())) {
                 return new AdminRoom(admin, adminId, joined.asText());
             }
@@ -85,10 +83,7 @@ final class AdminRoom {
         final String txn = "porelo-admin-" + Accounts.password();
         final String sent =
                 admin.put(
-                                "/_matrix/client/v3/rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/send/m.room.message/"
-                                        + txn,
+                                Ask.of(MatrixRoutes.SEND, room, "m.room.message", txn),
                                 MatrixClient.JSON
                                         .createObjectNode()
                                         .put("msgtype", "m.text")
@@ -102,9 +97,9 @@ final class AdminRoom {
             // answers; another command's answer, or a notice of its own, is passed over.
             final JsonNode chunk =
                     admin.get(
-                                    "/_matrix/client/v3/rooms/"
-                                            + MatrixClient.segment(room)
-                                            + "/messages?dir=b&limit=20")
+                                    Ask.of(MatrixRoutes.MESSAGES, room)
+                                            .with("dir", "b")
+                                            .with("limit", "20"))
                             .path("chunk");
             for (final JsonNode event : chunk) {
                 if (sent.equals(event.path("event_id").asText())) {

@@ -86,6 +86,20 @@ class GateServiceTest {
                             @Override
                             public GateResponse exchange(
                                     final String token,
+                                    final Ask ask,
+                                    final @Nullable JsonNode body)
+                                    throws IOException {
+                                return answer(token, ask.route().method(), address(ask), body);
+                            }
+
+                            @Override
+                            public GateResponse passwordLogin(final GateRequest request)
+                                    throws IOException {
+                                return answer("", request.method(), request.path(), null);
+                            }
+
+                            private GateResponse answer(
+                                    final String token,
                                     final String method,
                                     final String path,
                                     final @Nullable JsonNode body)
@@ -405,7 +419,7 @@ class GateServiceTest {
                             request(
                                     "GET",
                                     "/_matrix/client/v3/register/available?username="
-                                            + MatrixClient.segment(user),
+                                            + Ask.segment(user),
                                     "",
                                     ""))
                     .as("asking about a foreign name")
@@ -507,10 +521,17 @@ class GateServiceTest {
                             @Override
                             public GateResponse exchange(
                                     final String token,
-                                    final String method,
-                                    final String path,
+                                    final Ask ask,
                                     final @Nullable JsonNode body) {
+                                final String path = address(ask);
+
                                 reached.add(path);
+                                return new GateResponse(200, MatrixClient.JSON.createObjectNode());
+                            }
+
+                            @Override
+                            public GateResponse passwordLogin(final GateRequest request) {
+                                reached.add(request.path());
                                 return new GateResponse(200, MatrixClient.JSON.createObjectNode());
                             }
 
@@ -723,8 +744,7 @@ class GateServiceTest {
             throws Exception {
         return request(
                 "GET",
-                "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                        + MatrixClient.segment(redirect),
+                "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl=" + Ask.segment(redirect),
                 "",
                 "",
                 host,
@@ -765,7 +785,7 @@ class GateServiceTest {
                         request(
                                 "GET",
                                 "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                                        + MatrixClient.segment("element://vector/webapp/?x=1#keep"),
+                                        + Ask.segment("element://vector/webapp/?x=1#keep"),
                                 "",
                                 ""))
                 .as("SSO redirect")
@@ -932,7 +952,7 @@ class GateServiceTest {
                         request(
                                 "GET",
                                 "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                                        + MatrixClient.segment("element://vector/webapp/"),
+                                        + Ask.segment("element://vector/webapp/"),
                                 "",
                                 ""))
                 .as("SSO redirect")
@@ -990,7 +1010,7 @@ class GateServiceTest {
                         request(
                                 "GET",
                                 "/_matrix/client/v3/login/sso/redirect?redirectUrl="
-                                        + MatrixClient.segment("javascript:alert(1)"),
+                                        + Ask.segment("javascript:alert(1)"),
                                 "",
                                 ""))
                 .as("unsafe redirect")
@@ -1476,5 +1496,13 @@ class GateServiceTest {
                                 "")
                         .toString();
         assertThat(text).contains("/_matrix/client/v3/register").doesNotContain(token, password);
+    }
+
+    private static String address(final Ask ask) {
+        try {
+            return ask.address();
+        } catch (final Ask.Refused ex) {
+            throw new AssertionError(ex);
+        }
     }
 }

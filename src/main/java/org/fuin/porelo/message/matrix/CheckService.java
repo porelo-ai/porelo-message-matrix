@@ -19,7 +19,7 @@ final class CheckService {
     void check() throws Failure {
         try {
             final String userId =
-                    client.get("/_matrix/client/v3/account/whoami").path("user_id").asText("");
+                    client.get(Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
             if (userId.isEmpty()) {
                 throw new Failure(
                         NOT_USABLE,

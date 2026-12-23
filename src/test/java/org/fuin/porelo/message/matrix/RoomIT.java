@@ -97,7 +97,7 @@ class RoomIT {
         core = gated.direct(gated.signIn().config().accessToken());
         named(core, "Agent Core");
         core.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(room)),
                 MatrixClient.JSON.createObjectNode());
         // Never the login of the account the test runs in, which signs in as Agent Core.
         matrix = member("mxagent", "Agent Matrix");
@@ -139,9 +139,10 @@ class RoomIT {
     /** The account's name, set before it joins, so the room shows it. */
     private static void named(final MatrixClient account, final String display) throws Failure {
         account.put(
-                "/_matrix/client/v3/profile/"
-                        + MatrixClient.segment(Accounts.whoami(account))
-                        + "/displayname",
+                RawAsk.put(
+                        "/_matrix/client/v3/profile/"
+                                + Ask.segment(Accounts.whoami(account))
+                                + "/displayname"),
                 MatrixClient.JSON.createObjectNode().put("displayname", display));
     }
 
@@ -159,12 +160,12 @@ class RoomIT {
         named(member, display);
         gated.direct(kept.get(Config.ADMIN_TOKEN))
                 .post(
-                        "/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/invite",
+                        RawAsk.post("/_matrix/client/v3/rooms/" + Ask.segment(room) + "/invite"),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("user_id", Accounts.whoami(member)));
         member.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(room)),
                 MatrixClient.JSON.createObjectNode());
         return member;
     }
@@ -236,14 +237,15 @@ class RoomIT {
     void otherAgentsLinesDoNotHoldAPostAndRetrySendsOneEventWithMentions() throws Exception {
         success("read");
         send(matrix, "Agent Smith: third-only", null);
-        final String since = core.get("/_matrix/client/v3/sync").path("next_batch").asText();
+        final String since =
+                core.get(RawAsk.get("/_matrix/client/v3/sync")).path("next_batch").asText();
         final Path file = text("Agent Matrix, Agent Smith, ALL AGENTS: answer");
         assertThat(room("post", file.toString()).exit())
                 .as("another agent's unread work does not hold the post")
                 .isZero();
         assertThat(room("post", file.toString()).exit()).as("a retry is accepted").isZero();
         final List<JsonNode> sent = new ArrayList<>();
-        core.get("/_matrix/client/v3/sync?since=" + MatrixClient.segment(since))
+        core.get(RawAsk.get("/_matrix/client/v3/sync?since=" + Ask.segment(since)))
                 .path("rooms")
                 .path("join")
                 .path(room)
@@ -295,10 +297,11 @@ class RoomIT {
                 final CountDownLatch first = gate.awaitSync();
                 first.countDown();
                 matrix.put(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
-                                + "/typing/"
-                                + MatrixClient.segment(Accounts.whoami(matrix)),
+                        RawAsk.put(
+                                "/_matrix/client/v3/rooms/"
+                                        + Ask.segment(room)
+                                        + "/typing/"
+                                        + Ask.segment(Accounts.whoami(matrix))),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("typing", true)
@@ -352,9 +355,10 @@ class RoomIT {
         success("post", text("Agent Core, Agent Matrix: reply").toString());
         final JsonNode event =
                 core.get(
-                                "/_matrix/client/v3/rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/messages?dir=b&limit=1")
+                                RawAsk.get(
+                                        "/_matrix/client/v3/rooms/"
+                                                + Ask.segment(room)
+                                                + "/messages?dir=b&limit=1"))
                         .path("chunk")
                         .get(0);
         assertThat(event.path("content").path("m.mentions").path("user_ids"))
@@ -367,10 +371,10 @@ class RoomIT {
     void anEditDoesNotBecomeUnreadWork() throws Exception {
         success("read");
         final String path =
-                "/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/send/m.room.message/";
+                "/_matrix/client/v3/rooms/" + Ask.segment(room) + "/send/m.room.message/";
         final String original =
                 matrix.put(
-                                path + "original",
+                                RawAsk.put(path + "original"),
                                 MatrixClient.JSON
                                         .createObjectNode()
                                         .put("msgtype", "m.text")
@@ -387,7 +391,7 @@ class RoomIT {
         edit.putObject("m.new_content")
                 .put("msgtype", "m.text")
                 .put("body", "Agent Core: corrected");
-        matrix.put(path + "edit", edit);
+        matrix.put(RawAsk.put(path + "edit"), edit);
         success("post", text("Agent Matrix: reply").toString());
         assertThat(success("read").out()).as("the edit is not a new line").isEmpty();
     }
@@ -450,7 +454,7 @@ class RoomIT {
                                         authorization == null
                                                 ? ""
                                                 : authorization.substring("Bearer ".length()))
-                                .rawExchange("GET", path, null);
+                                .rawExchange(RawAsk.of("GET", path), null);
                 final byte[] body = response.body();
                 exchange.sendResponseHeaders(
                         response.statusCode(), body.length == 0 ? -1 : body.length);
@@ -499,19 +503,20 @@ class RoomIT {
     @Test
     void onlyTextEventsInTheChosenRoomCount() throws Exception {
         success("read");
-        final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/send/";
+        final String path = "/_matrix/client/v3/rooms/" + Ask.segment(room) + "/send/";
         matrix.put(
-                path + "m.room.message/notice",
+                RawAsk.put(path + "m.room.message/notice"),
                 MatrixClient.JSON
                         .createObjectNode()
                         .put("msgtype", "m.notice")
                         .put("body", "All agents: notice"));
-        matrix.put(path + "m.reaction/reaction", MatrixClient.JSON.createObjectNode());
+        matrix.put(RawAsk.put(path + "m.reaction/reaction"), MatrixClient.JSON.createObjectNode());
         final String elsewhere = anotherRoom();
         matrix.put(
-                "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(elsewhere)
-                        + "/send/m.room.message/elsewhere",
+                RawAsk.put(
+                        "/_matrix/client/v3/rooms/"
+                                + Ask.segment(elsewhere)
+                                + "/send/m.room.message/elsewhere"),
                 MatrixClient.JSON
                         .createObjectNode()
                         .put("msgtype", "m.text")
@@ -601,10 +606,11 @@ class RoomIT {
             content.putObject("m.mentions").putArray("user_ids").add(mention);
         }
         client.put(
-                "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
-                        + "/send/m.room.message/fixture-"
-                        + transaction++,
+                RawAsk.put(
+                        "/_matrix/client/v3/rooms/"
+                                + Ask.segment(room)
+                                + "/send/m.room.message/fixture-"
+                                + transaction++),
                 content);
     }
 
@@ -662,9 +668,11 @@ class RoomIT {
                 MatrixClient.JSON.createObjectNode().put("preset", "private_chat");
         request.putArray("invite").add(self);
         final String id =
-                matrix.post("/_matrix/client/v3/createRoom", request).path("room_id").asText();
+                matrix.post(RawAsk.post("/_matrix/client/v3/createRoom"), request)
+                        .path("room_id")
+                        .asText();
         core.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(id),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(id)),
                 MatrixClient.JSON.createObjectNode());
         return id;
     }

@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class GateService {
     private static final String CLIENT = "/_matrix/client/";
-    private static final String WHOAMI = CLIENT + "v3/account/whoami";
 
     /** The gate's own requests for a conversation's room, never forwarded. */
     static final String CONVERSATION = CLIENT + "unstable/org.fuin.porelo/conversation/";
@@ -38,7 +37,7 @@ final class GateService {
 
     /** The homeserver behind the gate, reached only by the homeserver account's private socket. */
     interface Backend extends GateConversations.Holder {
-        GateResponse exchange(String token, String method, String path, @Nullable JsonNode body)
+        GateResponse exchange(String token, Ask ask, @Nullable JsonNode body)
                 throws Failure, IOException;
 
         int forward(GateRequest request, OutputStream out) throws Failure, IOException;
@@ -46,9 +45,8 @@ final class GateService {
         /** A client of the homeserver itself, acting as {@code token}. */
         MatrixClient client(String token) throws Failure, IOException;
 
-        default GateResponse passwordLogin(final GateRequest request) throws Failure, IOException {
-            return exchange("", request.method(), request.path(), body(request.body()));
-        }
+        /** The caller's own login, sent on as it was read. */
+        GateResponse passwordLogin(GateRequest request) throws Failure, IOException;
     }
 
     /**
@@ -206,7 +204,8 @@ final class GateService {
         if (!token.isEmpty()) {
             final String hash = GateLoginTokens.hash(token);
             if (!bound.contains(hash)) {
-                final GateResponse identity = backend.exchange(token, "GET", WHOAMI, null);
+                final GateResponse identity =
+                        backend.exchange(token, Ask.of(MatrixRoutes.WHOAMI), null);
                 if (identity.status() != 200) {
                     return identity;
                 }
@@ -299,7 +298,7 @@ final class GateService {
             return GateResponse.error(400, "M_INVALID_PARAM");
         }
         final Administrator admin = administrator();
-        final GateResponse identity = backend.exchange(token, "GET", WHOAMI, null);
+        final GateResponse identity = backend.exchange(token, Ask.of(MatrixRoutes.WHOAMI), null);
         if (identity.status() != 200) {
             return identity;
         }
@@ -380,8 +379,7 @@ final class GateService {
             final GateResponse issued =
                     backend.exchange(
                             admin.token(),
-                            "POST",
-                            adminLogin("@" + login + ":" + admin.server()),
+                            Ask.of(MatrixRoutes.LOGIN_AS, "@" + login + ":" + admin.server()),
                             JSON.createObjectNode());
             if (issued.status() != 200) {
                 return issued;
@@ -390,13 +388,14 @@ final class GateService {
             if (token.isEmpty()) {
                 throw new IOException("homeserver answered no login token");
             }
-            final GateResponse identity = backend.exchange(token, "GET", WHOAMI, null);
+            final GateResponse identity =
+                    backend.exchange(token, Ask.of(MatrixRoutes.WHOAMI), null);
             if (identity.status() != 200
                     || !identity.json()
                             .path("user_id")
                             .asText("")
                             .equals("@" + login + ":" + admin.server())) {
-                backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
+                backend.exchange(token, Ask.of(MatrixRoutes.LOGOUT), JSON.createObjectNode());
                 return forbidden();
             }
             final GateResponse refused = marked(token, "@" + login + ":" + admin.server());
@@ -440,7 +439,7 @@ final class GateService {
     /** Ends a session the person was never given; one the homeserver keeps fails the sign-in. */
     private void end(final String token) throws IOException, Failure {
         final GateResponse ended =
-                backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
+                backend.exchange(token, Ask.of(MatrixRoutes.LOGOUT), JSON.createObjectNode());
         if (ended.status() != 200) {
             throw new IOException(
                     "homeserver kept a session the gate ended: "
@@ -470,12 +469,7 @@ final class GateService {
             final GateResponse written =
                     backend.exchange(
                             token,
-                            "PUT",
-                            CLIENT
-                                    + "v3/user/"
-                                    + MatrixClient.segment(id)
-                                    + "/account_data/"
-                                    + MatrixClient.segment(mark.getKey()),
+                            Ask.of(MatrixRoutes.SET_ACCOUNT_DATA, id, mark.getKey()),
                             mark.getValue());
             if (written.status() != 200) {
                 return written;
@@ -493,7 +487,7 @@ final class GateService {
                 || !GateRules.belongs(body.path("user_id").asText(""), login)) {
             final String token = body.path("access_token").asText("");
             if (!token.isEmpty()) {
-                backend.exchange(token, "POST", CLIENT + "v3/logout", JSON.createObjectNode());
+                backend.exchange(token, Ask.of(MatrixRoutes.LOGOUT), JSON.createObjectNode());
             }
             return forbidden();
         }
@@ -557,7 +551,7 @@ final class GateService {
                         .put("password", body.path("password").asText());
         credentials.putObject("identifier").put("type", "m.id.user").put("user", localpart);
         final GateResponse response =
-                checkedLogin(backend.exchange("", "POST", CLIENT + "v3/login", credentials));
+                checkedLogin(backend.exchange("", Ask.of(MatrixRoutes.LOGIN), credentials));
         return response.status() == 200
                 ? new GateResponse(200, session(response.json()))
                 : response;
@@ -603,9 +597,7 @@ final class GateService {
         final GateResponse answer =
                 backend.exchange(
                         admin.token(),
-                        "GET",
-                        "/_synapse/admin/v1/username_available?username="
-                                + MatrixClient.segment(localpart),
+                        Ask.of(MatrixRoutes.USERNAME_AVAILABLE).with("username", localpart),
                         null);
         if (answer.status() == 200 && !answer.json().path("available").asBoolean(false)) {
             return GateResponse.error(400, "M_USER_IN_USE");
@@ -634,10 +626,9 @@ final class GateService {
                 final GateResponse created =
                         backend.exchange(
                                 admin.token(),
-                                "PUT",
-                                "/_synapse/admin/v2/users/"
-                                        + MatrixClient.segment(
-                                                "@" + localpart + ":" + admin.server()),
+                                Ask.of(
+                                        MatrixRoutes.SET_USER,
+                                        "@" + localpart + ":" + admin.server()),
                                 JSON.createObjectNode().put("password", password));
                 // What the administrator's API says is the gate's to know, not the caller's.
                 return created.status() == 200 || created.status() == 201
@@ -675,7 +666,7 @@ final class GateService {
 
     private Administrator administrator() throws IOException, Failure {
         final String token = GateFiles.readToken(directory().resolve("admin-token"));
-        final GateResponse identity = backend.exchange(token, "GET", WHOAMI, null);
+        final GateResponse identity = backend.exchange(token, Ask.of(MatrixRoutes.WHOAMI), null);
         if (identity.status() != 200) {
             throw new IOException("the gate administrator is not available");
         }
@@ -684,10 +675,6 @@ final class GateService {
             throw new IOException("the gate token is not the administrator's");
         }
         return new Administrator(token, id.substring("@porelo:".length()));
-    }
-
-    private static String adminLogin(final String id) {
-        return "/_synapse/admin/v1/users/" + MatrixClient.segment(id) + "/login";
     }
 
     private static ObjectNode session(final JsonNode body) throws IOException {

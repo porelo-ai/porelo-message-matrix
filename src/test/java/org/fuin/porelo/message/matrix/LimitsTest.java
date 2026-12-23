@@ -125,7 +125,7 @@ class LimitsTest {
                             () ->
                                     RoomMembers.takeOut(
                                             admin,
-                                            "/_matrix/client/v3/rooms/!r",
+                                            "!r",
                                             members,
                                             "#porelo-p+c:example.org",
                                             "taken out",

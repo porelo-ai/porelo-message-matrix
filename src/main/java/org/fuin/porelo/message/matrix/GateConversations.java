@@ -68,8 +68,8 @@ final class GateConversations {
             return new Outcome(State.OPEN, made);
         }
         final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
-        final String path = path(room);
-        final Map<String, String> members = RoomMembers.members(admin, path);
+
+        final Map<String, String> members = RoomMembers.members(admin, room);
         final String person = person();
         final String porelo = porelo();
         if (!in(members, person) && !in(members, porelo)
@@ -77,7 +77,7 @@ final class GateConversations {
                 || banned(members, porelo)) {
             return new Outcome(State.REFUSED, "");
         }
-        if (admin.find(path + "/state/" + Conversation.CLOSED) != null) {
+        if (admin.find(Ask.of(MatrixRoutes.STATE, room, Conversation.CLOSED)) != null) {
             return new Outcome(State.CLOSED, room);
         }
         // A room whose making was cut short may not be held yet.
@@ -86,14 +86,15 @@ final class GateConversations {
         for (final String id : List.of(porelo, person)) {
             if (!in(members, id)) {
                 admin.post(
-                        path + "/invite", MatrixClient.JSON.createObjectNode().put("user_id", id));
+                        Ask.of(MatrixRoutes.INVITE, room),
+                        MatrixClient.JSON.createObjectNode().put("user_id", id));
                 invited = true;
             }
         }
-        if (invited && !stillIn(path, in(members, porelo) ? porelo : person)) {
+        if (invited && !stillIn(room, in(members, porelo) ? porelo : person)) {
             return new Outcome(State.REFUSED, "");
         }
-        letInviteItsOwn(path);
+        letInviteItsOwn(room);
         return new Outcome(State.OPEN, room);
     }
 
@@ -109,37 +110,40 @@ final class GateConversations {
             return new Outcome(State.MISSING, "");
         }
         final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
-        final String path = path(room);
-        final JsonNode power = admin.get(path + "/state/m.room.power_levels");
+
+        final JsonNode power = admin.get(Ask.of(MatrixRoutes.STATE, room, "m.room.power_levels"));
         if (power.path("users").path(porelo()).asInt(0) < MAKER) {
             return new Outcome(State.REFUSED, "");
         }
-        final Map<String, String> members = RoomMembers.members(admin, path);
+        final Map<String, String> members = RoomMembers.members(admin, room);
         // A run cut short after its mark is finished, though a task slipped in meanwhile.
-        final boolean marked = admin.find(path + "/state/" + Conversation.CLOSED) != null;
+        final boolean marked =
+                admin.find(Ask.of(MatrixRoutes.STATE, room, Conversation.CLOSED)) != null;
         if (!marked && holdsATask(members, conversation.project())) {
             return new Outcome(State.TASKS_LEFT, room);
         }
         // Silent first: a run cut short leaves no room marked ended that is still written to.
         final ObjectNode silent = silent(power);
         if (!silent.equals(power)) {
-            admin.put(path + "/state/m.room.power_levels", silent);
+            admin.put(Ask.of(MatrixRoutes.SET_STATE, room, "m.room.power_levels"), silent);
         }
         if (!marked) {
-            admin.put(path + "/state/" + Conversation.CLOSED, MatrixClient.JSON.createObjectNode());
+            admin.put(
+                    Ask.of(MatrixRoutes.SET_STATE, room, Conversation.CLOSED),
+                    MatrixClient.JSON.createObjectNode());
         }
         // One already out too: a run cut short before its account went is finished here.
         for (final String relay : relays(conversation, members)) {
             if (in(members, relay)) {
                 admin.post(
-                        path + "/kick",
+                        Ask.of(MatrixRoutes.KICK, room),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("user_id", relay)
                                 .put("reason", REASON));
             }
             admin.put(
-                    "/_synapse/admin/v2/users/" + MatrixClient.segment(relay),
+                    Ask.of(MatrixRoutes.SET_USER, relay),
                     MatrixClient.JSON.createObjectNode().put("deactivated", true));
         }
         return new Outcome(State.CLOSED, room);
@@ -149,14 +153,16 @@ final class GateConversations {
      * Whether the account that let this login in is still there. One taken out meanwhile opens
      * nothing: what was invited for it goes again.
      */
-    private boolean stillIn(final String path, final String entitled) throws Failure {
-        final Map<String, String> now = RoomMembers.members(admin, path);
+    private boolean stillIn(final String room, final String entitled) throws Failure {
+        final Map<String, String> now = RoomMembers.members(admin, room);
         if (in(now, entitled)) {
             return true;
         }
         for (final String id : List.of(porelo(), person())) {
             if (in(now, id)) {
-                admin.post(path + "/kick", MatrixClient.JSON.createObjectNode().put("user_id", id));
+                admin.post(
+                        Ask.of(MatrixRoutes.KICK, room),
+                        MatrixClient.JSON.createObjectNode().put("user_id", id));
             }
         }
         return false;
@@ -166,11 +172,12 @@ final class GateConversations {
      * Gives this login's Porelo the power to invite, which its own relay and tasks come in by; one
      * let in by another login has none yet.
      */
-    private void letInviteItsOwn(final String path) throws Failure {
-        final ObjectNode power = admin.get(path + "/state/m.room.power_levels").deepCopy();
+    private void letInviteItsOwn(final String room) throws Failure {
+        final ObjectNode power =
+                admin.get(Ask.of(MatrixRoutes.STATE, room, "m.room.power_levels")).deepCopy();
         if (power.path("users").path(porelo()).asInt(0) < GUEST) {
             power.withObjectProperty("users").put(porelo(), GUEST);
-            admin.put(path + "/state/m.room.power_levels", power);
+            admin.put(Ask.of(MatrixRoutes.SET_STATE, room, "m.room.power_levels"), power);
         }
     }
 
@@ -206,7 +213,7 @@ final class GateConversations {
                 .putObject("content")
                 .put("guest_access", "forbidden");
         return Place.roomId(
-                admin.post("/_matrix/client/v3/createRoom", request), conversation.alias(server));
+                admin.post(Ask.of(MatrixRoutes.CREATE_ROOM), request), conversation.alias(server));
     }
 
     /** The room's levels with every act out of everybody's reach; who made it stays readable. */
@@ -252,7 +259,7 @@ final class GateConversations {
     }
 
     private @Nullable JsonNode find(final String alias) throws Failure {
-        return admin.find("/_matrix/client/v3/directory/room/" + MatrixClient.segment(alias));
+        return admin.find(Ask.of(MatrixRoutes.ROOM_OF_ALIAS, alias));
     }
 
     private String person() {
@@ -261,10 +268,6 @@ final class GateConversations {
 
     private String porelo() {
         return "@" + Administrator.ADMIN + "." + login + ":" + server;
-    }
-
-    private static String path(final String room) {
-        return "/_matrix/client/v3/rooms/" + MatrixClient.segment(room);
     }
 
     private static boolean in(final Map<String, String> members, final String id) {

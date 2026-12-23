@@ -89,8 +89,7 @@ final class RoomService {
     void run(final Request request, final Lines lines) throws Failure {
         final String token = credential.token(request.entry());
         final MatrixClient client = new MatrixClient(new Config(request.homeserver(), token));
-        final String self =
-                get(client, "/_matrix/client/v3/account/whoami").path("user_id").asText("");
+        final String self = get(client, Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
         if (self.isEmpty()) {
             throw new Failure(Exit.PROTOCOL, "the homeserver did not say whose token this is");
         }
@@ -131,7 +130,7 @@ final class RoomService {
             final MatrixClient client, final String room, final PositionStore.Position position)
             throws Failure {
         final Set<String> joined = new HashSet<>();
-        get(client, "/_matrix/client/v3/joined_rooms")
+        get(client, Ask.of(MatrixRoutes.JOINED_ROOMS))
                 .path("joined_rooms")
                 .forEach(id -> joined.add(id.asText()));
         if (!position.rooms().isEmpty() && position.rooms().stream().noneMatch(joined::contains)) {
@@ -167,13 +166,11 @@ final class RoomService {
         rooms.putObject("timeline").put("limit", 100).putArray("types").add("m.room.message");
         rooms.putObject("state").putArray("types");
         rooms.putObject("ephemeral").putArray("types");
-        final String path =
-                "/_matrix/client/v3/sync?timeout="
-                        + timeout
-                        + "&filter="
-                        + MatrixClient.segment(filter.toString())
-                        + (since == null ? "" : "&since=" + MatrixClient.segment(since));
-        final JsonNode answer = get(client, path);
+        final Ask ask =
+                Ask.of(MatrixRoutes.SYNC)
+                        .with("timeout", String.valueOf(timeout))
+                        .with("filter", filter.toString());
+        final JsonNode answer = get(client, since == null ? ask : ask.with("since", since));
         final String next = answer.path("next_batch").asText("");
         if (!next.matches("[\\x21-\\x7e]{1,4096}")) {
             throw new Failure(Exit.PROTOCOL, "the homeserver's sync named no usable next position");
@@ -301,10 +298,11 @@ final class RoomService {
         try {
             answer =
                     client.put(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(request.room())
-                                    + "/send/m.room.message/"
-                                    + transaction,
+                            Ask.of(
+                                    MatrixRoutes.SEND,
+                                    request.room(),
+                                    "m.room.message",
+                                    transaction),
                             content);
         } catch (final Failure failure) {
             throw serverFailure(failure);
@@ -376,9 +374,9 @@ final class RoomService {
     }
 
     /** Server error text is untrusted and may echo the bearer credential. */
-    private static JsonNode get(final MatrixClient client, final String path) throws Failure {
+    private static JsonNode get(final MatrixClient client, final Ask ask) throws Failure {
         try {
-            return client.get(path);
+            return client.get(ask);
         } catch (final Failure failure) {
             throw serverFailure(failure);
         }

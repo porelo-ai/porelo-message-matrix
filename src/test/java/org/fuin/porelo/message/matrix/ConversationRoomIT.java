@@ -112,7 +112,7 @@ class ConversationRoomIT {
     }
 
     private static String path(final String room) {
-        return "/_matrix/client/v3/rooms/" + MatrixClient.segment(room);
+        return "/_matrix/client/v3/rooms/" + Ask.segment(room);
     }
 
     @Test
@@ -121,6 +121,10 @@ class ConversationRoomIT {
             "The holder holds matrix while the homeserver keeps a conversation room, saying so in"
                     + " general words")
     void theHomeserverIsHeldWhileItKeepsAConversationRoom() throws Exception {
+        // The holder holds from its start until its first count, and answers only after that one.
+        assertThat(MatrixFeature.ask(gated.env(), "recount").path("rooms").asInt(-1))
+                .as("the rooms the holder counts")
+                .isZero();
         assertThat(removalTry()).as("no room yet, nothing held").isZero();
 
         setup(Map.of(), "alpha", "plan-a");
@@ -154,7 +158,9 @@ class ConversationRoomIT {
                         .put("preset", "private_chat")
                         .put("room_alias_name", new Conversation("foreign", "c").aliasLocalpart());
         final String foreign =
-                asBob.post("/_matrix/client/v3/createRoom", create).path("room_id").asText();
+                asBob.post(RawAsk.post("/_matrix/client/v3/createRoom"), create)
+                        .path("room_id")
+                        .asText();
 
         final JsonNode first = setup(Map.of(), "foreign", "c");
         assertThat(first.path("admitted").asBoolean())
@@ -175,10 +181,11 @@ class ConversationRoomIT {
                         "--task",
                         "porelo-foreign-worker");
         assertThat(enroll.exit()).as("enroll: %s", enroll.err()).isNotZero();
-        final JsonNode joined = asBob.get(path(foreign) + "/joined_members").path("joined");
+        final JsonNode joined =
+                asBob.get(RawAsk.get(path(foreign) + "/joined_members")).path("joined");
         assertThat(joined.size()).as("the foreign room is as it was").isEqualTo(1);
         assertThat(joined.has(bob.userId())).as("with its maker alone").isTrue();
-        assertThat(RoomMembers.members(asBob, path(foreign)))
+        assertThat(RoomMembers.members(asBob, foreign))
                 .as("nobody of Porelo's invited")
                 .containsOnlyKeys(bob.userId());
 
@@ -186,8 +193,7 @@ class ConversationRoomIT {
         assertThat(
                         gated.through(account.get(Config.ADMIN_TOKEN))
                                 .exchange(
-                                        "POST",
-                                        "/_matrix/client/v3/createRoom",
+                                        RawAsk.of("POST", "/_matrix/client/v3/createRoom"),
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put(
@@ -202,7 +208,7 @@ class ConversationRoomIT {
     /** What this client's account reads of the room, or what stopped it. */
     private static String readBy(final MatrixClient client, final String room) {
         try {
-            return client.get(path(room) + "/messages?dir=b&limit=50").toString();
+            return client.get(RawAsk.get(path(room) + "/messages?dir=b&limit=50")).toString();
         } catch (final Failure refused) {
             return "refused: " + refused.getMessage();
         }
@@ -211,7 +217,7 @@ class ConversationRoomIT {
     private void sayAsTheAdministrator(final String room, final String text) throws Exception {
         gated.admin()
                 .put(
-                        path(room) + "/send/m.room.message/" + text,
+                        RawAsk.put(path(room) + "/send/m.room.message/" + text),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("msgtype", "m.text")
@@ -247,7 +253,7 @@ class ConversationRoomIT {
                                         HomeserverToken.registrationToken(gated.env()))
                                 .accessToken());
         bob.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(room)),
                 MatrixClient.JSON.createObjectNode());
         sayAsTheAdministrator(room, "said-while-in");
         assertThat(readBy(bob, room)).as("a member reads").contains("said-while-in");

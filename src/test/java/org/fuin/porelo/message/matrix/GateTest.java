@@ -60,9 +60,10 @@ class GateTest {
                             @Override
                             public GateResponse exchange(
                                     final String token,
-                                    final String method,
-                                    final String path,
+                                    final Ask ask,
                                     final @Nullable JsonNode body) {
+                                final String path = address(ask);
+
                                 calls.add(path);
                                 if (path.endsWith("whoami")) {
                                     return new GateResponse(
@@ -81,6 +82,12 @@ class GateTest {
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put("available", true));
+                            }
+
+                            @Override
+                            public GateResponse passwordLogin(final GateRequest request) {
+                                calls.add(request.path());
+                                return new GateResponse(200, MatrixClient.JSON.createObjectNode());
                             }
 
                             @Override
@@ -656,5 +663,13 @@ class GateTest {
             hold.countDown();
         }
         assertThat(log.toString(StandardCharsets.UTF_8)).as("no line").isEmpty();
+    }
+
+    private static String address(final Ask ask) {
+        try {
+            return ask.address();
+        } catch (final Ask.Refused ex) {
+            throw new AssertionError(ex);
+        }
     }
 }

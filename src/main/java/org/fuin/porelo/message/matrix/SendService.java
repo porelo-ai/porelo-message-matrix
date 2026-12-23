@@ -121,12 +121,14 @@ final class SendService {
             names.put(id, displayName(client, id));
         }
         mention(content, names, line);
-        final String path =
-                "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
-                        + "/send/m.room.message/"
-                        + transactionId(message, signature);
-        final JsonNode answer = client.put(path, content);
+        final JsonNode answer =
+                client.put(
+                        Ask.of(
+                                MatrixRoutes.SEND,
+                                room,
+                                "m.room.message",
+                                transactionId(message, signature)),
+                        content);
         if (!answer.path("event_id").isTextual()) {
             throw new Failure(
                     Exit.PROTOCOL, "the homeserver accepted the message but named no event");
@@ -201,9 +203,7 @@ final class SendService {
      * local part.
      */
     private static String displayName(final MatrixClient client, final String id) throws Failure {
-        final JsonNode profile =
-                client.find(
-                        "/_matrix/client/v3/profile/" + MatrixClient.segment(id) + "/displayname");
+        final JsonNode profile = client.find(Ask.of(MatrixRoutes.DISPLAY_NAME, id));
         final String name = profile == null ? "" : profile.path("displayname").asText("").strip();
         return name.isEmpty() ? id.substring(1, id.indexOf(':')) : name;
     }

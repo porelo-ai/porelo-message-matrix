@@ -131,9 +131,7 @@ final class ClearService {
         final String loginSuffix = "." + own.login() + suffix;
         final Map<String, String> elsewhere = membersElsewhere(own.asLogin(), room);
         for (final JsonNode member :
-                own.asLogin()
-                        .get("/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/members")
-                        .path("chunk")) {
+                own.asLogin().get(Ask.of(MatrixRoutes.MEMBERS, room)).path("chunk")) {
             final String id = member.path("state_key").asText("");
             final String membership = member.path("content").path("membership").asText("");
             // Task and relay prefixes distinguish them from the person's own account.

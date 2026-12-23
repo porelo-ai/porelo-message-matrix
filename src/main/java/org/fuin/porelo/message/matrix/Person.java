@@ -118,12 +118,7 @@ final class Person {
             }
         }
         if (!replyTo.isEmpty()) {
-            final JsonNode original =
-                    client.find(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(room)
-                                    + "/event/"
-                                    + MatrixClient.segment(replyTo));
+            final JsonNode original = client.find(Ask.of(MatrixRoutes.EVENT, room, replyTo));
             if (original != null) {
                 to.add(original.path("sender").asText(""));
             }
@@ -210,7 +205,7 @@ final class Person {
     static Map<String, String> members(final MatrixClient client, final String room)
             throws Failure {
         final Map<String, String> members = new LinkedHashMap<>();
-        client.get("/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/joined_members")
+        client.get(Ask.of(MatrixRoutes.JOINED_MEMBERS, room))
                 .path("joined")
                 .properties()
                 .forEach(

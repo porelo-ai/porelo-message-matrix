@@ -7,6 +7,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [Identity by the host's login, registration by the gate](#identity-by-the-hosts-login-registration-by-the-gate) | A Unix-socket gate binds every client request to an admitted host login; only the gate provisions accounts. |
 | [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
 | [The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero](#the-homeserver-holds-its-feature-while-it-keeps-rooms-and-lets-go-only-at-a-counted-zero) | A holder of the homeserver's account holds `matrix` from its start until it counts no room; room-making verbs have it hold first. |
+| [A verb is traced, the gate is not](#a-verb-is-traced-the-gate-is-not) | A verb and its requests are spans that hold routes and numbers alone; the gate, its preparation, `hold` and `room wait` record nothing. |
 | [No open port beside the gate](#no-open-port-beside-the-gate) | A gate configured with the homeserver's loopback port open is refused until `gate --prepare` closes it; rooms, accounts and the administrator's token stay. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
@@ -469,3 +470,18 @@ account or by root before the removal is run again.
 
 **What would change the answer:** conversations kept elsewhere than in the homeserver's volume, or a removal that
 archives the rooms first.
+
+## A verb is traced, the gate is not
+
+**Decided:** a verb Porelo runs records one span over one client span for each of its requests. A request is named by
+its route, and the client takes no path as text, so an address cannot be recorded by mistake. The gate, `gate
+--prepare`, `hold` and `room wait` record nothing, and the wait for a starting homeserver is one request as a whole.
+
+**Why:** a message's way through a host is followed in one trace, and a slow homeserver shows as such. Whoever may read
+a host's telemetry is not thereby allowed to know who talks in which room: a trace of the gate would show when a
+person's Matrix client asks for what, even with every name left out. `room wait` asks without end and is ended by a
+signal, so its span would never be sent and its requests would lie under none. A start is tried every 200 ms, so one
+restore would send hundreds of failed requests that say nothing.
+
+**What would change the answer:** telemetry only the person themselves can read, or a wait of `room` that ends by
+itself.

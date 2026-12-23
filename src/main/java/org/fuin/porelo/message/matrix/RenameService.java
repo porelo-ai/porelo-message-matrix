@@ -16,9 +16,7 @@ final class RenameService {
     /** Puts {@code nickname}, already checked as a display name, on the account's own profile. */
     void rename(final String nickname) throws Failure {
         client.put(
-                "/_matrix/client/v3/profile/"
-                        + MatrixClient.segment(Accounts.whoami(client))
-                        + "/displayname",
+                Ask.of(MatrixRoutes.SET_DISPLAY_NAME, Accounts.whoami(client)),
                 MatrixClient.JSON.createObjectNode().put("displayname", nickname));
     }
 }

@@ -10,7 +10,7 @@ final class RoomMembership {
     /** Whether {@code client}'s account has joined {@code room}. */
     static boolean joined(final MatrixClient client, final String room) throws Failure {
         for (final JsonNode id :
-                client.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                client.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             if (room.equals(id.asText(""))) {
                 return true;
             }
@@ -27,21 +27,19 @@ final class RoomMembership {
             final Accounts.Session account,
             final MatrixClient nobody)
             throws Failure {
-        final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(room);
+
         final JsonNode member =
-                admin.find(path + "/state/m.room.member/" + MatrixClient.segment(account.userId()));
+                admin.find(Ask.of(MatrixRoutes.STATE_OF, room, "m.room.member", account.userId()));
         final String membership = member == null ? "" : member.path("membership").asText("");
         if ("join".equals(membership)) {
             return;
         }
         if (!"invite".equals(membership)) {
             admin.post(
-                    path + "/invite",
+                    Ask.of(MatrixRoutes.INVITE, room),
                     MatrixClient.JSON.createObjectNode().put("user_id", account.userId()));
         }
         nobody.as(account.accessToken())
-                .post(
-                        "/_matrix/client/v3/join/" + MatrixClient.segment(room),
-                        MatrixClient.JSON.createObjectNode());
+                .post(Ask.of(MatrixRoutes.JOIN, room), MatrixClient.JSON.createObjectNode());
     }
 }

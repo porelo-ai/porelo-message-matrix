@@ -41,7 +41,9 @@ class PackageRelationsTest {
             Map.of(
                     "porelo-wire", "org.fuin.porelo.wire..",
                     "porelo-contracts-base", "org.fuin.porelo.contracts.base",
-                    "porelo-contracts-messaging", "org.fuin.porelo.contracts.messaging..");
+                    "porelo-contracts-messaging", "org.fuin.porelo.contracts.messaging..",
+                    "porelo-forge-http", "org.fuin.porelo.forge.http",
+                    "porelo-telemetry", "org.fuin.porelo.telemetry");
 
     @Test
     void usesOnlyThePackagesOfWhatItsPomDeclares() {

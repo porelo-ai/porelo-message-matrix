@@ -164,9 +164,7 @@ final class ConversationService {
         final MatrixClient asLogin = nobody.as(own.accessToken());
         displayName(nobody, own, "Porelo (administrator)");
         final String room = gate(asLogin, "open", conversation);
-        asLogin.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(room),
-                MatrixClient.JSON.createObjectNode());
+        asLogin.post(Ask.of(MatrixRoutes.JOIN, room), MatrixClient.JSON.createObjectNode());
         checkRoom(asLogin, conversation.alias(AdminRoom.server(own.userId())), room);
         final Accounts.Session relay =
                 derivedAccount(
@@ -196,7 +194,7 @@ final class ConversationService {
                         .put("project", conversation.project())
                         .put("conversation", conversation.name());
         final MatrixClient.Answer answer =
-                asLogin.exchange("POST", GateService.CONVERSATION + verb, body);
+                asLogin.exchange(Ask.of(MatrixRoutes.CONVERSATION, verb), body);
         final String what =
                 "the conversation " + conversation.name() + " of " + conversation.project();
         if (answer.status() == 200) {
@@ -284,14 +282,13 @@ final class ConversationService {
             final Reached at, final String localpart, final String room) throws Failure {
         final String id = "@" + localpart + ":" + at.server();
         for (final JsonNode joined :
-                at.asLogin().get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                at.asLogin().get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final String other = joined.asText("");
             if (other.equals(room)) {
                 continue;
             }
             final JsonNode member =
-                    at.asLogin()
-                            .find(path(other) + "/state/m.room.member/" + MatrixClient.segment(id));
+                    at.asLogin().find(Ask.of(MatrixRoutes.STATE_OF, other, "m.room.member", id));
             if (member == null || !RoomMembers.in(member.path("membership").asText(""))) {
                 continue;
             }
@@ -311,10 +308,7 @@ final class ConversationService {
 
     private static String alias(final MatrixClient asAccount, final String room) throws Failure {
         final JsonNode canonical =
-                asAccount.find(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
-                                + "/state/m.room.canonical_alias");
+                asAccount.find(Ask.of(MatrixRoutes.STATE, room, "m.room.canonical_alias"));
         return canonical == null ? "" : canonical.path("alias").asText("");
     }
 
@@ -322,7 +316,7 @@ final class ConversationService {
     private static String openRoom(final Reached at) throws Failure {
         final String room = resolveRoom(at.asLogin(), at.alias());
         checkRoom(at.asLogin(), at.alias(), room);
-        if (at.asLogin().find(path(room) + "/state/" + Conversation.CLOSED) != null) {
+        if (at.asLogin().find(Ask.of(MatrixRoutes.STATE, room, Conversation.CLOSED)) != null) {
             throw new Failure(Exit.CONFIG, at.alias() + " has ended, and is only read from now on");
         }
         return room;
@@ -334,14 +328,14 @@ final class ConversationService {
         final String person = Login.name(request.person());
         final Reached at = reached(request.conversation(), settings, login);
         final String room = openRoom(at);
-        final Map<String, String> members = RoomMembers.members(at.asLogin(), path(room));
+        final Map<String, String> members = RoomMembers.members(at.asLogin(), room);
         final String id = "@" + person + ":" + at.server();
         for (final String each :
                 List.of(id, "@" + Administrator.ADMIN + "." + person + ":" + at.server())) {
             if (!RoomMembers.in(members.getOrDefault(each, ""))) {
                 at.asLogin()
                         .post(
-                                path(room) + "/invite",
+                                Ask.of(MatrixRoutes.INVITE, room),
                                 MatrixClient.JSON.createObjectNode().put("user_id", each));
             }
         }
@@ -365,8 +359,8 @@ final class ConversationService {
         final List<String> removed =
                 RoomMembers.takeOut(
                         at.asLogin(),
-                        path(room),
-                        RoomMembers.members(at.asLogin(), path(room)),
+                        room,
+                        RoomMembers.members(at.asLogin(), room),
                         at.alias(),
                         "Taken out of the conversation",
                         "accounts of " + person,
@@ -422,10 +416,6 @@ final class ConversationService {
         return new Closed(at.alias());
     }
 
-    private static String path(final String room) {
-        return "/_matrix/client/v3/rooms/" + MatrixClient.segment(room);
-    }
-
     /** One of a project's conversations, open or ended, and its room. */
     record Standing(Conversation conversation, String room) {}
 
@@ -434,7 +424,7 @@ final class ConversationService {
             final MatrixClient asLogin, final String server, final String project) throws Failure {
         final List<Standing> found = new ArrayList<>();
         for (final JsonNode joined :
-                asLogin.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                asLogin.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final String room = joined.asText("");
             final Conversation conversation =
                     Conversation.read(project, server, alias(asLogin, room));

@@ -210,7 +210,8 @@ class KeepIT {
                                                 .path("account")
                                                 .path(Config.ADMIN_TOKEN)
                                                 .asText())
-                                .exchange("GET", "/_matrix/client/v3/account/whoami", null)
+                                .exchange(
+                                        RawAsk.of("GET", "/_matrix/client/v3/account/whoami"), null)
                                 .status())
                 .as("the login's token of the first machine, restored with the copy")
                 .isEqualTo(401);
@@ -220,7 +221,8 @@ class KeepIT {
                                                 .path("secrets")
                                                 .path(Config.ACCESS_TOKEN)
                                                 .asText())
-                                .exchange("GET", "/_matrix/client/v3/account/whoami", null)
+                                .exchange(
+                                        RawAsk.of("GET", "/_matrix/client/v3/account/whoami"), null)
                                 .status())
                 .as("the relay's token of the first machine, restored with the copy")
                 .isEqualTo(401);

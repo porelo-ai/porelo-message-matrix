@@ -55,7 +55,8 @@ public final class Main {
                                 ? InputStream.nullInputStream()
                                 : System.in,
                         System.out,
-                        System.err));
+                        System.err,
+                        VerbTelemetry.Opener.PROCESS));
     }
 
     /**
@@ -79,6 +80,17 @@ public final class Main {
             final InputStream stdin,
             final PrintStream out,
             final PrintStream err) {
+        return run(args, given, stdin, out, err, VerbTelemetry.Opener.OFF);
+    }
+
+    /** With what opens the run's telemetry; without one, nothing is recorded and nobody asked. */
+    static int run(
+            final String[] args,
+            final Map<String, String> given,
+            final InputStream stdin,
+            final PrintStream out,
+            final PrintStream err,
+            final VerbTelemetry.Opener opener) {
         final String[] verbArgs;
         Limits.use(LimitFactors.DEFAULT);
         if (args.length > 0 && LimitFactors.OPTION.equals(args[0])) {
@@ -96,7 +108,7 @@ public final class Main {
         } else {
             verbArgs = args;
         }
-        return runVerb(verbArgs, given, stdin, out, err);
+        return runVerb(verbArgs, given, stdin, out, err, opener);
     }
 
     private static int runVerb(
@@ -104,7 +116,8 @@ public final class Main {
             final Map<String, String> given,
             final InputStream stdin,
             final PrintStream out,
-            final PrintStream err) {
+            final PrintStream err,
+            final VerbTelemetry.Opener opener) {
         // Fail closed: an unknown verb stops with an exit code rather than being guessed at.
         if (args.length == 0) {
             err.println(
@@ -123,11 +136,30 @@ public final class Main {
                 env = given;
                 in = InputStream.nullInputStream();
             }
-            try (FeatureLock held = MatrixFeature.guard(args[0], env)) {
-                MatrixFeature.before(args[0], env);
+            try (VerbTelemetry telemetry =
+                    VerbTelemetry.open(opener, args[0], rest, given, env, err)) {
+                final int exitCode = perform(args[0], rest, env, in, out, err);
+                telemetry.ended(exitCode);
+                return exitCode;
+            }
+        } catch (final Failure failure) {
+            return reportFailure(args[0], failure, err);
+        }
+    }
+
+    private static int perform(
+            final String verb,
+            final List<String> rest,
+            final Map<String, String> env,
+            final InputStream in,
+            final PrintStream out,
+            final PrintStream err) {
+        try {
+            try (FeatureLock held = MatrixFeature.guard(verb, env)) {
+                MatrixFeature.before(verb, env);
                 boolean done = false;
                 try {
-                    switch (args[0]) {
+                    switch (verb) {
                         case "describe" -> Describe.run(rest, out);
                         case "check" -> Check.run(rest, env);
                         case "send" -> Send.run(rest, Config.from(env), out);
@@ -148,23 +180,23 @@ public final class Main {
                                 "clear",
                                 "members",
                                 "close" ->
-                                Lifecycle.run(args[0], rest, env, in, out);
+                                Lifecycle.run(verb, rest, env, in, out);
                         case "expel" -> Expel.run(rest, env, out, new PodmanUnit(env), err);
                         case "backup", "restore" ->
-                                Keep.run(args[0], rest, env, new PodmanUnit(env), out, err);
+                                Keep.run(verb, rest, env, new PodmanUnit(env), out, err);
                         default -> {
-                            err.println(NAME + ": unknown verb '" + args[0] + "'");
+                            err.println(NAME + ": unknown verb '" + verb + "'");
                             return Exit.USAGE;
                         }
                     }
                     done = true;
                 } finally {
-                    MatrixFeature.after(args[0], env, done, err);
+                    MatrixFeature.after(verb, env, done, err);
                 }
             }
             return Exit.OK;
         } catch (final Failure failure) {
-            return reportFailure(args[0], failure, err);
+            return reportFailure(verb, failure, err);
         }
     }
 

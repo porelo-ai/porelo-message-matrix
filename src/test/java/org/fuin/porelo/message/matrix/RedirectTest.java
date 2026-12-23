@@ -32,7 +32,7 @@ class RedirectTest {
                                             Config.ACCESS_TOKEN,
                                             "secret-token")));
 
-            assertThatThrownBy(() -> client.get("/_matrix/client/v3/joined_rooms"))
+            assertThatThrownBy(() -> client.get(RawAsk.get("/_matrix/client/v3/joined_rooms")))
                     .as("the call")
                     .isInstanceOf(Failure.class)
                     .satisfies(f -> assertThat(((Failure) f).exitCode()).isEqualTo(Exit.PROTOCOL));

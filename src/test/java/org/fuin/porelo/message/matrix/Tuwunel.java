@@ -254,7 +254,7 @@ final class Tuwunel implements AutoCloseable {
         for (final Account account : invited) {
             call(
                     "POST",
-                    "/_matrix/client/v3/join/" + MatrixClient.segment(room),
+                    "/_matrix/client/v3/join/" + Ask.segment(room),
                     account,
                     MatrixClient.JSON.createObjectNode(),
                     200);
@@ -268,9 +268,9 @@ final class Tuwunel implements AutoCloseable {
         return call(
                         "GET",
                         "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
+                                + Ask.segment(room)
                                 + "/state/m.room.member/"
-                                + MatrixClient.segment(user),
+                                + Ask.segment(user),
                         asker,
                         null,
                         200)
@@ -284,7 +284,7 @@ final class Tuwunel implements AutoCloseable {
         return call(
                         "PUT",
                         "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
+                                + Ask.segment(room)
                                 + "/send/m.room.message/"
                                 + random(),
                         account,
@@ -302,7 +302,7 @@ final class Tuwunel implements AutoCloseable {
         call(
                 "PUT",
                 "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
+                        + Ask.segment(room)
                         + "/send/m.room.message/"
                         + random(),
                 account,
@@ -324,7 +324,7 @@ final class Tuwunel implements AutoCloseable {
         call(
                 "PUT",
                 "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
+                        + Ask.segment(room)
                         + "/send/m.room.message/"
                         + random(),
                 account,
@@ -338,9 +338,9 @@ final class Tuwunel implements AutoCloseable {
         call(
                 "POST",
                 "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
+                        + Ask.segment(room)
                         + "/receipt/m.read/"
-                        + MatrixClient.segment(eventId),
+                        + Ask.segment(eventId),
                 account,
                 MatrixClient.JSON.createObjectNode(),
                 200);

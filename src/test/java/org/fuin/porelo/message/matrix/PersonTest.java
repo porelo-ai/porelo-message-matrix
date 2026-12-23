@@ -204,6 +204,39 @@ class PersonTest {
         }
     }
 
+    /** Harm guarded: one message whose reply names no event stops every later delivery. */
+    @ParameterizedTest
+    @ValueSource(strings = {".", ".."})
+    void aReplyToAnIdNoAddressCanHoldIsDelivered(final String replyTo) throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(404, "{\"errcode\":\"M_NOT_FOUND\"}");
+            final var event =
+                    MatrixClient.JSON
+                            .createObjectNode()
+                            .put("event_id", "$e1")
+                            .put("sender", "@ann:x")
+                            .put("origin_server_ts", 1790000000000L);
+            final var content =
+                    event.putObject("content").put("msgtype", "m.text").put("body", "hi");
+            content.putObject("m.relates_to").putObject("m.in_reply_to").put("event_id", replyTo);
+
+            assertThat(
+                            Person.deliver(
+                                    homeserver.client("t"),
+                                    "@relay:x",
+                                    "!room",
+                                    event,
+                                    inbound,
+                                    state,
+                                    null))
+                    .as("why the message was not delivered")
+                    .isNull();
+            try (Stream<Path> list = Files.list(inbound)) {
+                assertThat(list.toList()).as("the files written").hasSize(1);
+            }
+        }
+    }
+
     /** Harm guarded: another person's task speaks in a central homeserver's room as a person. */
     @ParameterizedTest
     @ValueSource(strings = {"@t.bob:x", "@porelo.bob:x", "@porelo-relay-demo.bob:x", "@porelo:x"})

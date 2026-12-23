@@ -20,10 +20,7 @@ final class ReadService {
         }
         // A read receipt marks everything up to the event; posting it again changes nothing.
         client.post(
-                "/_matrix/client/v3/rooms/"
-                        + MatrixClient.segment(room)
-                        + "/receipt/m.read/"
-                        + MatrixClient.segment(eventId),
+                Ask.of(MatrixRoutes.RECEIPT, room, "m.read", eventId),
                 MatrixClient.JSON.createObjectNode());
     }
 }

@@ -49,17 +49,17 @@ final class ReceiptService {
         if (room == null) {
             return Answer.unknown("no room this account is in holds " + eventId);
         }
-        final String roomPath = "/_matrix/client/v3/rooms/" + MatrixClient.segment(room);
+
         final JsonNode receipt = receiptOf(client, room, by);
         if (receipt != null) {
             final String readUpTo = receipt.path("event").asText();
             final long at = receipt.path("ts").asLong();
-            if (readUpTo.equals(eventId) || isAfter(client, roomPath, eventId, readUpTo)) {
+            if (readUpTo.equals(eventId) || isAfter(client, room, eventId, readUpTo)) {
                 return new Answer("read", at, null);
             }
         }
         final JsonNode member =
-                client.find(roomPath + "/state/m.room.member/" + MatrixClient.segment(by));
+                client.find(Ask.of(MatrixRoutes.STATE_OF, room, "m.room.member", by));
         if (member != null && "join".equals(member.path("membership").asText())) {
             return new Answer("delivered", null, null);
         }
@@ -78,14 +78,9 @@ final class ReceiptService {
      */
     static @Nullable String roomOf(final MatrixClient client, final String eventId) throws Failure {
         for (final JsonNode room :
-                client.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                client.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final String roomId = room.asText();
-            final JsonNode event =
-                    client.find(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(roomId)
-                                    + "/event/"
-                                    + MatrixClient.segment(eventId));
+            final JsonNode event = client.find(Ask.of(MatrixRoutes.EVENT, roomId, eventId));
             if (event != null && roomId.equals(event.path("room_id").asText())) {
                 return roomId;
             }
@@ -106,8 +101,7 @@ final class ReceiptService {
             throw new IllegalStateException("A room id could not be written as JSON", ex);
         }
         final JsonNode sync =
-                client.get(
-                        "/_matrix/client/v3/sync?timeout=0&filter=" + MatrixClient.segment(filter));
+                client.get(Ask.of(MatrixRoutes.SYNC).with("timeout", "0").with("filter", filter));
         for (final JsonNode ephemeral :
                 sync.path("rooms").path("join").path(room).path("ephemeral").path("events")) {
             if (!"m.receipt".equals(ephemeral.path("type").asText())) {
@@ -134,13 +128,10 @@ final class ReceiptService {
      * forward.
      */
     private static boolean isAfter(
-            final MatrixClient client,
-            final String roomPath,
-            final String eventId,
-            final String later)
+            final MatrixClient client, final String room, final String eventId, final String later)
             throws Failure {
         final JsonNode context =
-                client.find(roomPath + "/context/" + MatrixClient.segment(eventId) + "?limit=0");
+                client.find(Ask.of(MatrixRoutes.CONTEXT, room, eventId).with("limit", "0"));
         if (context == null) {
             return false;
         }
@@ -148,11 +139,10 @@ final class ReceiptService {
         for (int page = 0; page < MAX_PAGES && !from.isEmpty(); page++) {
             final JsonNode messages =
                     client.get(
-                            roomPath
-                                    + "/messages?dir=f&limit="
-                                    + PAGE
-                                    + "&from="
-                                    + MatrixClient.segment(from));
+                            Ask.of(MatrixRoutes.MESSAGES, room)
+                                    .with("dir", "f")
+                                    .with("limit", String.valueOf(PAGE))
+                                    .with("from", from));
             for (final JsonNode event : messages.path("chunk")) {
                 if (later.equals(event.path("event_id").asText())) {
                     return true;

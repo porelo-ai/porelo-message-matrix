@@ -37,10 +37,7 @@ final class MembersService {
             throws Failure {
         final String room;
         if (configuredRoom.startsWith("#")) {
-            final JsonNode found =
-                    asLogin.find(
-                            "/_matrix/client/v3/directory/room/"
-                                    + MatrixClient.segment(configuredRoom));
+            final JsonNode found = asLogin.find(Ask.of(MatrixRoutes.ROOM_OF_ALIAS, configuredRoom));
             if (found == null) {
                 return Members.answer(configuredRoom, project, server, login, List.of());
             }
@@ -54,11 +51,7 @@ final class MembersService {
         }
         checkRoom(asLogin, configuredRoom, room);
         final JsonNode relayIn =
-                asLogin.find(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
-                                + "/state/m.room.member/"
-                                + MatrixClient.segment(relay));
+                asLogin.find(Ask.of(MatrixRoutes.STATE_OF, room, "m.room.member", relay));
         if (relayIn == null || !"join".equals(relayIn.path("membership").asText(""))) {
             throw new Failure(
                     Exit.CONFIG,
@@ -78,11 +71,7 @@ final class MembersService {
         final List<JsonNode> events = new ArrayList<>();
         for (final String membership : List.of("join", "invite")) {
             for (final JsonNode event :
-                    client.get(
-                                    "/_matrix/client/v3/rooms/"
-                                            + MatrixClient.segment(room)
-                                            + "/members?membership="
-                                            + membership)
+                    client.get(Ask.of(MatrixRoutes.MEMBERS, room).with("membership", membership))
                             .path("chunk")) {
                 events.add(event);
             }

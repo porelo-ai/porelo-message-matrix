@@ -19,12 +19,12 @@ final class LoginRooms {
     static void checkRoom(
             final MatrixClient asLogin, final String configuredRoom, final String roomId)
             throws Failure {
-        final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(roomId);
+
         final @Nullable JsonNode joinRules;
         final @Nullable JsonNode guestAccess;
         try {
-            joinRules = asLogin.find(path + "/state/m.room.join_rules");
-            guestAccess = asLogin.find(path + "/state/m.room.guest_access");
+            joinRules = asLogin.find(Ask.of(MatrixRoutes.STATE, roomId, "m.room.join_rules"));
+            guestAccess = asLogin.find(Ask.of(MatrixRoutes.STATE, roomId, "m.room.guest_access"));
         } catch (final Failure failure) {
             if (failure.exitCode() != Exit.NOT_PERMITTED) {
                 throw failure;
@@ -92,13 +92,14 @@ final class LoginRooms {
             throws Failure {
         final Map<String, String> members = new HashMap<>();
         for (final JsonNode joined :
-                asMachine.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                asMachine.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final String id = joined.asText("");
             if (id.isEmpty() || id.equals(room)) {
                 continue;
             }
-            final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(id);
-            for (final JsonNode member : asMachine.get(path + "/members").path("chunk")) {
+
+            for (final JsonNode member :
+                    asMachine.get(Ask.of(MatrixRoutes.MEMBERS, id)).path("chunk")) {
                 final String membership = member.path("content").path("membership").asText("");
                 if ("join".equals(membership) || "invite".equals(membership)) {
                     members.putIfAbsent(member.path("state_key").asText(""), id);
@@ -114,10 +115,7 @@ final class LoginRooms {
         if (!configuredRoom.startsWith("#")) {
             return configuredRoom;
         }
-        final JsonNode found =
-                asMachine.find(
-                        "/_matrix/client/v3/directory/room/"
-                                + MatrixClient.segment(configuredRoom));
+        final JsonNode found = asMachine.find(Ask.of(MatrixRoutes.ROOM_OF_ALIAS, configuredRoom));
         if (found == null) {
             throw new Failure(
                     Exit.CONFIG,

@@ -182,8 +182,10 @@ class PackagesIT {
                 .containsPattern("(?m)^org\\.jspecify:jspecify:")
                 .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-contracts-base:")
                 .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-contracts-messaging:")
-                .as("a transport is run over files and takes no HTTP library")
-                .doesNotContain("porelo-contracts-http")
+                .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-forge-http:")
+                .containsPattern("(?m)^org\\.fuin\\.porelo:porelo-telemetry:")
+                .containsPattern("(?m)^io\\.opentelemetry:opentelemetry-sdk:")
+                .containsPattern("(?m)^io\\.opentelemetry:opentelemetry-exporter-otlp:")
                 .containsPattern("(?m)^GraalVM runtime ")
                 .contains("Werner Randelshofer");
 

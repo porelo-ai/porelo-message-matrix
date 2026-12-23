@@ -50,7 +50,7 @@ final class GatePreparation {
         }
         final MatrixClient nobody = new GateHomeserver(env).client("");
         try {
-            if (nobody.exchange("GET", "/_matrix/client/versions", null).status() != 200) {
+            if (nobody.exchange(Ask.of(MatrixRoutes.VERSIONS), null).status() != 200) {
                 return false;
             }
         } catch (final Failure failure) {
@@ -63,7 +63,7 @@ final class GatePreparation {
         if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             final String token = GateFiles.readToken(file);
             final MatrixClient.Answer who =
-                    nobody.as(token).exchange("GET", "/_matrix/client/v3/account/whoami", null);
+                    nobody.as(token).exchange(Ask.of(MatrixRoutes.WHOAMI), null);
             if (who.status() == 200
                     && who.body().path("user_id").asText("").startsWith("@porelo:")) {
                 verifyAdministrator(nobody.as(token));
@@ -90,7 +90,7 @@ final class GatePreparation {
     private static void verifyAdministrator(final MatrixClient client) throws Failure {
         final MatrixClient.Answer answer =
                 client.exchange(
-                        "GET", "/_synapse/admin/v1/username_available?username=porelo", null);
+                        Ask.of(MatrixRoutes.USERNAME_AVAILABLE).with("username", "porelo"), null);
         if (!List.of(200, 400).contains(answer.status())
                 || answer.status() == 400 && !answer.errcode().equals("M_USER_IN_USE")) {
             throw new Failure(

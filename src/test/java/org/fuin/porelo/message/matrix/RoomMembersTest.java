@@ -116,7 +116,7 @@ class RoomMembersTest {
                             () ->
                                     RoomMembers.takeOut(
                                             maker,
-                                            "/_matrix/client/v3/rooms/!r",
+                                            "!r",
                                             members,
                                             "#porelo-p+c:example.org",
                                             "the login left",
@@ -153,7 +153,7 @@ class RoomMembersTest {
             assertThat(
                             RoomMembers.takeOut(
                                     maker,
-                                    "/_matrix/client/v3/rooms/!r",
+                                    "!r",
                                     before,
                                     "#porelo-p+c:example.org",
                                     "the login left",

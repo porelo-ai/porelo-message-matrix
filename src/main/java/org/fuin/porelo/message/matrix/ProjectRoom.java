@@ -19,20 +19,25 @@ final class ProjectRoom {
     static String ours(
             final MatrixClient admin, final String adminId, final String alias, final String roomId)
             throws Failure {
-        final String path = "/_matrix/client/v3/rooms/" + MatrixClient.segment(roomId);
+
         String creator = null;
         @Nullable JsonNode joinRules;
         @Nullable JsonNode guestAccess;
         try {
             // The room's first event is its creation; who sent it made the room, in every room
             // version.
-            for (final JsonNode event : admin.get(path + "/messages?dir=f&limit=5").path("chunk")) {
+            for (final JsonNode event :
+                    admin.get(
+                                    Ask.of(MatrixRoutes.MESSAGES, roomId)
+                                            .with("dir", "f")
+                                            .with("limit", "5"))
+                            .path("chunk")) {
                 if ("m.room.create".equals(event.path("type").asText(""))) {
                     creator = event.path("sender").asText("");
                 }
             }
-            joinRules = admin.find(path + "/state/m.room.join_rules");
-            guestAccess = admin.find(path + "/state/m.room.guest_access");
+            joinRules = admin.find(Ask.of(MatrixRoutes.STATE, roomId, "m.room.join_rules"));
+            guestAccess = admin.find(Ask.of(MatrixRoutes.STATE, roomId, "m.room.guest_access"));
         } catch (final Failure failure) {
             if (failure.exitCode() != Exit.NOT_PERMITTED) {
                 throw failure;

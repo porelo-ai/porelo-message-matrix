@@ -52,6 +52,8 @@ The keys, on stdin or in the environment when secrets are passed there:
 - **Names ending in `.localhost` are loopback**, as are `localhost`, `127.0.0.1`, and `::1`.
   A `*.localhost` URL connects to `127.0.0.1` on the same port without DNS; plain HTTP checks that
   listener's owner before sending a token. A name such as `foo.localhost.example.org` is remote.
+- **An empty name, `.` or `..` is never put into an address:** where a verb only asks whether something is there, as for
+  the message a person's reply names, the answer is that it is not; elsewhere the verb ends with 76, nothing sent for it.
 - **No redirect is followed** (76), so the token reaches no other server.
 - **A plain-`http` loopback port another uid listens on is 78**, before any request, so no other account of the
   machine receives a token: the caller's own uid must hold the listener.
@@ -80,6 +82,35 @@ four are 1.0. A line that breaks its grammar is 64 with `--limits: <what is wron
 
 The held sync itself (`poll --wait`, at most 30 s, and `room wait`'s 30 s) follows no factor, nor does the unit's
 `TimeoutStartSec`, which a systemd drop-in sets.
+
+### Telemetry
+
+Where a host has a telemetry collector, each run of a verb is one span named by the verb, in the trace of the Porelo
+that started it, over one client span for each request to the homeserver.
+
+| Variable | What |
+|---|---|
+| `TRACEPARENT` | The caller's trace, which the verb's span continues |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's address; without it, one on `http://127.0.0.1:4318` is used where it answers |
+| `OTEL_SDK_DISABLED` | `true` records nothing and asks no collector |
+
+They are read from the environment alone, as the process was given it, before any secret on stdin.
+
+- **Recorded of a verb:** its name (`unknown` for one the transport does not know), its exit code, and a fixed word
+  for a failure.
+- **Recorded of a request:** its method and route as the Matrix specification writes it, such as
+  `/_matrix/client/v3/rooms/{roomId}/send/{eventType}/{txnId}`, the host and port, the status, the time and the bytes
+  of both bodies. Over a Unix socket the host is `localhost`, with no port and never the socket's path. The wait for a
+  starting homeserver is one request, however often it tries.
+- **Never recorded:** a token, a room, a user, an alias, an event or transaction id, a query, a body, a full address,
+  or a text of the homeserver.
+- **Nothing is recorded, and no collector asked,** by `describe`, `settings`, `gate` (with `--prepare` too), `hold` and
+  `room wait`, nor by `check`, `send`, `poll`, `receipt`, `read` and `rename` where the homeserver or its token is not
+  configured (78).
+- **A verb never depends on a collector:** its output, files and exit code are the same without one, and its end waits
+  at most 500 ms for one that does not answer.
+- **`podman` and `systemctl`** get neither the trace nor these variables; the `porelo` that `room` starts gets the
+  environment as it was given.
 
 ## The lifecycle
 

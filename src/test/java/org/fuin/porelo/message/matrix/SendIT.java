@@ -111,10 +111,11 @@ class SendIT {
                     gated.direct(setup.path("account").path(Config.ADMIN_TOKEN).asText());
             final JsonNode event =
                     observer.get(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(conversation)
-                                    + "/event/"
-                                    + MatrixClient.segment(reference));
+                            RawAsk.get(
+                                    "/_matrix/client/v3/rooms/"
+                                            + Ask.segment(conversation)
+                                            + "/event/"
+                                            + Ask.segment(reference)));
             assertThat(event.path("sender").asText())
                     .as("the homeserver attributes the reply to the conversation's relay")
                     .isEqualTo(

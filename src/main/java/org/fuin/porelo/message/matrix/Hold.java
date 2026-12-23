@@ -269,21 +269,17 @@ final class Hold {
 
     /** The rooms {@code admin} is joined to, its {@code #admins} room left out. */
     static int countRooms(final MatrixClient admin) throws Failure {
-        final String self =
-                admin.get("/_matrix/client/v3/account/whoami").path("user_id").asText("");
+        final String self = admin.get(Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
         final String adminRoom = "#admins:" + AdminRoom.server(self);
         int count = 0;
         for (final JsonNode joined :
-                admin.get("/_matrix/client/v3/joined_rooms").path("joined_rooms")) {
+                admin.get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms")) {
             final String id = joined.asText("");
             if (id.isEmpty()) {
                 continue;
             }
             final JsonNode alias =
-                    admin.find(
-                            "/_matrix/client/v3/rooms/"
-                                    + MatrixClient.segment(id)
-                                    + "/state/m.room.canonical_alias");
+                    admin.find(Ask.of(MatrixRoutes.STATE, id, "m.room.canonical_alias"));
             if (alias == null || !adminRoom.equals(alias.path("alias").asText())) {
                 count++;
             }

@@ -148,13 +148,17 @@ class LifecycleIT {
     /** What the homeserver answers a token, asked past the gate. */
     private int status(final String token) throws Exception {
         return gated().direct(token)
-                .exchange("GET", "/_matrix/client/v3/account/whoami", null)
+                .exchange(RawAsk.of("GET", "/_matrix/client/v3/account/whoami"), null)
                 .status();
     }
 
     private String displayName(final String userId) throws Exception {
         return gated().admin()
-                .get("/_matrix/client/v3/profile/" + MatrixClient.segment(userId) + "/displayname")
+                .get(
+                        RawAsk.get(
+                                "/_matrix/client/v3/profile/"
+                                        + Ask.segment(userId)
+                                        + "/displayname"))
                 .path("displayname")
                 .asText();
     }
@@ -212,17 +216,19 @@ class LifecycleIT {
                 .isEqualTo("Porelo (delivery)");
         gated().direct(first.account().get(Config.ADMIN_TOKEN))
                 .put(
-                        "/_matrix/client/v3/profile/"
-                                + MatrixClient.segment(adminId)
-                                + "/displayname",
+                        RawAsk.put(
+                                "/_matrix/client/v3/profile/"
+                                        + Ask.segment(adminId)
+                                        + "/displayname"),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("displayname", "changed administrator"));
         gated().direct(first.relay().get(Config.ACCESS_TOKEN))
                 .put(
-                        "/_matrix/client/v3/profile/"
-                                + MatrixClient.segment(relayId)
-                                + "/displayname",
+                        RawAsk.put(
+                                "/_matrix/client/v3/profile/"
+                                        + Ask.segment(relayId)
+                                        + "/displayname"),
                         MatrixClient.JSON.createObjectNode().put("displayname", "changed relay"));
 
         final Talk second = setup(PROJECT, first.held());
@@ -320,9 +326,10 @@ class LifecycleIT {
         final Talk talk = setup();
         gated().admin()
                 .put(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(talk.room())
-                                + "/state/m.room.join_rules",
+                        RawAsk.put(
+                                "/_matrix/client/v3/rooms/"
+                                        + Ask.segment(talk.room())
+                                        + "/state/m.room.join_rules"),
                         MatrixClient.JSON.createObjectNode().put("join_rule", "public"));
 
         final Transport.Result enrolled = at(talk, "enroll", "--task", "porelo-demo-alice");

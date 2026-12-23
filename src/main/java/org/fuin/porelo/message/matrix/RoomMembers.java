@@ -18,10 +18,10 @@ final class RoomMembers {
     private RoomMembers() {}
 
     /** Every member of the room by id, with its membership. */
-    static Map<String, String> members(final MatrixClient asMaker, final String path)
+    static Map<String, String> members(final MatrixClient asMaker, final String room)
             throws Failure {
         final Map<String, String> members = new LinkedHashMap<>();
-        for (final JsonNode event : asMaker.get(path + "/members").path("chunk")) {
+        for (final JsonNode event : asMaker.get(Ask.of(MatrixRoutes.MEMBERS, room)).path("chunk")) {
             members.put(
                     event.path("state_key").asText(""),
                     event.path("content").path("membership").asText(""));
@@ -41,7 +41,7 @@ final class RoomMembers {
      */
     static List<String> takeOut(
             final MatrixClient asMaker,
-            final String path,
+            final String room,
             final Map<String, String> read,
             final String alias,
             final String reason,
@@ -66,7 +66,7 @@ final class RoomMembers {
             for (final String id : still) {
                 try {
                     asMaker.post(
-                            path + "/kick",
+                            Ask.of(MatrixRoutes.KICK, room),
                             MatrixClient.JSON
                                     .createObjectNode()
                                     .put("user_id", id)
@@ -79,7 +79,7 @@ final class RoomMembers {
                     }
                 }
             }
-            still = left.apply(members(asMaker, path));
+            still = left.apply(members(asMaker, room));
         }
         return removed;
     }

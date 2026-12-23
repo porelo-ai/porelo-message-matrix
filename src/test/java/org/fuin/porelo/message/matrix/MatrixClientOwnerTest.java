@@ -38,7 +38,7 @@ class MatrixClientOwnerTest {
             final URI url = URI.create(homeserver.url().replace("127.0.0.1", "forward.localhost"));
             final MatrixClient client = new MatrixClient(new Config(url, "syt_token"));
 
-            assertThat(client.get("/_matrix/test").path("ok").asBoolean())
+            assertThat(client.get(RawAsk.get("/_matrix/test")).path("ok").asBoolean())
                     .as("the IPv4 loopback listener answers a localhost subdomain without DNS")
                     .isTrue();
             assertThat(homeserver.requests())
@@ -57,7 +57,7 @@ class MatrixClientOwnerTest {
                         new Config(URI.create("http://a.localhost:8008"), "syt_token"),
                         List.of(tcp));
 
-        assertThatThrownBy(() -> client.get("/_matrix/client/v3/account/whoami"))
+        assertThatThrownBy(() -> client.get(RawAsk.get("/_matrix/client/v3/account/whoami")))
                 .as("another account must receive no token on a localhost subdomain")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -84,14 +84,14 @@ class MatrixClientOwnerTest {
             final MatrixClient client =
                     new MatrixClient(new Config(url, "syt_token"), List.of(tcp));
             homeserver.answer(200, "{\"user_id\":\"@bob:matrix.test\"}");
-            client.get("/_matrix/client/v3/account/whoami");
+            client.get(RawAsk.get("/_matrix/client/v3/account/whoami"));
 
             Files.write(
                     tcp,
                     List.of(HEAD, listening(url.getPort(), own + 1)),
                     StandardCharsets.US_ASCII);
 
-            assertThatThrownBy(() -> client.get("/_matrix/client/v3/account/whoami"))
+            assertThatThrownBy(() -> client.get(RawAsk.get("/_matrix/client/v3/account/whoami")))
                     .as("the second request, once another uid holds the port")
                     .isInstanceOfSatisfying(
                             Failure.class,

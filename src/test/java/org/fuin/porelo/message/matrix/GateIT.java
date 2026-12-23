@@ -87,7 +87,9 @@ class GateIT {
                 final ObjectNode registration =
                         MatrixClient.JSON.createObjectNode().put("username", login);
                 assertThat(
-                                client.exchange("POST", "/_matrix/client/v3/register", registration)
+                                client.exchange(
+                                                RawAsk.of("POST", "/_matrix/client/v3/register"),
+                                                registration)
                                         .status())
                         .as("dummy UIA challenge")
                         .isEqualTo(401);
@@ -96,15 +98,15 @@ class GateIT {
                         .putObject("auth")
                         .put("type", "m.login.dummy");
                 final MatrixClient.Answer registered =
-                        client.exchange("POST", "/_matrix/client/v3/register", registration);
+                        client.exchange(
+                                RawAsk.of("POST", "/_matrix/client/v3/register"), registration);
                 assertThat(registered.status()).as("own account registered").isEqualTo(200);
                 assertThat(registered.body().path("user_id").asText())
                         .as("registration identity")
                         .startsWith("@" + login + ":");
                 assertThat(
                                 client.exchange(
-                                                "POST",
-                                                "/_matrix/client/v3/register",
+                                                RawAsk.of("POST", "/_matrix/client/v3/register"),
                                                 MatrixClient.JSON
                                                         .createObjectNode()
                                                         .put("username", "x.another-login"))
@@ -115,18 +117,21 @@ class GateIT {
                 final String task = "task." + login;
                 registration.put("username", task);
                 assertThat(
-                                client.exchange("POST", "/_matrix/client/v3/register", registration)
+                                client.exchange(
+                                                RawAsk.of("POST", "/_matrix/client/v3/register"),
+                                                registration)
                                         .status())
                         .as("own task registered")
                         .isEqualTo(200);
                 final Path loginTokens = GateFiles.directory(env).resolve("login-tokens");
                 assertThat(
                                 client.rawExchange(
-                                                "GET",
-                                                "/_matrix/client/v3/login/sso/redirect/porelo"
-                                                        + "?redirectUrl="
-                                                        + MatrixClient.segment(
-                                                                "https://example.org/"),
+                                                RawAsk.of(
+                                                        "GET",
+                                                        "/_matrix/client/v3/login/sso/redirect/porelo"
+                                                                + "?redirectUrl="
+                                                                + Ask.segment(
+                                                                        "https://example.org/")),
                                                 null)
                                         .statusCode())
                         .as("a redirect to a site elsewhere")
@@ -136,8 +141,8 @@ class GateIT {
                         .isEmpty();
                 final String target =
                         "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                                + MatrixClient.segment("element://vector/webapp/?x=1#keep");
-                final Wire.Reply redirect = client.rawExchange("GET", target, null);
+                                + Ask.segment("element://vector/webapp/?x=1#keep");
+                final Wire.Reply redirect = client.rawExchange(RawAsk.of("GET", target), null);
                 assertThat(redirect.statusCode()).as("SSO redirect").isEqualTo(302);
                 final String location = header(redirect.raw(), "Location");
                 final String token =
@@ -148,7 +153,7 @@ class GateIT {
                                 .put("type", "m.login.token")
                                 .put("token", token);
                 final MatrixClient.Answer signedIn =
-                        client.exchange("POST", "/_matrix/client/v3/login", credentials);
+                        client.exchange(RawAsk.of("POST", "/_matrix/client/v3/login"), credentials);
                 assertThat(signedIn.status())
                         .as("gate token signs the host login in")
                         .isEqualTo(200);
@@ -156,7 +161,9 @@ class GateIT {
                         .as("SSO identity")
                         .isEqualTo(registered.body().path("user_id").asText());
                 assertThat(
-                                client.exchange("POST", "/_matrix/client/v3/login", credentials)
+                                client.exchange(
+                                                RawAsk.of("POST", "/_matrix/client/v3/login"),
+                                                credentials)
                                         .status())
                         .as("single use")
                         .isEqualTo(403);
@@ -164,27 +171,30 @@ class GateIT {
                         client.as(signedIn.body().path("access_token").asText());
                 final String room =
                         person.post(
-                                        "/_matrix/client/v3/createRoom",
+                                        RawAsk.post("/_matrix/client/v3/createRoom"),
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put("preset", "private_chat"))
                                 .path("room_id")
                                 .asText();
                 person.put(
-                        "/_matrix/client/v3/rooms/"
-                                + MatrixClient.segment(room)
-                                + "/send/m.room.message/one",
+                        RawAsk.put(
+                                "/_matrix/client/v3/rooms/"
+                                        + Ask.segment(room)
+                                        + "/send/m.room.message/one"),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("msgtype", "m.text")
                                 .put("body", "through the gate"));
-                final JsonNode sync = person.get("/_matrix/client/v3/sync?timeout=0");
+                final JsonNode sync = person.get(RawAsk.get("/_matrix/client/v3/sync?timeout=0"));
                 final long start = System.nanoTime();
                 assertThat(
                                 person.get(
-                                                "/_matrix/client/v3/sync?timeout=1500&since="
-                                                        + MatrixClient.segment(
-                                                                sync.path("next_batch").asText()))
+                                                RawAsk.get(
+                                                        "/_matrix/client/v3/sync?timeout=1500&since="
+                                                                + Ask.segment(
+                                                                        sync.path("next_batch")
+                                                                                .asText())))
                                         .has("next_batch"))
                         .as("long poll completes")
                         .isTrue();
@@ -193,9 +203,10 @@ class GateIT {
                         .isGreaterThanOrEqualTo(1000);
                 final JsonNode messages =
                         person.get(
-                                "/_matrix/client/v3/rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/messages?dir=b");
+                                RawAsk.get(
+                                        "/_matrix/client/v3/rooms/"
+                                                + Ask.segment(room)
+                                                + "/messages?dir=b"));
                 assertThat(messages.path("chunk").findValuesAsText("body"))
                         .as("sent message is visible")
                         .contains("through the gate");
@@ -312,7 +323,9 @@ class GateIT {
                     .exists();
             assertThat(
                             nobody.as(bob.accessToken())
-                                    .exchange("GET", "/_matrix/client/v3/account/whoami", null)
+                                    .exchange(
+                                            RawAsk.of("GET", "/_matrix/client/v3/account/whoami"),
+                                            null)
                                     .status())
                     .as("the expelled account can no longer act")
                     .isEqualTo(401);
@@ -347,14 +360,14 @@ class GateIT {
                             () -> {
                                 barrier.await();
                                 return client.exchange(
-                                        "POST", "/_matrix/client/v3/register", first);
+                                        RawAsk.of("POST", "/_matrix/client/v3/register"), first);
                             });
             final var two =
                     pool.submit(
                             () -> {
                                 barrier.await();
                                 return client.exchange(
-                                        "POST", "/_matrix/client/v3/register", second);
+                                        RawAsk.of("POST", "/_matrix/client/v3/register"), second);
                             });
             final var left = one.get();
             final var right = two.get();
@@ -372,7 +385,9 @@ class GateIT {
                             .put("type", "m.login.password")
                             .put("user", localpart)
                             .put("password", losingPassword);
-            assertThat(client.exchange("POST", "/_matrix/client/v3/login", wrong).status())
+            assertThat(
+                            client.exchange(RawAsk.of("POST", "/_matrix/client/v3/login"), wrong)
+                                    .status())
                     .as("the losing request did not replace the password")
                     .isEqualTo(403);
         }
@@ -526,16 +541,16 @@ class GateIT {
             final MatrixClient nobody = through("");
             final Wire.Reply redirect =
                     nobody.rawExchange(
-                            "GET",
-                            "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                                    + MatrixClient.segment("element://vector/webapp/"),
+                            RawAsk.of(
+                                    "GET",
+                                    "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
+                                            + Ask.segment("element://vector/webapp/")),
                             null);
             assertThat(redirect.statusCode()).as("SSO redirect").isEqualTo(302);
             final String location = header(redirect.raw(), "Location");
             final MatrixClient.Answer signedIn =
                     nobody.exchange(
-                            "POST",
-                            "/_matrix/client/v3/login",
+                            RawAsk.of("POST", "/_matrix/client/v3/login"),
                             MatrixClient.JSON
                                     .createObjectNode()
                                     .put("type", "m.login.token")
@@ -660,7 +675,8 @@ class GateIT {
                 if (Files.exists(GateFiles.runtime(env).resolve("homeserver.sock"))
                         && new GateHomeserver(env)
                                         .client("")
-                                        .exchange("GET", "/_matrix/client/versions", null)
+                                        .exchange(
+                                                RawAsk.of("GET", "/_matrix/client/versions"), null)
                                         .status()
                                 == 200) {
                     return;

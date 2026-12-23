@@ -204,9 +204,10 @@ class ConversationIT {
         final String raw =
                 new String(
                         nobody.rawExchange(
-                                        "GET",
-                                        "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
-                                                + MatrixClient.segment("element://vector/webapp/"),
+                                        RawAsk.of(
+                                                "GET",
+                                                "/_matrix/client/v3/login/sso/redirect/porelo?redirectUrl="
+                                                        + Ask.segment("element://vector/webapp/")),
                                         null)
                                 .raw(),
                         java.nio.charset.StandardCharsets.ISO_8859_1);
@@ -215,7 +216,7 @@ class ConversationIT {
                         .split("[\r&#]", 2)[0];
         return nobody.as(
                 nobody.post(
-                                "/_matrix/client/v3/login",
+                                RawAsk.post("/_matrix/client/v3/login"),
                                 MatrixClient.JSON
                                         .createObjectNode()
                                         .put("type", "m.login.token")
@@ -225,14 +226,13 @@ class ConversationIT {
     }
 
     private static String path(final Talk talk) {
-        return "/_matrix/client/v3/rooms/" + MatrixClient.segment(talk.room());
+        return "/_matrix/client/v3/rooms/" + Ask.segment(talk.room());
     }
 
     private static MatrixClient.Answer say(
             final MatrixClient client, final Talk talk, final String words) throws Failure {
         return client.exchange(
-                "PUT",
-                path(talk) + "/send/m.room.message/" + Accounts.password(),
+                RawAsk.of("PUT", path(talk) + "/send/m.room.message/" + Accounts.password()),
                 MatrixClient.JSON.createObjectNode().put("msgtype", "m.text").put("body", words));
     }
 
@@ -243,7 +243,7 @@ class ConversationIT {
     }
 
     private Map<String, String> membersOf(final Talk talk) throws Failure {
-        return RoomMembers.members(admin, path(talk));
+        return RoomMembers.members(admin, talk.room());
     }
 
     /**
@@ -265,7 +265,7 @@ class ConversationIT {
         assertThat(send(worker, a, "in-a").exit()).as("send in a").isZero();
         final MatrixClient person = person();
         person.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(a.room()),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(a.room())),
                 MatrixClient.JSON.createObjectNode());
         assertThat(say(person, a, "All agents: hello plan a").status())
                 .as("the person writes")
@@ -291,8 +291,7 @@ class ConversationIT {
                 person.as(java.util.Objects.requireNonNull(worker.get(Config.ACCESS_TOKEN)));
         assertThat(
                         agent.exchange(
-                                        "POST",
-                                        path(a) + "/invite",
+                                        RawAsk.of("POST", path(a) + "/invite"),
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put("user_id", "@bob:localhost"))
@@ -303,7 +302,7 @@ class ConversationIT {
         final String half = "@porelo-demo-half." + login + ":localhost";
         person.as(java.util.Objects.requireNonNull(account.get(Config.ADMIN_TOKEN)))
                 .post(
-                        path(a) + "/invite",
+                        RawAsk.post(path(a) + "/invite"),
                         MatrixClient.JSON.createObjectNode().put("user_id", half));
         refused(
                 at(b, "enroll", "--task", "porelo-demo-half"),
@@ -355,12 +354,11 @@ class ConversationIT {
                                         HomeserverToken.registrationToken(env))
                                 .accessToken());
         porelo.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(talk.room()),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(talk.room())),
                 MatrixClient.JSON.createObjectNode());
         assertThat(
                         porelo.exchange(
-                                        "POST",
-                                        path(talk) + "/invite",
+                                        RawAsk.of("POST", path(talk) + "/invite"),
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put(
@@ -371,8 +369,7 @@ class ConversationIT {
                 .isEqualTo(200);
         assertThat(
                         porelo.exchange(
-                                        "POST",
-                                        path(talk) + "/kick",
+                                        RawAsk.of("POST", path(talk) + "/kick"),
                                         MatrixClient.JSON
                                                 .createObjectNode()
                                                 .put("user_id", "@" + login + ":localhost"))
@@ -404,7 +401,7 @@ class ConversationIT {
         assertThat(send(worker, talk, "kept").exit()).as("send").isZero();
         final MatrixClient person = person();
         person.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(talk.room()),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(talk.room())),
                 MatrixClient.JSON.createObjectNode());
         assertThat(say(person, talk, "said before").status()).isEqualTo(200);
         refused(at(talk, "close"), Exit.CONFIG, "still has a task in it");
@@ -414,15 +411,15 @@ class ConversationIT {
         done(at(talk, "retire", "--task", WORKER), "retire");
 
         done(at(talk, "close"), "close");
-        final JsonNode power = admin.get(path(talk) + "/state/m.room.power_levels");
+        final JsonNode power = admin.get(RawAsk.get(path(talk) + "/state/m.room.power_levels"));
         done(at(talk, "close"), "close again");
 
-        assertThat(admin.get(path(talk) + "/state/m.room.power_levels"))
+        assertThat(admin.get(RawAsk.get(path(talk) + "/state/m.room.power_levels")))
                 .as("closed again, nothing changed")
                 .isEqualTo(power);
         assertThat(say(person, talk, "after").status()).as("nobody speaks").isEqualTo(403);
         assertThat(
-                        person.get(path(talk) + "/messages?dir=b&limit=100")
+                        person.get(RawAsk.get(path(talk) + "/messages?dir=b&limit=100"))
                                 .path("chunk")
                                 .findValuesAsText("body"))
                 .as("the person reads all of it")
@@ -454,7 +451,7 @@ class ConversationIT {
         final MatrixClient person = person();
         for (final Talk talk : List.of(open, ended)) {
             person.post(
-                    "/_matrix/client/v3/join/" + MatrixClient.segment(talk.room()),
+                    RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(talk.room())),
                     MatrixClient.JSON.createObjectNode());
             assertThat(say(person, talk, "kept in " + talk.name()).status()).isEqualTo(200);
         }
@@ -472,7 +469,7 @@ class ConversationIT {
                 .contains("#porelo-demo+plan-a:localhost", "#porelo-demo+plan-b:localhost");
         for (final Talk talk : List.of(open, ended)) {
             assertThat(
-                            person.get(path(talk) + "/messages?dir=b&limit=100")
+                            person.get(RawAsk.get(path(talk) + "/messages?dir=b&limit=100"))
                                     .path("chunk")
                                     .findValuesAsText("body"))
                     .as("the person still reads %s", talk.name())
@@ -523,16 +520,19 @@ class ConversationIT {
 
         final MatrixClient person = person();
         assertThat(
-                        person.get("/_matrix/client/v3/sync?timeout=0")
+                        person.get(RawAsk.get("/_matrix/client/v3/sync?timeout=0"))
                                 .path("rooms")
                                 .path("invite")
                                 .has(talk.room()))
                 .as("the invitation from before the first sign-in stands")
                 .isTrue();
         person.post(
-                "/_matrix/client/v3/join/" + MatrixClient.segment(talk.room()),
+                RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(talk.room())),
                 MatrixClient.JSON.createObjectNode());
-        assertThat(person.get(path(talk) + "/messages?dir=b&limit=100").path("chunk").toString())
+        assertThat(
+                        person.get(RawAsk.get(path(talk) + "/messages?dir=b&limit=100"))
+                                .path("chunk")
+                                .toString())
                 .as("the person reads what the task wrote")
                 .contains("waiting");
         assertThat(done(at(talk, "join", "--person", login), "join again"))

@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
@@ -14,13 +13,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Route;
+import org.fuin.porelo.forge.http.Sent;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,6 +41,8 @@ final class MatrixClient {
 
     private final Wire wire;
 
+    private final HttpObserver observer;
+
     private final List<Path> tables;
     private final @Nullable UserPrincipal socketOwner;
 
@@ -54,7 +58,18 @@ final class MatrixClient {
     MatrixClient(
             final Config config, final List<Path> tables, final @Nullable UserPrincipal socketOwner)
             throws Failure {
+        this(config, tables, socketOwner, Observation.observer());
+    }
+
+    /** With who is told of each request. */
+    MatrixClient(
+            final Config config,
+            final List<Path> tables,
+            final @Nullable UserPrincipal socketOwner,
+            final HttpObserver observer)
+            throws Failure {
         this.config = config;
+        this.observer = observer;
         this.tables = tables;
         this.socketOwner = socketOwner;
         if ("unix".equals(config.homeserver().getScheme())) {
@@ -62,7 +77,8 @@ final class MatrixClient {
                     new SocketWire(
                             Path.of(config.homeserver().getPath()),
                             Limits.services(CONNECT_TIMEOUT),
-                            socketOwner);
+                            socketOwner,
+                            observer);
             return;
         }
         // A redirect would carry the token to wherever the homeserver points, so none is followed.
@@ -70,12 +86,13 @@ final class MatrixClient {
                 HttpClient.newBuilder()
                         .connectTimeout(Limits.services(CONNECT_TIMEOUT))
                         .followRedirects(HttpClient.Redirect.NEVER);
-        final HttpClient http = builder.build();
+        final Http http = new Http(builder.build(), observer);
         this.wire =
-                request -> {
-                    final HttpResponse<byte[]> response =
-                            http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-                    return new Wire.Reply(response.statusCode(), response.body());
+                (route, request) -> {
+                    try (Sent<byte[]> sent =
+                            http.send(route, request, HttpResponse.BodyHandlers.ofByteArray())) {
+                        return new Wire.Reply(sent.response().statusCode(), sent.response().body());
+                    }
                 };
     }
 
@@ -96,7 +113,8 @@ final class MatrixClient {
 
     /** The same homeserver, acting as another account - or as nobody, with an empty token. */
     MatrixClient as(final String accessToken) throws Failure {
-        return new MatrixClient(new Config(config.homeserver(), accessToken), tables, socketOwner);
+        return new MatrixClient(
+                new Config(config.homeserver(), accessToken), tables, socketOwner, observer);
     }
 
     /** Answers who a socket's listener must be before something it must not read goes out. */
@@ -121,7 +139,7 @@ final class MatrixClient {
      * connection that carries the request; a client over TCP is itself.
      */
     MatrixClient listenedToBy(final ListenerOwner owner) throws Failure {
-        return overSocket() ? new MatrixClient(config, tables, owner.name()) : this;
+        return overSocket() ? new MatrixClient(config, tables, owner.name(), observer) : this;
     }
 
     /** Whether this client reaches its homeserver on a Unix socket. */
@@ -141,20 +159,8 @@ final class MatrixClient {
      * Sends and answers what came back, whatever its status; only an unreachable server is a
      * failure.
      */
-    Answer exchange(final String method, final String path, @Nullable final JsonNode body)
-            throws Failure {
-        final HttpRequest.Builder builder =
-                request(path)
-                        .method(
-                                method,
-                                body == null
-                                        ? HttpRequest.BodyPublishers.noBody()
-                                        : HttpRequest.BodyPublishers.ofByteArray(bytes(body)));
-        if (body != null) {
-            builder.header("Content-Type", "application/json");
-        }
-        final HttpRequest request = builder.build();
-        final Wire.Reply response = send(request);
+    Answer exchange(final Ask ask, @Nullable final JsonNode body) throws Failure {
+        final Wire.Reply response = rawExchange(ask, body);
         JsonNode node;
         try {
             node = JSON.readTree(response.body());
@@ -164,52 +170,46 @@ final class MatrixClient {
         return new Answer(response.statusCode(), node == null ? JSON.createObjectNode() : node);
     }
 
-    static String segment(final String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    /** An internal gate call whose refusal must retain the homeserver's complete HTTP answer. */
+    Wire.Reply rawExchange(final Ask ask, final @Nullable JsonNode body) throws Failure {
+        return send(ask.route(), request(ask, body));
     }
 
-    /** An internal gate call whose refusal must retain the homeserver's complete HTTP answer. */
-    Wire.Reply rawExchange(final String method, final String path, final @Nullable JsonNode body)
+    private HttpRequest.Builder request(final Ask ask, final @Nullable JsonNode body)
             throws Failure {
         final HttpRequest.Builder builder =
-                request(path)
+                request(ask)
                         .method(
-                                method,
+                                ask.route().method(),
                                 body == null
                                         ? HttpRequest.BodyPublishers.noBody()
                                         : HttpRequest.BodyPublishers.ofByteArray(bytes(body)));
         if (body != null) {
             builder.header("Content-Type", "application/json");
         }
-        return send(builder.build());
+        return builder;
     }
 
-    JsonNode put(final String path, final JsonNode body) throws Failure {
-        return call(
-                request(path)
-                        .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes(body)))
-                        .header("Content-Type", "application/json"));
+    JsonNode put(final Ask ask, final JsonNode body) throws Failure {
+        return call(ask, "PUT", body);
     }
 
-    JsonNode post(final String path, final JsonNode body) throws Failure {
-        return call(
-                request(path)
-                        .POST(HttpRequest.BodyPublishers.ofByteArray(bytes(body)))
-                        .header("Content-Type", "application/json"));
+    JsonNode post(final Ask ask, final JsonNode body) throws Failure {
+        return call(ask, "POST", body);
     }
 
-    JsonNode get(final String path) throws Failure {
-        return call(request(path).GET());
+    JsonNode get(final Ask ask) throws Failure {
+        return call(ask, "GET", null);
     }
 
     /**
      * Like {@link #get}, but a 404 - the event or state is not there, or not visible - answers
-     * null.
+     * null, and so does an argument no address can hold, which another account may have written.
      */
-    @Nullable JsonNode find(final String path) throws Failure {
+    @Nullable JsonNode find(final Ask ask) throws Failure {
         try {
-            return get(path);
-        } catch (final NotFound ex) {
+            return get(ask);
+        } catch (final NotFound | Ask.Refused ex) {
             return null;
         }
     }
@@ -232,9 +232,10 @@ final class MatrixClient {
         return PollService.outlastingASync(Limits.services(REQUEST_TIMEOUT));
     }
 
-    private HttpRequest.Builder request(final String path) {
+    private HttpRequest.Builder request(final Ask ask) throws Failure {
         final HttpRequest.Builder builder =
-                HttpRequest.newBuilder(URI.create(endpoint() + path)).timeout(requestTimeout());
+                HttpRequest.newBuilder(URI.create(endpoint() + ask.address()))
+                        .timeout(requestTimeout());
         // Registration and login are made by nobody yet; every other call as the account.
         if (!config.accessToken().isEmpty()) {
             builder.header("Authorization", "Bearer " + config.accessToken());
@@ -244,9 +245,14 @@ final class MatrixClient {
 
     private URI endpoint() {
         final URI url = config.homeserver();
-        if ("unix".equals(url.getScheme())) {
-            return URI.create("http://localhost");
-        }
+        return "unix".equals(url.getScheme()) ? URI.create("http://localhost") : reached(url);
+    }
+
+    /**
+     * The address asked for {@code url}: a {@code *.localhost} name is this machine, whatever a
+     * resolver says.
+     */
+    static URI reached(final URI url) {
         final String host = url.getHost();
         if (host != null && host.toLowerCase(Locale.ROOT).endsWith(".localhost")) {
             return URI.create(
@@ -258,14 +264,14 @@ final class MatrixClient {
         return url;
     }
 
-    private Wire.Reply send(final HttpRequest request) throws Failure {
+    private Wire.Reply send(final Route route, final HttpRequest.Builder request) throws Failure {
         // Asked at every request: a homeserver that restarted since the last one may have left its
         // port to another account.
         if (!"unix".equals(config.homeserver().getScheme())) {
             Listener.ensureOwn(config.homeserver(), tables);
         }
         try {
-            return wire.send(request);
+            return wire.send(route, request);
         } catch (final SocketWire.ForeignListener ex) {
             throw new Failure(
                     Exit.CONFIG,
@@ -288,9 +294,14 @@ final class MatrixClient {
         }
     }
 
-    private JsonNode call(final HttpRequest.Builder builder) throws Failure {
+    private JsonNode call(final Ask ask, final String method, final @Nullable JsonNode body)
+            throws Failure {
+        if (!method.equals(ask.route().method())) {
+            throw new IllegalStateException(ask + " is not asked with " + method);
+        }
+        final HttpRequest.Builder builder = body == null ? request(ask).GET() : request(ask, body);
         final HttpRequest request = builder.build();
-        final Wire.Reply response = send(request);
+        final Wire.Reply response = send(ask.route(), builder);
         final int status = response.statusCode();
         if (status >= 200 && status < 300) {
             return parse(response.body(), request);

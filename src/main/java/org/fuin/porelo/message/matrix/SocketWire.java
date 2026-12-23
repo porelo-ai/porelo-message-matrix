@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
@@ -24,6 +25,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import jdk.net.ExtendedSocketOptions;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Observed;
+import org.fuin.porelo.forge.http.Route;
 import org.jspecify.annotations.Nullable;
 
 /** A single HTTP/1.1 exchange on a Unix socket, bounded by connect and whole-request deadlines. */
@@ -32,12 +37,15 @@ final class SocketWire implements Wire {
     /** An answer larger than this is no homeserver's, and is refused before it fills the memory. */
     static final long MAX_BODY = 64L * 1024 * 1024;
 
+    private static final HttpHeaders NO_HEADERS = HttpHeaders.of(Map.of(), (name, value) -> true);
+
     private final Path path;
     private final Duration connectTimeout;
     private final @Nullable UserPrincipal owner;
+    private final HttpObserver observer;
 
     SocketWire(final Path path, final Duration connectTimeout) {
-        this(path, connectTimeout, null);
+        this(path, connectTimeout, null, HttpObserver.NONE);
     }
 
     /** Whoever listens on the socket is not the account expected: waiting cures nothing. */
@@ -50,29 +58,63 @@ final class SocketWire implements Wire {
     }
 
     SocketWire(
-            final Path path, final Duration connectTimeout, final @Nullable UserPrincipal owner) {
+            final Path path,
+            final Duration connectTimeout,
+            final @Nullable UserPrincipal owner,
+            final HttpObserver observer) {
+        this.observer = observer;
         this.path = path;
         this.connectTimeout = connectTimeout;
         this.owner = owner;
     }
 
+    /** The observer is told {@code localhost} and no port, never the socket's path. */
     @Override
-    public Reply send(final HttpRequest request) throws IOException, InterruptedException {
+    public Reply send(final Route route, final HttpRequest.Builder request)
+            throws IOException, InterruptedException {
+        try (Observed observed = Http.observe(observer, route, "localhost", -1)) {
+            try {
+                return exchange(traced(request.build(), observed.headers()), observed);
+            } catch (final IOException | InterruptedException ex) {
+                observed.failed(word(ex));
+                throw ex;
+            }
+        }
+    }
+
+    /** With the trace, or without one that holds what no header can. */
+    static HttpRequest traced(final HttpRequest request, final Map<String, String> trace) {
+        if (trace.isEmpty()) {
+            return request;
+        }
+        final HttpRequest.Builder copy = HttpRequest.newBuilder(request, (name, value) -> true);
+        try {
+            trace.forEach(copy::setHeader);
+        } catch (final IllegalArgumentException ex) {
+            return request;
+        }
+        return copy.build();
+    }
+
+    /** A failure's fixed word: its message may name the socket. */
+    private static String word(final Exception failure) {
+        return switch (failure) {
+            case InterruptedException ex -> "interrupted";
+            case ForeignListener ex -> "foreign_listener";
+            case HttpTimeoutException ex -> "timeout";
+            default -> "io";
+        };
+    }
+
+    private Reply exchange(final HttpRequest request, final Observed observed)
+            throws IOException, InterruptedException {
         final long deadline = System.nanoTime() + request.timeout().orElseThrow().toNanos();
         final byte[] body = body(request);
         try (SocketChannel socket = SocketChannel.open(StandardProtocolFamily.UNIX);
                 Selector selector = Selector.open()) {
             socket.configureBlocking(false);
             final SelectionKey key = socket.register(selector, SelectionKey.OP_CONNECT);
-            if (!socket.connect(UnixDomainSocketAddress.of(path))) {
-                final long connectDeadline =
-                        connectTimeout.toNanos() < deadline - System.nanoTime()
-                                ? System.nanoTime() + connectTimeout.toNanos()
-                                : deadline;
-                while (!socket.finishConnect()) {
-                    await(key, SelectionKey.OP_CONNECT, connectDeadline);
-                }
-            }
+            connect(socket, key, deadline, observed);
             if (owner != null
                     && !socket.getOption(ExtendedSocketOptions.SO_PEERCRED).user().equals(owner)) {
                 throw new ForeignListener("Unix listener is not owned by " + owner.getName());
@@ -105,9 +147,40 @@ final class SocketWire implements Wire {
                                     return count;
                                 }
                             });
-            return read(in, request.method());
+            final Reply reply = read(in, request.method());
+            observed.answered(reply.statusCode(), NO_HEADERS);
+            observed.sent(body.length);
+            observed.ended(reply.body().length);
+            return reply;
         } catch (final java.nio.channels.ClosedByInterruptException ex) {
             throw new InterruptedException("socket request interrupted");
+        }
+    }
+
+    /**
+     * Told as a connection's failure here, since the JDK's types do not tell it from a later one.
+     */
+    private void connect(
+            final SocketChannel socket,
+            final SelectionKey key,
+            final long deadline,
+            final Observed observed)
+            throws IOException {
+        try {
+            if (!socket.connect(UnixDomainSocketAddress.of(path))) {
+                final long connectDeadline =
+                        connectTimeout.toNanos() < deadline - System.nanoTime()
+                                ? System.nanoTime() + connectTimeout.toNanos()
+                                : deadline;
+                while (!socket.finishConnect()) {
+                    await(key, SelectionKey.OP_CONNECT, connectDeadline);
+                }
+            }
+        } catch (final java.nio.channels.ClosedByInterruptException ex) {
+            throw ex;
+        } catch (final IOException ex) {
+            observed.failed("connect");
+            throw ex;
         }
     }
 

@@ -77,10 +77,7 @@ final class Accounts {
     static boolean available(final MatrixClient anybody, final String localpart) throws Failure {
         final MatrixClient.Answer answer =
                 anybody.exchange(
-                        "GET",
-                        "/_matrix/client/v3/register/available?username="
-                                + MatrixClient.segment(localpart),
-                        null);
+                        Ask.of(MatrixRoutes.REGISTER_AVAILABLE).with("username", localpart), null);
         if (answer.status() == 200) {
             return answer.body().path("available").asBoolean(false);
         }
@@ -114,8 +111,7 @@ final class Accounts {
                         .put("username", localpart)
                         .put("password", password)
                         .put("inhibit_login", false);
-        final MatrixClient.Answer first =
-                anybody.exchange("POST", "/_matrix/client/v3/register", request);
+        final MatrixClient.Answer first = anybody.exchange(Ask.of(MatrixRoutes.REGISTER), request);
         if (registrationToken.isEmpty() && first.status() == 200) {
             return session(first);
         }
@@ -144,8 +140,7 @@ final class Accounts {
         } else {
             auth.put("type", DUMMY_STAGE);
         }
-        final MatrixClient.Answer second =
-                anybody.exchange("POST", "/_matrix/client/v3/register", request);
+        final MatrixClient.Answer second = anybody.exchange(Ask.of(MatrixRoutes.REGISTER), request);
         if (second.status() != 200) {
             throw refused("registering " + localpart, second);
         }
@@ -182,8 +177,7 @@ final class Accounts {
                         .put("type", "m.login.password")
                         .put("password", password);
         request.putObject("identifier").put("type", "m.id.user").put("user", localpart);
-        final MatrixClient.Answer answer =
-                anybody.exchange("POST", "/_matrix/client/v3/login", request);
+        final MatrixClient.Answer answer = anybody.exchange(Ask.of(MatrixRoutes.LOGIN), request);
         if (answer.status() != 200) {
             throw refused("logging in as " + localpart, answer);
         }
@@ -208,7 +202,7 @@ final class Accounts {
     }
 
     private static void logoutAll(final MatrixClient account) throws Failure {
-        account.post("/_matrix/client/v3/logout/all", MatrixClient.JSON.createObjectNode());
+        account.post(Ask.of(MatrixRoutes.LOGOUT_ALL), MatrixClient.JSON.createObjectNode());
     }
 
     /**
@@ -225,9 +219,7 @@ final class Accounts {
         final MatrixClient asAccount = anybody.as(session.accessToken());
         final MatrixClient.Answer leave =
                 asAccount.exchange(
-                        "POST",
-                        "/_matrix/client/v3/rooms/" + MatrixClient.segment(room) + "/leave",
-                        MatrixClient.JSON.createObjectNode());
+                        Ask.of(MatrixRoutes.LEAVE, room), MatrixClient.JSON.createObjectNode());
         // Already out of the room on a second retire is done, not a failure.
         if (leave.status() != 200 && leave.status() != 403 && leave.status() != 404) {
             throw refused("leaving " + room + " as " + localpart, leave);
@@ -237,7 +229,7 @@ final class Accounts {
 
     /** The account's own id, or null when the homeserver does not know the token. */
     static String whoami(final MatrixClient account) throws Failure {
-        return account.get("/_matrix/client/v3/account/whoami").path("user_id").asText("");
+        return account.get(Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
     }
 
     private static Session session(final MatrixClient.Answer answer) throws Failure {

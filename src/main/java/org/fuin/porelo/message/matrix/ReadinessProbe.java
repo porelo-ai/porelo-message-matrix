@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.Observed;
 
 /** Waits for the homeserver to answer and reports a safe startup cause. */
 final class ReadinessProbe {
@@ -173,25 +175,32 @@ final class ReadinessProbe {
         final HttpClient http =
                 HttpClient.newBuilder().connectTimeout(Limits.services(PROBE_TIMEOUT)).build();
         final Instant deadline = clock.instant().plus(within);
-        try (Progress progress = new Progress(nanoTime, interval, err, secrets)) {
+        final URI asked = url.resolve(MatrixRoutes.VERSIONS.template());
+        // The whole wait is one request to the observer: a start is tried hundreds of times.
+        try (Observed observed =
+                        Http.observe(
+                                Observation.observer(),
+                                MatrixRoutes.VERSIONS,
+                                MatrixClient.reached(url).getHost(),
+                                url.getPort());
+                Progress progress = new Progress(nanoTime, interval, err, secrets)) {
             progress.phase("waiting for the homeserver on " + url.getRawAuthority(), within);
             while (clock.instant().isBefore(deadline)) {
                 progress.tick();
                 try {
                     final HttpResponse<Void> response =
                             http.send(
-                                    // A port that takes the connection and never answers holds
-                                    // no request past this, so the limit above is kept.
-                                    HttpRequest.newBuilder(url.resolve("/_matrix/client/versions"))
-                                            .timeout(Limits.services(PROBE_TIMEOUT))
-                                            .build(),
-                                    HttpResponse.BodyHandlers.discarding());
+                                    probe(asked, observed), HttpResponse.BodyHandlers.discarding());
                     if (response.statusCode() == 200) {
+                        observed.answered(200, response.headers());
+                        observed.sent(0);
+                        observed.ended(0);
                         return true;
                     }
                 } catch (final IOException ex) {
                     // Not listening yet.
                 } catch (final InterruptedException ex) {
+                    observed.failed("interrupted");
                     Thread.currentThread().interrupt();
                     throw new Failure(
                             Exit.TEMPORARY, "interrupted while waiting for the homeserver", ex);
@@ -199,14 +208,26 @@ final class ReadinessProbe {
                 try {
                     pause.sleep();
                 } catch (final InterruptedException ex) {
+                    observed.failed("interrupted");
                     Thread.currentThread().interrupt();
                     throw new Failure(
                             Exit.TEMPORARY, "interrupted while waiting for the homeserver", ex);
                 }
             }
             progress.timeout();
+            observed.failed("timeout");
             return false;
         }
+    }
+
+    /**
+     * One try. A port that takes the connection and never answers holds no request past its limit,
+     * so the wait's own is kept.
+     */
+    private static HttpRequest probe(final URI asked, final Observed observed) {
+        return SocketWire.traced(
+                HttpRequest.newBuilder(asked).timeout(Limits.services(PROBE_TIMEOUT)).build(),
+                observed.headers());
     }
 
     private static String startupCause(

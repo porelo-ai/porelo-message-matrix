@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Where a host has a telemetry collector, each run of a verb is a span in the trace of the Porelo that started it, over
+  one span for each of its requests to the homeserver, named by the request's route. No token, room, user, event id,
+  query, body or full address is recorded, and the gate, `hold` and `room wait` record nothing.
 - The gate's sign-in also goes back to a listener on the person's computer at `http://localhost:<port>` or
   `http://127.0.0.1:<port>` on any port, so Matrix clients such as Nheko and FluffyChat sign in through it.
 - At each sign-in through the gate, it marks recovery and key storage off in the person's account data
@@ -34,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- An empty name, `.` or `..` is no longer sent to the homeserver as part of an address: a person's reply to such an id is
+  delivered as a message that replies to nobody, and a verb that needs the name fails with nothing sent for it.
 - `describe` names the contract's version as the text `"1.0"` instead of the number 1, which a Porelo that reads the
   number refuses. Every document Porelo reads from the transport is written through the records of `porelo-contracts`,
   where contract Transport is described now; apart from the version and the order of its members, no document changes.

@@ -92,8 +92,7 @@ final class PollService {
 
     /** Polls once, and answers the room messages that were not delivered, each with why. */
     List<String> poll(final Request request) throws Failure {
-        final String userId =
-                client.get("/_matrix/client/v3/account/whoami").path("user_id").asText("");
+        final String userId = client.get(Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
         if (userId.isEmpty()) {
             throw new Failure(Exit.PROTOCOL, "the homeserver did not say whose token this is");
         }
@@ -140,7 +139,7 @@ final class PollService {
         final Position position = readPosition(state);
         final String since = position.since();
         final List<String> joined = new ArrayList<>();
-        client.get("/_matrix/client/v3/joined_rooms")
+        client.get(Ask.of(MatrixRoutes.JOINED_ROOMS))
                 .path("joined_rooms")
                 .forEach(room -> joined.add(room.asText()));
         // A homeserver answers a position from an earlier database as if it were current, with
@@ -203,15 +202,14 @@ final class PollService {
         final Path inbound = context.request().inbound();
         final Path stateDir = context.stateDir();
         final Path state = context.state();
-        final StringBuilder path =
-                new StringBuilder("/_matrix/client/v3/sync?timeout=")
-                        .append(timeoutMillis)
-                        .append("&filter=")
-                        .append(MatrixClient.segment(FILTER));
+        Ask ask =
+                Ask.of(MatrixRoutes.SYNC)
+                        .with("timeout", Long.toString(timeoutMillis))
+                        .with("filter", FILTER);
         if (since != null) {
-            path.append("&since=").append(MatrixClient.segment(since));
+            ask = ask.with("since", since);
         }
-        final JsonNode sync = client.get(path.toString());
+        final JsonNode sync = client.get(ask);
         final String next = sync.path("next_batch").asText("");
         if (next.isEmpty()) {
             throw new Failure(Exit.PROTOCOL, "the sync answered no next_batch");
@@ -318,19 +316,16 @@ final class PollService {
             final List<JsonNode> older = new ArrayList<>();
             String from = timeline.path("prev_batch").asText();
             while (true) {
-                final StringBuilder path =
-                        new StringBuilder("/_matrix/client/v3/rooms/")
-                                .append(MatrixClient.segment(room))
-                                .append("/messages?dir=b&limit=")
-                                .append(PAGE)
-                                .append("&filter=")
-                                .append(MatrixClient.segment(MESSAGES))
-                                .append("&from=")
-                                .append(MatrixClient.segment(from));
+                Ask ask =
+                        Ask.of(MatrixRoutes.MESSAGES, room)
+                                .with("dir", "b")
+                                .with("limit", String.valueOf(PAGE))
+                                .with("filter", MESSAGES)
+                                .with("from", from);
                 if (since != null) {
-                    path.append("&to=").append(MatrixClient.segment(since));
+                    ask = ask.with("to", since);
                 }
-                final JsonNode page = client.get(path.toString());
+                final JsonNode page = client.get(ask);
                 page.path("chunk").forEach(older::add);
                 final String end = page.path("end").asText("");
                 if (end.isEmpty() || end.equals(from) || page.path("chunk").isEmpty()) {
