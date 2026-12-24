@@ -32,6 +32,9 @@ class ListenerTest {
 
     private static final long OWN = 1000;
 
+    private static final ClientPort NO_CLIENT_PORT =
+            new ClientPort(Path.of("/nonexistent"), "ann", 0);
+
     @TempDir private Path dir;
 
     private static String tcp(final String local, final String state, final long uid) {
@@ -75,7 +78,7 @@ class ListenerTest {
     void ownListener() throws IOException {
         final List<Path> tables = tables(List.of(tcp("0100007F:1F48", "0A", OWN)), List.of());
 
-        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                 .as("the account's own listener")
                 .doesNotThrowAnyException();
     }
@@ -85,7 +88,7 @@ class ListenerTest {
     void anotherUidOnLoopback() throws IOException {
         final List<Path> tables = tables(List.of(tcp("0100007F:1F48", "0A", 4242)), List.of());
 
-        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                 .as("another uid on 127.0.0.1")
                 .isInstanceOfSatisfying(
                         Failure.class,
@@ -102,7 +105,7 @@ class ListenerTest {
     void anotherUidOnTheWildcard() throws IOException {
         final List<Path> tables = tables(List.of(tcp("00000000:1F48", "0A", 4242)), List.of());
 
-        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                 .as("another uid on 0.0.0.0")
                 .isInstanceOf(Failure.class);
     }
@@ -116,7 +119,7 @@ class ListenerTest {
                         "0000000000000000FFFF00000100007F:1F48")) {
             final List<Path> tables = tables(List.of(), List.of(tcp6(local, "0A", 4242)));
 
-            assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+            assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                     .as(local)
                     .isInstanceOf(Failure.class);
         }
@@ -134,7 +137,7 @@ class ListenerTest {
                                 tcp("0100007F:1F48", "0A", OWN)),
                         List.of());
 
-        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                 .as("another port, and a connected socket, are no listeners of the port")
                 .doesNotThrowAnyException();
     }
@@ -148,10 +151,16 @@ class ListenerTest {
                         List.of(tcp("0100007F:1F48", "0A", OWN)),
                         List.of(tcp6("00000000000000000000000001000000:1F48", "0A", 4242)));
 
-        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN))
+        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, tables, OWN, NO_CLIENT_PORT))
                 .as("127.0.0.1 is the account's own")
                 .doesNotThrowAnyException();
-        assertThatThrownBy(() -> Listener.ensureOwn(URI.create("http://[::1]:8008"), tables, OWN))
+        assertThatThrownBy(
+                        () ->
+                                Listener.ensureOwn(
+                                        URI.create("http://[::1]:8008"),
+                                        tables,
+                                        OWN,
+                                        NO_CLIENT_PORT))
                 .as("::1 is another uid's")
                 .isInstanceOf(Failure.class);
     }
@@ -161,12 +170,12 @@ class ListenerTest {
     void missingTables() throws IOException {
         final List<Path> both = tables(List.of(tcp("0100007F:1F48", "0A", OWN)), List.of());
         Files.delete(both.get(1));
-        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, both, OWN))
+        assertThatCode(() -> Listener.ensureOwn(HOMESERVER, both, OWN, NO_CLIENT_PORT))
                 .as("no IPv6 table")
                 .doesNotThrowAnyException();
 
         Files.delete(both.get(0));
-        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, both, OWN))
+        assertThatThrownBy(() -> Listener.ensureOwn(HOMESERVER, both, OWN, NO_CLIENT_PORT))
                 .as("no IPv4 table")
                 .isInstanceOf(Failure.class)
                 .hasMessageContaining("cannot read");
@@ -181,5 +190,47 @@ class ListenerTest {
                         "Name:\tjava\nUmask:\t0002\nState:\tS (sleeping)\nUid:\t4242\t4242\t4242\t4242\n");
 
         assertThat(Listener.ownUid(status)).as("the real uid, the first of four").isEqualTo(4242);
+    }
+
+    /** Harm guarded: a token goes to a root-held or foreign listener that is no client port. */
+    @Test
+    void onlyRootOnTheCallersOwnClientPortUnderLocalhostIsLetThrough() throws Exception {
+        final ClientPort anns =
+                ClientPortTest.dropIn(dir.resolve("units"), "ann", "ListenStream=127.0.0.1:8008");
+        final URI named = URI.create("http://Gate.LOCALHOST:8008");
+        final List<Path> roots = tables(List.of(tcp("0100007F:1F48", "0A", 0)), List.of());
+
+        assertThatCode(() -> Listener.ensureOwn(named, roots, OWN, anns))
+                .as("uid 0 on the caller's own client port")
+                .doesNotThrowAnyException();
+        for (final String plain : List.of("http://127.0.0.1:8008", "http://localhost:8008")) {
+            assertThatThrownBy(() -> Listener.ensureOwn(URI.create(plain), roots, OWN, anns))
+                    .as("uid 0 on %s, which names no gate", plain)
+                    .isInstanceOf(Failure.class);
+        }
+        assertThatThrownBy(() -> Listener.ensureOwn(named, roots, OWN, NO_CLIENT_PORT))
+                .as("uid 0 on a port that is not the caller's")
+                .hasMessageContaining("own client port is not this one");
+
+        final List<Path> foreign = tables(List.of(tcp("0100007F:1F48", "0A", 4242)), List.of());
+        assertThatThrownBy(() -> Listener.ensureOwn(named, foreign, OWN, anns))
+                .as("another uid on the caller's client port")
+                .isInstanceOf(Failure.class);
+        final List<Path> beside =
+                tables(
+                        List.of(tcp("0100007F:1F48", "0A", 0), tcp("00000000:1F48", "0A", 4242)),
+                        List.of());
+        assertThatThrownBy(() -> Listener.ensureOwn(named, beside, OWN, anns))
+                .as("another uid beside root on the port")
+                .isInstanceOf(Failure.class);
+        final List<Path> wildcard = tables(List.of(tcp("00000000:1F48", "0A", 0)), List.of());
+        assertThatThrownBy(() -> Listener.ensureOwn(named, wildcard, OWN, anns))
+                .as("a root service on every address is no person's socket")
+                .isInstanceOf(Failure.class);
+        final List<Path> six =
+                tables(List.of(), List.of(tcp6("00000000000000000000000000000000:1F48", "0A", 0)));
+        assertThatThrownBy(() -> Listener.ensureOwn(named, six, OWN, anns))
+                .as("nor is one on every IPv6 address")
+                .isInstanceOf(Failure.class);
     }
 }

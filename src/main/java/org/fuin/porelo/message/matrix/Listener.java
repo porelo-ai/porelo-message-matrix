@@ -22,8 +22,11 @@ final class Listener {
 
     private static final String LISTEN = "0A";
 
+    /** 127.0.0.1, as the IPv4 table writes it: where a person's client port is held. */
+    private static final String IPV4_LOOPBACK = "0100007F";
+
     /** 127.0.0.1 and 0.0.0.0, which takes its connections too, as the IPv4 table writes them. */
-    private static final Set<String> IPV4 = Set.of("0100007F", "00000000");
+    private static final Set<String> IPV4 = Set.of(IPV4_LOOPBACK, "00000000");
 
     /** ::, which takes connections to either, as the IPv6 table writes it. */
     private static final String IPV6_ANY = "00000000000000000000000000000000";
@@ -38,17 +41,24 @@ final class Listener {
 
     /**
      * Refuses (78) a plain-{@code http} loopback homeserver whose port another uid listens on,
-     * asked before each request. Nothing listening at that moment is left to the connection, which
-     * then fails as unreachable.
+     * asked before each request; uid 0 is let through on a {@code *.localhost} name at the caller's
+     * own client port alone. Nothing listening at that moment is left to the connection, which then
+     * fails as unreachable.
      */
-    static void ensureOwn(final URI homeserver, final List<Path> tables) throws Failure {
+    static void ensureOwn(
+            final URI homeserver, final List<Path> tables, final ClientPort clientPort)
+            throws Failure {
         if (!"http".equals(homeserver.getScheme()) || !Lifecycle.loopback(homeserver)) {
             return;
         }
-        ensureOwn(homeserver, tables, ownUid(Path.of("/proc/self/status")));
+        ensureOwn(homeserver, tables, ownUid(Path.of("/proc/self/status")), clientPort);
     }
 
-    static void ensureOwn(final URI homeserver, final List<Path> tables, final long uid)
+    static void ensureOwn(
+            final URI homeserver,
+            final List<Path> tables,
+            final long uid,
+            final ClientPort clientPort)
             throws Failure {
         final int port = homeserver.getPort() >= 0 ? homeserver.getPort() : 80;
         final String hexPort = String.format(Locale.ROOT, "%04X", port);
@@ -82,7 +92,11 @@ final class Listener {
                 } catch (final NumberFormatException ex) {
                     throw new Failure(Exit.CONFIG, table + " names no uid in: " + line, ex);
                 }
-                if (owner != uid) {
+                final boolean systems =
+                        owner == 0
+                                && MatrixClient.localhostName(homeserver.getHost())
+                                && fields[1].startsWith(IPV4_LOOPBACK + ":");
+                if (owner != uid && !(systems && clientPort.is(port))) {
                     throw new Failure(
                             Exit.CONFIG,
                             homeserver.getHost()
@@ -93,7 +107,10 @@ final class Listener {
                                     + ", not by this account (uid "
                                     + uid
                                     + "): no token goes to it. The homeserver there is down, or"
-                                    + " another account holds its port");
+                                    + " another account holds its port"
+                                    + (systems
+                                            ? "; this account's own client port is not this one"
+                                            : ""));
                 }
             }
         }

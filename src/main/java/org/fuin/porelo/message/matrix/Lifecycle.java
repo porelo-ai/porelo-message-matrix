@@ -6,7 +6,6 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.fuin.porelo.contracts.base.WireRecord;
 import org.fuin.porelo.contracts.messaging.transport.ClearAnswer;
@@ -187,7 +186,7 @@ final class Lifecycle {
         final String host = url.getHost();
         return "127.0.0.1".equals(host)
                 || "localhost".equals(host)
-                || (host != null && host.toLowerCase(Locale.ROOT).endsWith(".localhost"))
+                || MatrixClient.localhostName(host)
                 || "[::1]".equals(host)
                 || "::1".equals(host);
     }

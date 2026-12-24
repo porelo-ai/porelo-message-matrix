@@ -3,11 +3,18 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -101,5 +108,92 @@ class MatrixClientOwnerTest {
                                             .isEqualTo(Exit.CONFIG));
             assertThat(homeserver.requests()).as("only the first request went out").hasSize(1);
         }
+    }
+
+    /** A person's client port is held by the system manager, so uid 0 listens there. */
+    @Test
+    void theCallersOwnClientPortHeldByRootSendsTheRequest() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(200, "{\"ok\":true}");
+            final int port = URI.create(homeserver.url()).getPort();
+            final ClientPort anns =
+                    ClientPortTest.dropIn(
+                            dir.resolve("units"), "ann", "ListenStream=127.0.0.1:" + port);
+
+            assertThat(
+                            heldByRoot(port, anns)
+                                    .get(RawAsk.get("/_matrix/test"))
+                                    .path("ok")
+                                    .asBoolean())
+                    .as("the gate answers on the caller's own client port")
+                    .isTrue();
+            assertThat(homeserver.requests()).as("one request arrived").hasSize(1);
+        }
+    }
+
+    /** The proxy behind the port runs as its person, who would hold the other's token. */
+    @Test
+    void anotherAccountNamingAPersonsClientPortSendsNothing() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(200, "{\"ok\":true}");
+            final int port = URI.create(homeserver.url()).getPort();
+            final Path units = dir.resolve("units");
+            ClientPortTest.dropIn(units, "ann", "ListenStream=127.0.0.1:" + port);
+            final MatrixClient bobs = heldByRoot(port, ClientPortTest.of(units, "bob"));
+
+            assertThatThrownBy(() -> bobs.get(RawAsk.get("/_matrix/test")))
+                    .as("bob naming ann's client port")
+                    .isInstanceOfSatisfying(
+                            Failure.class,
+                            failure ->
+                                    assertThat(failure.exitCode())
+                                            .as("refused as configuration")
+                                            .isEqualTo(Exit.CONFIG))
+                    .hasMessageContaining("no token goes to it");
+            assertThat(homeserver.requests()).as("nothing reached ann's proxy").isEmpty();
+        }
+    }
+
+    /** Harm guarded: the gate refuses each request on a client port, so nobody gets through it. */
+    @Test
+    void aRequestOnAClientPortIsOneTheGateReads() throws Exception {
+        try (ServerSocket gate = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            gate.setSoTimeout(10_000);
+            final Future<GateRequest> read =
+                    executor.submit(
+                            () -> {
+                                try (Socket connection = gate.accept()) {
+                                    final GateRequest request =
+                                            GateRequest.read(connection.getInputStream());
+                                    connection
+                                            .getOutputStream()
+                                            .write(
+                                                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+                                                            .getBytes(StandardCharsets.US_ASCII));
+                                    return request;
+                                }
+                            });
+            final ClientPort anns =
+                    ClientPortTest.dropIn(
+                            dir.resolve("units"),
+                            "ann",
+                            "ListenStream=127.0.0.1:" + gate.getLocalPort());
+
+            heldByRoot(gate.getLocalPort(), anns).get(RawAsk.get("/_matrix/test"));
+
+            assertThat(read.get(10, TimeUnit.SECONDS))
+                    .as("the request as the gate reads it")
+                    .isNotNull();
+        }
+    }
+
+    private MatrixClient heldByRoot(final int port, final ClientPort clientPort) throws Exception {
+        final Path tcp = dir.resolve("tcp");
+        Files.write(tcp, List.of(HEAD, listening(port, 0)), StandardCharsets.US_ASCII);
+        return new MatrixClient(
+                new Config(URI.create("http://gate.localhost:" + port), "syt_token"),
+                List.of(tcp),
+                clientPort);
     }
 }

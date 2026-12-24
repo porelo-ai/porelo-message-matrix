@@ -276,6 +276,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Settings that name the gate at `http://<name>.localhost:<port>` work for the person whose own client port that is,
+  though the system manager holds it as root. Before, they were refused with 78. Any other port root holds, another
+  person's client port among them, is still refused before anything is sent.
 - `poll --wait` takes every whole number of seconds from 1 and holds the homeserver's answer open for at most 30. Before,
   a number above 30 was refused with 64, so with Porelo's time factor `services` above 1.0 no waiting poll brought a
   message in.

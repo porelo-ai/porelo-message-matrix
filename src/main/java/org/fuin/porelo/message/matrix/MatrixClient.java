@@ -46,13 +46,21 @@ final class MatrixClient {
     private final List<Path> tables;
     private final @Nullable UserPrincipal socketOwner;
 
+    private final ClientPort clientPort;
+
     MatrixClient(final Config config) throws Failure {
         this(config, Listener.TABLES);
     }
 
     /** With the kernel's socket tables read from {@code tables}, so a test can give its own. */
     MatrixClient(final Config config, final List<Path> tables) throws Failure {
-        this(config, tables, null);
+        this(config, tables, ClientPort.own());
+    }
+
+    /** With this account's own client port as {@code clientPort} knows it. */
+    MatrixClient(final Config config, final List<Path> tables, final ClientPort clientPort)
+            throws Failure {
+        this(config, tables, null, Observation.observer(), clientPort);
     }
 
     MatrixClient(
@@ -68,6 +76,17 @@ final class MatrixClient {
             final @Nullable UserPrincipal socketOwner,
             final HttpObserver observer)
             throws Failure {
+        this(config, tables, socketOwner, observer, ClientPort.own());
+    }
+
+    private MatrixClient(
+            final Config config,
+            final List<Path> tables,
+            final @Nullable UserPrincipal socketOwner,
+            final HttpObserver observer,
+            final ClientPort clientPort)
+            throws Failure {
+        this.clientPort = clientPort;
         this.config = config;
         this.observer = observer;
         this.tables = tables;
@@ -84,6 +103,8 @@ final class MatrixClient {
         // A redirect would carry the token to wherever the homeserver points, so none is followed.
         final HttpClient.Builder builder =
                 HttpClient.newBuilder()
+                        // The gate refuses the upgrade to HTTP/2 that is offered otherwise.
+                        .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Limits.services(CONNECT_TIMEOUT))
                         .followRedirects(HttpClient.Redirect.NEVER);
         final Http http = new Http(builder.build(), observer);
@@ -114,7 +135,11 @@ final class MatrixClient {
     /** The same homeserver, acting as another account - or as nobody, with an empty token. */
     MatrixClient as(final String accessToken) throws Failure {
         return new MatrixClient(
-                new Config(config.homeserver(), accessToken), tables, socketOwner, observer);
+                new Config(config.homeserver(), accessToken),
+                tables,
+                socketOwner,
+                observer,
+                clientPort);
     }
 
     /** Answers who a socket's listener must be before something it must not read goes out. */
@@ -139,7 +164,9 @@ final class MatrixClient {
      * connection that carries the request; a client over TCP is itself.
      */
     MatrixClient listenedToBy(final ListenerOwner owner) throws Failure {
-        return overSocket() ? new MatrixClient(config, tables, owner.name(), observer) : this;
+        return overSocket()
+                ? new MatrixClient(config, tables, owner.name(), observer, clientPort)
+                : this;
     }
 
     /** Whether this client reaches its homeserver on a Unix socket. */
@@ -253,8 +280,7 @@ final class MatrixClient {
      * resolver says.
      */
     static URI reached(final URI url) {
-        final String host = url.getHost();
-        if (host != null && host.toLowerCase(Locale.ROOT).endsWith(".localhost")) {
+        if (localhostName(url.getHost())) {
             return URI.create(
                     url.getScheme()
                             + "://127.0.0.1"
@@ -264,11 +290,16 @@ final class MatrixClient {
         return url;
     }
 
+    /** Whether {@code host} is a {@code *.localhost} name, which is asked for at 127.0.0.1. */
+    static boolean localhostName(final @Nullable String host) {
+        return host != null && host.toLowerCase(Locale.ROOT).endsWith(".localhost");
+    }
+
     private Wire.Reply send(final Route route, final HttpRequest.Builder request) throws Failure {
         // Asked at every request: a homeserver that restarted since the last one may have left its
         // port to another account.
         if (!"unix".equals(config.homeserver().getScheme())) {
-            Listener.ensureOwn(config.homeserver(), tables);
+            Listener.ensureOwn(config.homeserver(), tables, clientPort);
         }
         try {
             return wire.send(route, request);

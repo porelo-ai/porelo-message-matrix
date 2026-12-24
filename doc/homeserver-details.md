@@ -209,6 +209,9 @@ an SSH forward.
 
   then runs `systemctl daemon-reload` and `systemctl enable --now porelo-matrix-client@<login>.socket`. The system
   manager holds the port on both loopback addresses from boot, whether the person is logged in or not.
+- **The transport reads this drop-in** to know the caller's own client port: its path, its line
+  `ListenStream=127.0.0.1:<port>`, and that only root can write it and its directory. Where one of them differs, or
+  another person's drop-in names the same port, settings naming the port are refused (78) and nothing is sent.
 - **The way back** stops and disables the instance and its service, removes the drop-in and reloads, and comes
   before the login is removed. A service that cannot start, its login gone, makes the system manager stop the socket,
   and the port is then free for any local account to bind; a proxy still running keeps the login from being removed.

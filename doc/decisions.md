@@ -22,7 +22,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [The homeserver is chosen, never pulled in](#the-homeserver-is-chosen-never-pulled-in) | `Provides: porelo-homeserver`; the transport neither depends on it nor recommends it. |
 | [The transport brings the filter](#the-transport-brings-the-filter) | The transport's package depends on `porelo-message-sluice-filter`. |
 | [Only this machine's homeserver](#only-this-machines-homeserver) | The transport reaches the machine's homeserver behind its gate alone, never one of a person's own account or one elsewhere, and so starts none, needs no certificate and lends no registration token. |
-| [Tokens and passwords never travel or stay readable](#tokens-and-passwords-never-travel-or-stay-readable) | Plain `http` only on loopback and only to the caller's own listener, the tokens on standard input, the running transport not dumpable. |
+| [Tokens and passwords never travel or stay readable](#tokens-and-passwords-never-travel-or-stay-readable) | Plain `http` only on loopback and only to the caller's own listener or client port, the tokens on standard input, the running transport not dumpable. |
 | [No administrator for a login's accounts behind the gate](#no-administrator-for-a-logins-accounts-behind-the-gate) | Each person's Porelo acts only as the accounts of its login, with passwords derived by HMAC-SHA256 from the person's secret in `account`. |
 | [A conversation within a project has a room of its own, made and ended by the gate](#a-conversation-within-a-project-has-a-room-of-its-own-made-and-ended-by-the-gate) | The gate makes it for the login on the socket, no task lets anybody in, ending it keeps its content, and no verb deletes it. |
 | [A task account in another conversation is refused, not renamed](#a-task-account-in-another-conversation-is-refused-not-renamed) | `enroll` and `retire` answer 78 for a task account in another of Porelo's rooms; an account's id stays its task's and login's name. |
@@ -269,12 +269,19 @@ cross the host boundary.
 **Decided**, measured against Tuwunel:
 - **A homeserver is taken only on this machine: plain `http` on its loopback, or a Unix socket.** Any other,
   `https` among them, is refused (78), in the settings and in the environment, so no token leaves the machine.
-- **A token goes to a plain-`http` loopback port only when the caller's own uid listens there.** Before every
+- **A token goes to a plain-`http` loopback port only when the caller's own uid listens there, or it is the
+  caller's own client port, below.** Before every
   request, the kernel's tables of listening sockets (`/proc/net/tcp`, `/proc/net/tcp6`) name the
-  owner of the port, on its own address or a wildcard. Another uid is refused (78) before any request: while
+  owner of the port, on its own address or a wildcard. Any other listener is refused (78) before any request: while
   a listener is down, another account of the machine can take its port. Measured: a homeserver's loopback port in
   rootless podman belongs to the account that runs it (`pasta`), and a listener in a user namespace of its own shows
   a sub-uid, as another account's would.
+- **The one port of uid 0 that gets a token is the caller's own client port**, on `127.0.0.1` under a `*.localhost`
+  name. The system manager holds a person's client port as uid 0 and hands each connection to a proxy running as that
+  person, so any other person's client port would hand the token to a process of theirs. The port is read from the
+  root-owned drop-in of the caller's own instance, found by the process's account and never by a login it is told, at
+  each such request. A drop-in outlives its stopped socket, whose port another person's may have taken since, so a
+  port two drop-ins name is refused, and so is every port while another's drop-in cannot be read.
 - **The tokens come on standard input, never in the environment.** `describe` says `"secrets": "input"`, and
   Porelo then hands the secrets in one object on stdin (`doc/transport.md`), so they are never in
   `/proc/<pid>/environ`, which the kernel fills at `exec`, before the transport runs any code. With `secrets` on

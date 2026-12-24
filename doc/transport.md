@@ -51,12 +51,16 @@ The keys, on stdin or in the environment when secrets are passed there:
   - `setup` answers the socket's path in `reaches`.
 - **Names ending in `.localhost` are loopback**, as are `localhost`, `127.0.0.1`, and `::1`.
   A `*.localhost` URL connects to `127.0.0.1` on the same port without DNS; plain HTTP checks that
-  listener's owner before sending a token. A name such as `foo.localhost.example.org` is remote.
+  listener's owner before sending a token, and there alone takes the caller's own client port, below. A name such as `foo.localhost.example.org` is remote.
 - **An empty name, `.` or `..` is never put into an address:** where a verb only asks whether something is there, as for
   the message a person's reply names, the answer is that it is not; elsewhere the verb ends with 76, nothing sent for it.
 - **No redirect is followed** (76), so the token reaches no other server.
 - **A plain-`http` loopback port another uid listens on is 78**, before any request, so no other account of the
-  machine receives a token: the caller's own uid must hold the listener.
+  machine receives a token: the caller's own uid must hold the listener, or it is the caller's own client port.
+  - One port held by uid 0 is taken: under a `*.localhost` name, `127.0.0.1` at the port that the installation's
+    drop-in for the caller's own account names (`doc/homeserver-details.md`).
+  - Any other port uid 0 holds, another person's client port among them, is 78, and so is a port that two persons'
+    drop-ins name.
 
 ### Time limits
 
@@ -539,7 +543,7 @@ contract says, or for a case of its own, it means:
 | 75 | The homeserver unreachable or busy, another poll or room read/post running, a backup copying the positions, unread addressed room lines holding a post, or the feature `matrix` being taken out of the installation |
 | 76 | An answer the transport does not understand, or a redirect |
 | 77 | The homeserver refuses the token, or a room the account is not in |
-| 78 | The configuration: missing, unknown, a homeserver that is not this machine's, a reset homeserver, a loopback port another uid listens on, a gate configured with the homeserver's loopback port open; or a machine that will not keep the tokens from the account's other processes |
+| 78 | The configuration: missing, unknown, a homeserver that is not this machine's, a reset homeserver, a loopback port another uid listens on that is not the caller's own client port, a gate configured with the homeserver's loopback port open; or a machine that will not keep the tokens from the account's other processes |
 
 The reason goes to stderr, and never contains a token.
 
