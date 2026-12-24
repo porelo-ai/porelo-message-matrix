@@ -123,4 +123,38 @@ class SetupServiceTest {
         assertThat(reason("{}", env, "setup", "--project", "demo"))
                 .startsWith(Exit.USAGE + " usage: setup --project <project> --conversation <name>");
     }
+
+    private static final Accounts.Session RELAY =
+            new Accounts.Session("@porelo-relay-demo.ann:x", "relay-token");
+
+    /** Where the relay's position, taken in {@code !old:x}, was before setup found it in these. */
+    private java.nio.file.Path positionOnceIn(final String rooms) throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(200, "{\"joined_rooms\":[" + rooms + "]}");
+            final MatrixClient nobody = homeserver.client("");
+            final java.nio.file.Path position =
+                    dir.resolve(PositionStore.key(nobody.config(), RELAY.userId()) + ".since");
+            java.nio.file.Files.writeString(position, "s1\n!old:x\n");
+
+            SetupService.forgetAPositionFromRoomsLeft(() -> dir, nobody, RELAY);
+
+            assertThat(homeserver.requests())
+                    .as("the relay's own rooms are asked for")
+                    .extracting(FakeHomeserver.Request::authorization)
+                    .containsExactly("Bearer relay-token");
+            return position;
+        }
+    }
+
+    /** Harm guarded: a relay back in a new room ends every poll with 78 at its old position. */
+    @Test
+    void aPositionOnlyInRoomsTheRelayLeftIsForgotten() throws Exception {
+        assertThat(positionOnceIn("\"!new:x\"")).as("the position").doesNotExist();
+    }
+
+    /** Harm guarded: a setup run again reads a room from its start, each message once more. */
+    @Test
+    void aPositionInAJoinedRoomIsKept() throws Exception {
+        assertThat(positionOnceIn("\"!new:x\",\"!old:x\"")).as("the position").exists();
+    }
 }

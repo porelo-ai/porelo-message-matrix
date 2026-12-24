@@ -30,8 +30,7 @@ final class ProjectAccounts {
             final MatrixClient nobody,
             final String localpart,
             final String secret,
-            @Nullable final String keptToken,
-            final String registrationToken)
+            @Nullable final String keptToken)
             throws Failure {
         if (keptToken != null && !keptToken.isBlank()) {
             final MatrixClient.Answer whoami =
@@ -43,7 +42,8 @@ final class ProjectAccounts {
         }
         final String password = Accounts.password(secret, localpart);
         if (Accounts.available(nobody, localpart)) {
-            return Accounts.register(nobody, localpart, password, registrationToken);
+            // The gate registers a login's account without a token.
+            return Accounts.register(nobody, localpart, password, "");
         }
         try {
             return Accounts.alone(nobody, localpart, password);

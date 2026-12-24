@@ -119,7 +119,7 @@ final class ConversationService {
             final Conversation conversation, final Settings settings, final String login)
             throws Failure {
         final URI url = Objects.requireNonNull(settings.homeserver());
-        final MatrixClient nobody = client(url, "");
+        final MatrixClient nobody = client(url);
         final MatrixClient asLogin = nobody.as(held.required(Config.ADMIN_TOKEN, NO_SECRETS));
         final String server = AdminRoom.server(loginId(nobody, asLogin, login));
         return new Reached(url, nobody, asLogin, server, conversation.alias(server));
@@ -129,12 +129,12 @@ final class ConversationService {
             final Conversation conversation, final Settings settings, final String login)
             throws Failure {
         final URI url = Objects.requireNonNull(settings.homeserver());
-        final MatrixClient nobody = client(url, "");
+        final MatrixClient nobody = client(url);
         final String kept = held.machineSecret();
         final String secret = kept == null || kept.isBlank() ? Accounts.secret() : kept;
         final boolean first = !secret.equals(kept);
         final Accounts.Session own =
-                SetupService.loginAccount(nobody, login, secret, held.adminToken(), "");
+                SetupService.loginAccount(nobody, login, secret, held.adminToken());
         final SetupService.LoginAccount account =
                 new SetupService.LoginAccount(own.accessToken(), secret, login);
         try {
@@ -171,11 +171,10 @@ final class ConversationService {
                         nobody,
                         conversation.relay(account.login()),
                         account.machineSecret(),
-                        held.accessToken(),
-                        "");
+                        held.accessToken());
         displayName(nobody, relay, "Porelo (delivery)");
         joinRoom(asLogin, room, relay, nobody);
-        SetupService.forgetAPositionFromRoomsLeft(held, home, nobody, relay);
+        SetupService.forgetAPositionFromRoomsLeft(home, nobody, relay);
         return new SetupService.Answer.Admitted(
                 account,
                 withLogin(settings.environment(url, relay.accessToken()), account.login()),
@@ -247,7 +246,7 @@ final class ConversationService {
         final String room = openRoom(at);
         final String localpart = task + "." + login;
         refuseInAnotherRoom(at, localpart, room);
-        final Accounts.Session account = derivedAccount(at.nobody(), localpart, secret, null, "");
+        final Accounts.Session account = derivedAccount(at.nobody(), localpart, secret, null);
         displayName(at.nobody(), account, request.display() == null ? task : request.display());
         joinRoom(at.asLogin(), room, account, at.nobody());
         // retire takes it out of the room and frees its name, so Porelo retires it when it stops.

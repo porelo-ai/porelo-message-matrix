@@ -194,11 +194,12 @@ class SettingsCheckTest {
     }
 
     /**
-     * Harm guarded: Porelo finds an instance to lend a registration token from, or to hold a
+     * Harm guarded: Porelo finds an instance to take a registration token from, or to hold a
      * person's credential at, which no homeserver here uses.
      */
     @Test
-    @DisplayName("settings prints the server, and never a lent token's or a person's instance")
+    @DisplayName(
+            "settings prints the server, and never a registration token's or a person's instance")
     void settingsPrintsOnlyTheServer() throws IOException {
         final JsonNode gate = check("{\"homeserver\":\"http://host-a.localhost:8008\"}");
         final JsonNode own = check("{}");

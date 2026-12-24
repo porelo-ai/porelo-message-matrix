@@ -62,7 +62,7 @@ class AccountsTest {
      * person learns nothing of what is missing.
      */
     @Test
-    void aHomeserverAskingATokenNoneWasLentForStopsNamingIt() throws Exception {
+    void aHomeserverAskingATokenNoneIsKnownForStopsNamingIt() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             homeserver.answer(
                     401,
@@ -101,7 +101,10 @@ class AccountsTest {
             assertThatThrownBy(
                             () ->
                                     Accounts.register(
-                                            client, "porelo.bob", "password", "a-lent-token"))
+                                            client,
+                                            "porelo.bob",
+                                            "password",
+                                            "a-registration-token"))
                     .isInstanceOfSatisfying(
                             Failure.class,
                             failure ->
@@ -112,11 +115,11 @@ class AccountsTest {
             assertThat(homeserver.requests())
                     .as("only the challenge's request, without the token")
                     .hasSize(1)
-                    .noneMatch(request -> request.body().contains("a-lent-token"));
+                    .noneMatch(request -> request.body().contains("a-registration-token"));
         }
     }
 
-    /** Harm guarded: a token lent for another homeserver goes to a gate that never asked for it. */
+    /** Harm guarded: a token of another homeserver goes to a gate that never asked for it. */
     @Test
     void aTokenStaysHomeWhereTheHomeserverOffersTheDummyStage() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
@@ -128,10 +131,10 @@ class AccountsTest {
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
                     new MatrixClient(new Config(URI.create(homeserver.url()), ""));
-            Accounts.register(client, "porelo.bob", "derived-password", "a-lent-token");
+            Accounts.register(client, "porelo.bob", "derived-password", "a-registration-token");
             assertThat(homeserver.requests().getLast().body())
                     .as("the token is not sent")
-                    .doesNotContain("a-lent-token");
+                    .doesNotContain("a-registration-token");
         }
     }
 
@@ -151,10 +154,10 @@ class AccountsTest {
                     "{\"user_id\":\"@porelo.bob:example.org\",\"access_token\":\"new-session\"}");
             final MatrixClient client =
                     new MatrixClient(new Config(URI.create(homeserver.url()), ""));
-            Accounts.register(client, "porelo.bob", "derived-password", "a-lent-token");
+            Accounts.register(client, "porelo.bob", "derived-password", "a-registration-token");
             assertThat(homeserver.requests().getLast().body())
                     .as("the token answers the first stage")
-                    .contains("a-lent-token");
+                    .contains("a-registration-token");
         }
     }
 
@@ -169,17 +172,21 @@ class AccountsTest {
             assertThatThrownBy(
                             () ->
                                     Accounts.register(
-                                            client, "porelo.bob", "password", "a-lent-token"))
+                                            client,
+                                            "porelo.bob",
+                                            "password",
+                                            "a-registration-token"))
                     .isInstanceOf(Failure.class);
             assertThat(homeserver.requests())
                     .as("the token never left")
                     .hasSize(1)
-                    .noneMatch(request -> request.body().contains("a-lent-token"));
+                    .noneMatch(request -> request.body().contains("a-registration-token"));
         }
     }
 
     /**
-     * Harm guarded: the central server's token challenge is bypassed after registration changes.
+     * Harm guarded: the token challenge of the homeserver behind the gate is bypassed after
+     * registration changes.
      */
     @Test
     void registrationElsewhereStillCompletesTheTokenStage() throws Exception {
@@ -222,13 +229,13 @@ class AccountsTest {
     }
 
     /**
-     * Harm guarded: a machine on a central homeserver derives its accounts' passwords from its
-     * secret and the localpart; a change to the derivation would lock the machine out of every
-     * account it already registered.
+     * Harm guarded: a login derives its accounts' passwords from its machine's secret and the
+     * localpart; a change to the derivation would lock the machine out of every account it already
+     * registered.
      */
     @Test
     @DisplayName(
-            "A central account's password is the hex HMAC-SHA256 of the machine's secret over the localpart")
+            "A login's account's password is the hex HMAC-SHA256 of the machine's secret over the localpart")
     void derivesPasswordFromMachineSecretAndLocalpart() {
         assertThat(Accounts.password("Jefe", "what do ya want for nothing?"))
                 .as("RFC 4231 test case 2")
@@ -239,5 +246,28 @@ class AccountsTest {
         assertThat(Accounts.password("machine-secret-alpha", "porelo.alpha"))
                 .as("each account on the machine gets its own password")
                 .isNotEqualTo(Accounts.password("machine-secret-alpha", "porelo-relay-demo.alpha"));
+    }
+
+    /** Harm guarded: a token lost, or restored with a copy, goes on working after setup. */
+    @Test
+    void aProjectAccountEndsEveryEarlierSessionBeforeItLogsInAgain() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(200, "{\"user_id\":\"@porelo.bob:x\",\"access_token\":\"first\"}");
+            homeserver.answer(200, "{\"user_id\":\"@porelo.bob:x\",\"access_token\":\"second\"}");
+            homeserver.answer(200, "{\"user_id\":\"@porelo.bob:x\",\"access_token\":\"third\"}");
+
+            Accounts.alone(homeserver.client(""), "porelo.bob", "password");
+
+            assertThat(homeserver.requests())
+                    .as("signed in, every session ended, signed in again")
+                    .extracting(FakeHomeserver.Request::rawPath)
+                    .containsExactly(
+                            "/_matrix/client/v3/login",
+                            "/_matrix/client/v3/logout/all",
+                            "/_matrix/client/v3/login");
+            assertThat(homeserver.requests().get(1).authorization())
+                    .as("whose sessions end")
+                    .isEqualTo("Bearer first");
+        }
     }
 }

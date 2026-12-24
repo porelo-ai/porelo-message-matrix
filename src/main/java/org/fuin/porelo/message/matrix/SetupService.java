@@ -66,10 +66,7 @@ final class SetupService {
      * read from their start. A relay still in one of those rooms goes on from its position.
      */
     static void forgetAPositionFromRoomsLeft(
-            final Held held,
-            final StateDirectory home,
-            final MatrixClient nobody,
-            final Accounts.Session relay)
+            final StateDirectory home, final MatrixClient nobody, final Accounts.Session relay)
             throws Failure {
         final List<String> joined = new ArrayList<>();
         nobody.as(relay.accessToken())
@@ -106,10 +103,8 @@ final class SetupService {
             final MatrixClient nobody,
             final String login,
             final String secret,
-            @Nullable final String keptToken,
-            final String registrationToken)
+            @Nullable final String keptToken)
             throws Failure {
-        return derivedAccount(
-                nobody, Administrator.ADMIN + "." + login, secret, keptToken, registrationToken);
+        return derivedAccount(nobody, Administrator.ADMIN + "." + login, secret, keptToken);
     }
 }

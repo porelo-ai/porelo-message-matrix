@@ -42,24 +42,24 @@ class LifecycleWrittenTest {
             "{\"PORELO_MATRIX_HOMESERVER\":\"http://127.0.0.1:8008\","
                     + "\"PORELO_MATRIX_ACCESS_TOKEN\":\"relay-token\"}";
 
-    private static final SetupService.LoginAccount CENTRAL =
+    private static final SetupService.LoginAccount ACCOUNT =
             new SetupService.LoginAccount("admin-token", "machine-secret", "ann");
 
-    private static final String CENTRAL_ACCOUNT =
+    private static final String KEPT_ACCOUNT =
             "{\"PORELO_MATRIX_ADMIN_TOKEN\":\"admin-token\","
                     + "\"PORELO_MATRIX_MACHINE_SECRET\":\"machine-secret\","
                     + "\"PORELO_MATRIX_LOGIN\":\"ann\"}";
 
     @Test
-    void anAdmittedCentralSetupKeepsTheLoginsAccountAndSaysItIsAdmitted() {
+    void anAdmittedSetupKeepsTheLoginsAccountAndSaysItIsAdmitted() {
         assertThat(
                         Lifecycle.written(
                                 new SetupService.Answer.Admitted(
-                                        CENTRAL, secrets(), "!room:s", "m.example:443", "ann")))
-                .as("an admitted central setup's answer")
+                                        ACCOUNT, secrets(), "!room:s", "m.example:443", "ann")))
+                .as("an admitted setup's answer")
                 .isEqualTo(
                         "{\"admitted\":true,\"account\":"
-                                + CENTRAL_ACCOUNT
+                                + KEPT_ACCOUNT
                                 + ",\"secrets\":"
                                 + SECRETS
                                 + ",\"conversation\":\"!room:s\",\"reaches\":[\"m.example:443\"],"
@@ -67,31 +67,31 @@ class LifecycleWrittenTest {
     }
 
     @Test
-    void aCentralSetupNotYetAdmittedKeepsTheAccountAndNamesWhomToLetIn() {
+    void aSetupNotYetAdmittedKeepsTheAccountAndNamesWhomToLetIn() {
         assertThat(
                         Lifecycle.written(
                                 new SetupService.Answer.NotAdmitted(
-                                        CENTRAL,
+                                        ACCOUNT,
                                         "ann",
                                         "@porelo.ann:m.example",
                                         "#room:m.example")))
-                .as("a central setup's answer before it is let in")
+                .as("a setup's answer before it is let in")
                 .isEqualTo(
                         "{\"admitted\":false,\"account\":"
-                                + CENTRAL_ACCOUNT
+                                + KEPT_ACCOUNT
                                 + ",\"login\":\"ann\",\"address\":\"@porelo.ann:m.example\","
                                 + "\"room\":\"#room:m.example\"}");
     }
 
     @Test
-    void anEnrolledTaskKeepsItsSecretsAndAddressAndLeavesOnlyOnACentralHomeserver() {
+    void anEnrolledTaskKeepsItsSecretsAndAddressAndLeavesOnlyWhereSaid() {
         assertThat(
                         List.of(
                                 Lifecycle.written(
                                         new EnrollService.Answer(secrets(), "@t:s", false)),
                                 Lifecycle.written(
                                         new EnrollService.Answer(secrets(), "@t.ann:s", true))))
-                .as("a local and a central enroll's answer")
+                .as("an enroll's answer without and with leaves")
                 .containsExactly(
                         "{\"secrets\":" + SECRETS + ",\"address\":\"@t:s\"}",
                         "{\"secrets\":" + SECRETS + ",\"address\":\"@t.ann:s\",\"leaves\":true}");
@@ -274,12 +274,12 @@ class LifecycleWrittenTest {
 
     private static SetupService.Answer.Admitted admitted() {
         return new SetupService.Answer.Admitted(
-                CENTRAL, secrets(), "!room:s", "m.example:443", "ann");
+                ACCOUNT, secrets(), "!room:s", "m.example:443", "ann");
     }
 
     private static SetupService.Answer.NotAdmitted notAdmitted() {
         return new SetupService.Answer.NotAdmitted(
-                CENTRAL, "ann", "@porelo.ann:m.example", "#room:m.example");
+                ACCOUNT, "ann", "@porelo.ann:m.example", "#room:m.example");
     }
 
     /** Harm guarded: a log line or a failure message that prints an answer shows its secrets. */
@@ -288,9 +288,9 @@ class LifecycleWrittenTest {
         assertThat(
                         List.of(
                                 new SetupService.Answer.Admitted(
-                                                CENTRAL, secrets(), "!r", "x", "ann")
+                                                ACCOUNT, secrets(), "!r", "x", "ann")
                                         .toString(),
-                                new SetupService.Answer.NotAdmitted(CENTRAL, "ann", "@a", "#r")
+                                new SetupService.Answer.NotAdmitted(ACCOUNT, "ann", "@a", "#r")
                                         .toString(),
                                 new EnrollService.Answer(secrets(), "@t:s", false).toString()))
                 .as("printed answers")

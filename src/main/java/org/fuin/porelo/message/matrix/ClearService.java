@@ -89,7 +89,7 @@ final class ClearService {
                         Config.MACHINE_SECRET, "the account's secrets from setup are missing");
         final String adminToken =
                 held.required(Config.ADMIN_TOKEN, "the account's secrets from setup are missing");
-        final MatrixClient nobody = client(url, "");
+        final MatrixClient nobody = client(url);
         final MatrixClient asLogin = nobody.as(adminToken);
         final ClearReport report = new ClearReport();
         final String loginId;

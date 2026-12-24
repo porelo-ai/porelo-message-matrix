@@ -34,8 +34,8 @@ class RegisterOverASocketTest {
     @TempDir private Path dir;
 
     /**
-     * Harm guarded: a lent registration token leaves over a socket, whose listener may be anybody
-     * who could bind it, to something that is no host's gate.
+     * Harm guarded: a registration token leaves over a socket, whose listener may be anybody who
+     * could bind it, to something that is no host's gate.
      */
     @Test
     void aSocketWhoseChallengeAsksATokenGetsNone() throws Exception {
@@ -47,7 +47,7 @@ class RegisterOverASocketTest {
                                             client(),
                                             "porelo.bob",
                                             "derived-password",
-                                            "a-lent-token"))
+                                            "a-registration-token"))
                     .isInstanceOfSatisfying(
                             Failure.class,
                             failure ->
@@ -60,7 +60,7 @@ class RegisterOverASocketTest {
             assertThat(socket.requests())
                     .as("only the challenge's request arrived, without the token")
                     .hasSize(1)
-                    .noneMatch(request -> request.contains("a-lent-token"));
+                    .noneMatch(request -> request.contains("a-registration-token"));
         }
     }
 

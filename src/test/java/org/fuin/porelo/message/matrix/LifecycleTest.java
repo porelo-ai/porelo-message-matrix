@@ -50,7 +50,7 @@ class LifecycleTest {
                     "{\"homeserver\":\""
                             + homeserver.url().replace("127.0.0.1", "gate.localhost")
                             + "\"}";
-            assertThat(reason(settings, centralAccount(), args))
+            assertThat(reason(settings, loginAccount(), args))
                     .as("%s is refused by its shape", command)
                     .startsWith(Exit.USAGE + " usage: " + args[0]);
             assertThat(homeserver.requests())
@@ -66,7 +66,7 @@ class LifecycleTest {
         assertThat(
                         reason(
                                 GATE,
-                                centralAccount(),
+                                loginAccount(),
                                 "join",
                                 "--project",
                                 "demo",
@@ -154,7 +154,7 @@ class LifecycleTest {
                 .as("the suffix '%s' must never reach the homeserver", login)
                 .startsWith(Exit.CONFIG + " ")
                 .contains("login", "lower-case", "32", "porelo");
-        final Map<String, String> env = new java.util.HashMap<>(centralAccount());
+        final Map<String, String> env = new java.util.HashMap<>(loginAccount());
         env.put("PORELO_MATRIX_LOGIN", login);
         org.assertj.core.api.Assertions.assertThat(
                         reason(
@@ -179,7 +179,7 @@ class LifecycleTest {
         org.assertj.core.api.Assertions.assertThat(
                         reason(
                                 GATE,
-                                centralAccount(),
+                                loginAccount(),
                                 "setup",
                                 "--project",
                                 "demo",
@@ -195,7 +195,7 @@ class LifecycleTest {
      * Harm guarded: a caller using the obsolete option provisions accounts with the wrong scope.
      */
     @Test
-    void centralVerbsRefuseTheMachineOption() {
+    void conversationVerbsRefuseTheMachineOption() {
         for (final String verb : List.of("setup", "enroll", "retire", "join", "part", "clear")) {
             org.assertj.core.api.Assertions.assertThat(
                             reason("{}", account(), verb, "--project", "demo", "--machine", "bob"))
@@ -204,7 +204,7 @@ class LifecycleTest {
         }
     }
 
-    private Map<String, String> centralAccount() {
+    private Map<String, String> loginAccount() {
         final Map<String, String> env = new java.util.HashMap<>(account());
         env.put(Config.MACHINE_SECRET, "machine-secret");
         env.put(Config.ADMIN_TOKEN, "admin-token");
@@ -233,7 +233,7 @@ class LifecycleTest {
         org.assertj.core.api.Assertions.assertThat(
                         reason(
                                 GATE,
-                                centralAccount(),
+                                loginAccount(),
                                 "enroll",
                                 "--project",
                                 "demo",

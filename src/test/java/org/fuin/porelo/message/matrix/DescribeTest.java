@@ -56,7 +56,7 @@ class DescribeTest {
                 .as("poll takes --persons")
                 .isTrue();
         assertThat(description.has("direct"))
-                .as("no direct chats: a person's line reaches a task only through the room")
+                .as("nothing beside the room: a person's line reaches a task only through the room")
                 .isFalse();
         assertThat(description.path("waits").asBoolean(false)).as("poll takes --wait").isTrue();
         assertThat(description.path("mention").asBoolean(false))
@@ -86,7 +86,7 @@ class DescribeTest {
                         "close",
                         "settings");
         assertThat(description.path("takes"))
-                .as("central lifecycle verbs take --login")
+                .as("the lifecycle verbs take --login")
                 .extracting(JsonNode::asText)
                 .containsExactly("login");
     }
@@ -125,11 +125,11 @@ class DescribeTest {
     }
 
     /**
-     * Harm guarded: central lifecycle verbs must accept {@code --login <name>} so each person can
+     * Harm guarded: the lifecycle verbs must accept {@code --login <name>} so each person can
      * manage its own accounts; an unsanitized name would go into a Matrix user id's localpart.
      */
     @Test
-    @DisplayName("Central lifecycle verbs take --login and refuse invalid" + " characters with 78")
+    @DisplayName("The lifecycle verbs take --login and refuse invalid characters with 78")
     void lifecycleVerbsTakeLogin() {
         for (final String[] args :
                 new String[][] {
@@ -264,8 +264,7 @@ class DescribeTest {
     /**
      * Harm guarded: Porelo refuses a transport whose description names no service, lacks {@code
      * send} or names a function the contract does not know, and grants it nothing: no polling, no
-     * lent credential. A function listed but refused by the executable breaks the feature that
-     * needs it.
+     * credential. A function listed but refused by the executable breaks the feature that needs it.
      */
     @Test
     @DisplayName(
@@ -372,18 +371,18 @@ class DescribeTest {
     }
 
     /**
-     * Harm guarded: Porelo lends a person's registration token to a verb, which no homeserver here
+     * Harm guarded: Porelo hands a person's registration token to a verb, which no homeserver here
      * needs any more.
      */
     @Test
-    void noCredentialIsLent() throws IOException {
+    void onlyTheTasksOwnCredentialIsAskedFor() throws IOException {
         assertThat(describe()).as(errBytes.toString(StandardCharsets.UTF_8)).isEqualTo(Exit.OK);
         final JsonNode credentials =
                 MatrixClient.JSON
                         .readTree(outBytes.toString(StandardCharsets.UTF_8))
                         .path("credentials");
         assertThat(credentials)
-                .as("the task's token alone: nothing is lent any more")
+                .as("the task's token alone")
                 .extracting(JsonNode::toString)
                 .containsExactly("{\"name\":\"" + Config.ACCESS_TOKEN + "\",\"as\":\"env\"}");
     }

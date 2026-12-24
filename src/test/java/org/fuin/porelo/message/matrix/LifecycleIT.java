@@ -288,6 +288,63 @@ class LifecycleIT {
                 .isEqualTo(Exit.OK);
     }
 
+    /** Harm guarded: clear ends a task another project works with, or puts a person out. */
+    @Test
+    @Timeout(300)
+    void clearKeepsATaskInAnotherJoinedRoomAndNeverRetiresAPerson() throws Exception {
+        final Talk talk = setup();
+        final Map<String, String> task = strings(enroll(talk, "porelo-demo-alice").path("secrets"));
+        final String taskToken = task.get(Config.ACCESS_TOKEN);
+        final Talk other = setup("other", talk.account());
+        join(other.room(), task("porelo-demo-alice"), taskToken);
+        final MatrixClient nobody = gated().direct("");
+        final Accounts.Session person =
+                Accounts.register(
+                        nobody,
+                        "alice." + login,
+                        // The password clear could sign in with, were it to take her for a task.
+                        Accounts.password(
+                                talk.account().get(Config.MACHINE_SECRET), "alice." + login),
+                        HomeserverToken.registrationToken(gated().env()));
+        join(talk.room(), person.userId(), person.accessToken());
+
+        final JsonNode cleared =
+                done(gated().verb(talk.held(), "clear", "--project", PROJECT), "clear");
+
+        assertThat(cleared.path("removed"))
+                .as("the relay's account goes")
+                .extracting(JsonNode::asText)
+                .contains("the account " + relay(talk))
+                .doesNotContain("the account " + task("porelo-demo-alice"));
+        assertThat(cleared.path("kept"))
+                .as("the task is kept, and said why")
+                .anySatisfy(
+                        kept -> {
+                            assertThat(kept.path("what").asText())
+                                    .isEqualTo("the account " + task("porelo-demo-alice"));
+                            assertThat(kept.path("why").asText()).contains("a member of");
+                        });
+        assertThat(status(taskToken)).as("the task's token").isEqualTo(200);
+        assertThat(cleared.toString())
+                .as("the person is no business of clear's")
+                .doesNotContain(person.userId());
+        assertThat(RoomMembers.members(gated().admin(), talk.room()))
+                .as("the person stays in the room")
+                .containsEntry(person.userId(), "join");
+        assertThat(status(person.accessToken())).as("the person's token").isEqualTo(200);
+    }
+
+    /** The administrator invites the account into the room, and it joins. */
+    private void join(final String room, final String userId, final String token) throws Exception {
+        final String path = "/_matrix/client/v3/rooms/" + Ask.segment(room);
+        gated().admin()
+                .post(
+                        RawAsk.post(path + "/invite"),
+                        MatrixClient.JSON.createObjectNode().put("user_id", userId));
+        gated().direct(token)
+                .post(RawAsk.post(path + "/join"), MatrixClient.JSON.createObjectNode());
+    }
+
     /**
      * Harm guarded: two projects whose names run together give two tasks one name, and the second
      * project's enroll took the first task's account over, or its retire ended it.

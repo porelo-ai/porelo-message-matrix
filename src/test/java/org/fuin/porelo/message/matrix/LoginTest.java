@@ -8,8 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * A person's own account on a central homeserver. Harm guarded: another person's task or relay, or
- * the administrator, speaks in the project's room or a task's direct chat as a person.
+ * A person's own account behind the gate. Harm guarded: another person's task or relay, or the
+ * administrator, speaks in a conversation as a person.
  */
 class LoginTest {
 
@@ -65,7 +65,7 @@ class LoginTest {
     }
 
     @Test
-    void onlyANamedLoginMarksACentralAccount() {
+    void onlyANamedLoginMarksALoginsAccount() {
         assertThat(Login.ofALogin(Map.of(Config.LOGIN, "alice"))).as("a login named").isTrue();
         assertThat(Login.ofALogin(Map.of(Config.LOGIN, " "))).as("a blank login").isFalse();
         assertThat(Login.ofALogin(Map.of())).as("the account's own homeserver").isFalse();

@@ -8,9 +8,9 @@ final class Place {
 
     private Place() {}
 
-    /** A client of the homeserver at {@code url}, acting as {@code token}. */
-    static MatrixClient client(final URI url, final String token) throws Failure {
-        return new MatrixClient(new Config(url, token));
+    /** A client of the homeserver at {@code url}, acting as nobody yet. */
+    static MatrixClient client(final URI url) throws Failure {
+        return new MatrixClient(new Config(url, ""));
     }
 
     /** The room an alias names, as the homeserver answered it; nothing else is taken for one. */

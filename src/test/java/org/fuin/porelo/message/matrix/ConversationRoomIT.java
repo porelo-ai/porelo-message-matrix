@@ -178,6 +178,43 @@ class ConversationRoomIT {
                 .isEqualTo(403);
     }
 
+    /** Harm guarded: the secret a first setup made is lost, and with it the login's account. */
+    @Test
+    @Timeout(300)
+    void aFirstSetupTheGateRefusesNamesTheNewSecretAndTheRepeatEnds78() throws Exception {
+        final ObjectNode create =
+                MatrixClient.JSON
+                        .createObjectNode()
+                        .put("preset", "private_chat")
+                        .put("room_alias_name", new Conversation("shut", "c").aliasLocalpart());
+        create.putArray("initial_state")
+                .addObject()
+                .put("type", "m.room.guest_access")
+                .put("state_key", "")
+                .putObject("content")
+                .put("guest_access", "forbidden");
+        gated.admin().post(RawAsk.post("/_matrix/client/v3/createRoom"), create);
+
+        final JsonNode first = gated.setup(Map.of(), "shut", "c");
+
+        assertThat(first.path("admitted").asBoolean(true)).as("admitted: %s", first).isFalse();
+        final Map<String, String> account = GateIT.Gated.strings(first.path("account"));
+        assertThat(account.get(Config.MACHINE_SECRET)).as("the secret just made").isNotBlank();
+        final Transport.Result again =
+                gated.verb(account, "setup", "--project", "shut", "--conversation", "c");
+        assertThat(again.exit()).as("setup again: %s", again.err()).isEqualTo(Exit.CONFIG);
+        assertThat(again.err())
+                .as("why the repeat ends")
+                .contains("the gate does not let this login open");
+        assertThat(
+                        gated.direct(account.get(Config.ADMIN_TOKEN))
+                                .exchange(
+                                        RawAsk.of("GET", "/_matrix/client/v3/account/whoami"), null)
+                                .status())
+                .as("the login's token still answers")
+                .isEqualTo(200);
+    }
+
     /** What this client's account reads of the room, or what stopped it. */
     private static String readBy(final MatrixClient client, final String room) {
         try {
