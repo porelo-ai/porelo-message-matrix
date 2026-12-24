@@ -4,10 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -82,31 +80,6 @@ class ConversationRoomIT {
         }
     }
 
-    private static JsonNode done(final Transport.Result result, final String what)
-            throws IOException {
-        assertThat(result.exit()).as("%s: %s", what, result.err()).isZero();
-        return MatrixClient.JSON.readTree(result.out());
-    }
-
-    private static Map<String, String> strings(final JsonNode node) {
-        final Map<String, String> values = new HashMap<>();
-        node.properties().forEach(e -> values.put(e.getKey(), e.getValue().asText()));
-        return values;
-    }
-
-    /** A conversation's setup as the login's Porelo runs it, with what Porelo kept. */
-    private JsonNode setup(
-            final Map<String, String> held, final String project, final String conversation) {
-        final Transport.Result result =
-                gated.verb(held, "setup", "--project", project, "--conversation", conversation);
-        assertThat(result.exit()).as("setup: %s", result.err()).isZero();
-        try {
-            return MatrixClient.JSON.readTree(result.out());
-        } catch (final IOException ex) {
-            throw new AssertionError("setup answered no JSON", ex);
-        }
-    }
-
     private String id(final String localpart) {
         return "@" + localpart + ":" + SERVER;
     }
@@ -127,7 +100,7 @@ class ConversationRoomIT {
                 .isZero();
         assertThat(removalTry()).as("no room yet, nothing held").isZero();
 
-        setup(Map.of(), "alpha", "plan-a");
+        gated.setup(Map.of(), "alpha", "plan-a");
 
         assertThat(removalTry()).as("a removal is refused while the room stands").isEqualTo(1);
         assertThat(record())
@@ -162,11 +135,11 @@ class ConversationRoomIT {
                         .path("room_id")
                         .asText();
 
-        final JsonNode first = setup(Map.of(), "foreign", "c");
+        final JsonNode first = gated.setup(Map.of(), "foreign", "c");
         assertThat(first.path("admitted").asBoolean())
                 .as("the conversation is not taken: %s", first)
                 .isFalse();
-        final Map<String, String> account = strings(first.path("account"));
+        final Map<String, String> account = GateIT.Gated.strings(first.path("account"));
         final Transport.Result again =
                 gated.verb(account, "setup", "--project", "foreign", "--conversation", "c");
         assertThat(again.exit()).as("setup again: %s", again.err()).isNotZero();
@@ -189,7 +162,7 @@ class ConversationRoomIT {
                 .as("nobody of Porelo's invited")
                 .containsOnlyKeys(bob.userId());
 
-        setup(account, "client", "c");
+        gated.setup(account, "client", "c");
         assertThat(
                         gated.through(account.get(Config.ADMIN_TOKEN))
                                 .exchange(
@@ -228,11 +201,11 @@ class ConversationRoomIT {
     @Test
     @Timeout(300)
     void aMemberTakenOutReadsNothingSaidAfter() throws Exception {
-        final JsonNode made = setup(Map.of(), "demo", "plan-a");
-        final Map<String, String> held = strings(made.path("account"));
-        held.putAll(strings(made.path("secrets")));
+        final JsonNode made = gated.setup(Map.of(), "demo", "plan-a");
+        final Map<String, String> held = GateIT.Gated.strings(made.path("account"));
+        held.putAll(GateIT.Gated.strings(made.path("secrets")));
         final String room = made.path("conversation").asText();
-        done(
+        GateIT.Gated.done(
                 gated.verb(
                         held,
                         "join",
@@ -259,7 +232,7 @@ class ConversationRoomIT {
         assertThat(readBy(bob, room)).as("a member reads").contains("said-while-in");
 
         final JsonNode out =
-                done(
+                GateIT.Gated.done(
                         gated.verb(
                                 held,
                                 "part",

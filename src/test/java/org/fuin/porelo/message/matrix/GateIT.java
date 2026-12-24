@@ -332,6 +332,73 @@ class GateIT {
         }
     }
 
+    /** Harm guarded: a purged person goes on reading and writing in a conversation's room. */
+    @Test
+    @Timeout(300)
+    void expelTakesAConversationsPersonAndRelayOutOfItsRoom() throws Exception {
+        final String login = System.getProperty("user.name");
+        final Map<String, String> env = homeserverAccount(dir, login);
+        Files.createDirectory(dir.resolve("matrix.d"));
+        prepareGateMode(env);
+        final Path binary = ProcessUnit.binary(Files.createDirectories(dir.resolve("bin")));
+        try (Gated gated =
+                Gated.start(
+                        env,
+                        new ProcessUnit(env, binary, dir.resolve("unit")),
+                        dir.resolve("client.sock"),
+                        dir.resolve("porelo"))) {
+            final JsonNode made = gated.setup(Map.of(), "demo", "plan-a");
+            final String room = made.path("conversation").asText();
+            final Accounts.Session person =
+                    Accounts.register(gated.through(""), login, Accounts.secret(), "");
+            gated.through(person.accessToken())
+                    .post(
+                            RawAsk.post("/_matrix/client/v3/join/" + Ask.segment(room)),
+                            MatrixClient.JSON.createObjectNode());
+            final String porelo = "@porelo." + login + ":localhost";
+            final String relay =
+                    "@" + new Conversation("demo", "plan-a").relay(login) + ":localhost";
+            assertThat(RoomMembers.members(gated.admin(), room))
+                    .as("the login's three accounts are in the room")
+                    .containsEntry(person.userId(), "join")
+                    .containsEntry(porelo, "join")
+                    .containsEntry(relay, "join");
+            final ObjectNode input = MatrixClient.JSON.createObjectNode();
+            input.putObject("secrets").put(Config.ADMIN_TOKEN, gated.adminToken());
+
+            final JsonNode answer =
+                    Gated.done(
+                            Transport.runWithInput(env, input.toString(), "expel", login), "expel");
+
+            assertThat(answer.path("known").asBoolean()).as("the login is known").isTrue();
+            assertThat(answer.path("expelled"))
+                    .as("the login's three accounts, its provisioning account first")
+                    .extracting(JsonNode::asText)
+                    .containsExactlyInAnyOrder(porelo, person.userId(), relay)
+                    .startsWith(porelo);
+            assertThat(RoomMembers.members(gated.admin(), room))
+                    .as("none of them is in the room")
+                    .containsEntry(person.userId(), "leave")
+                    .containsEntry(porelo, "leave")
+                    .containsEntry(relay, "leave");
+            for (final String token :
+                    List.of(
+                            person.accessToken(),
+                            made.path("account").path(Config.ADMIN_TOKEN).asText(),
+                            made.path("secrets").path(Config.ACCESS_TOKEN).asText())) {
+                assertThat(
+                                gated.direct(token)
+                                        .exchange(
+                                                RawAsk.of(
+                                                        "GET", "/_matrix/client/v3/account/whoami"),
+                                                null)
+                                        .status())
+                        .as("no account of the login's can act")
+                        .isEqualTo(401);
+            }
+        }
+    }
+
     /** The login tokens the gate keeps, by their hash's name; its lock file is none. */
     private static List<Path> issuedTokens(final Path dir) throws IOException {
         if (!Files.exists(dir)) {
@@ -572,6 +639,27 @@ class GateIT {
             final List<String> all = new ArrayList<>(List.of(args));
             all.addAll(List.of("--login", login));
             return Transport.runWithInput(given, settings(), all.toArray(String[]::new));
+        }
+
+        /** What a verb that ended well answered. */
+        static JsonNode done(final Transport.Result result, final String what) throws IOException {
+            assertThat(result.exit()).as("%s: %s", what, result.err()).isZero();
+            return MatrixClient.JSON.readTree(result.out());
+        }
+
+        static Map<String, String> strings(final JsonNode node) {
+            final Map<String, String> values = new HashMap<>();
+            node.properties().forEach(e -> values.put(e.getKey(), e.getValue().asText()));
+            return values;
+        }
+
+        /** A conversation's setup as the login's Porelo runs it, with what Porelo kept. */
+        JsonNode setup(
+                final Map<String, String> held, final String project, final String conversation)
+                throws IOException {
+            return done(
+                    verb(held, "setup", "--project", project, "--conversation", conversation),
+                    "setup");
         }
 
         /** Where the verbs run as the login keep their state. */
