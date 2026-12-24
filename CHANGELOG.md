@@ -169,9 +169,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The host's gate serves Element Desktop and other browser clients: it answers their CORS preflight, names an
   allowed origin in its own answers, refuses requests from a foreign origin, and passes sign-in discovery
   to the homeserver. Its sign-in list offers SSO and token login only.
-- On a central homeserver, `poll` takes words as a person's, in the room and in a direct chat, only from a
-  person's own account, a bare name with no dot, `send --to` reaches only one, and a central account's `secrets`
-  name `PORELO_MATRIX_LOGIN`, which marks it so (empty on the account's own homeserver). Another person's tasks and relays no longer speak as a person.
+- `poll` takes words as a person's only from a person's own account, a valid login name alone, so another person's
+  tasks and relays no longer speak as a person. The `secrets` of a conversation's account name `PORELO_MATRIX_LOGIN`.
 - A person's file from `poll` names the person's login in `account` when the sender is a login's own account;
   from any other account it is absent.
 - Central homeservers accept `unix:<absolute path>` for HTTP over a Unix socket; `*.localhost` names reach loopback without DNS and retain the listener ownership check.

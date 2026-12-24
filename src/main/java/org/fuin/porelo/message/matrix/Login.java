@@ -50,21 +50,16 @@ final class Login {
     }
 
     /**
-     * A person's own account on this machine's homeserver: a bare name, with no dot, on the server
-     * the task's account is on; never a task's, a relay's or the administrator's, which all hold a
-     * dot or are Porelo's. That name is the person's login.
+     * A person's own account on this machine's homeserver: a {@link #valid valid login name} alone,
+     * on the server the task's account is on; never a task's, a relay's or the administrator's,
+     * which all hold a dot or are Porelo's. That name is the person's login.
      */
     static boolean person(final String id, final String server) {
         final String suffix = ":" + server;
         if (server.isEmpty() || !id.startsWith("@") || !id.endsWith(suffix)) {
             return false;
         }
-        final String localpart = id.substring(1, id.length() - suffix.length());
-        return !localpart.isEmpty()
-                && localpart.indexOf('.') < 0
-                && localpart.indexOf(':') < 0
-                && !"porelo".equals(localpart)
-                && !localpart.startsWith("porelo-");
+        return valid(id.substring(1, id.length() - suffix.length()));
     }
 
     static boolean owns(final String login, final String id, final String server) {

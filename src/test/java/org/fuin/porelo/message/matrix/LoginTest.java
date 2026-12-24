@@ -23,15 +23,23 @@ class LoginTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"@alice:x", "@a-1:x", "@abcdefghijklmnopqrstuvwxyz-01234:x"})
+    void aBareAccountIsAPerson(final String id) {
+        assertThat(Login.person(id, "x")).as("a person's own account: %s", id).isTrue();
+    }
+
+    /** Harm guarded: an account no login can have speaks to a task as a person. */
+    @ParameterizedTest
     @ValueSource(
             strings = {
-                "@alice:x",
+                "@alice/bob:x",
+                "@Alice:x",
                 "@alice_smith:x",
                 "@1alice:x",
                 "@a-very-long-name-of-more-than-32-chars:x"
             })
-    void aBareAccountIsAPerson(final String id) {
-        assertThat(Login.person(id, "x")).as("a person's own account: %s", id).isTrue();
+    void aNameNoLoginCanHaveIsNoPerson(final String id) {
+        assertThat(Login.person(id, "x")).as("no login can have this name: %s", id).isFalse();
     }
 
     @ParameterizedTest

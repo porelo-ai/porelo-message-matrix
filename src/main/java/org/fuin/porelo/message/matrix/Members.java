@@ -119,8 +119,7 @@ final class Members {
                 return new Kind("task", task, owner);
             }
         }
-        // A person is shown as one only under a name a login can have.
-        return Login.person(id, server) && Login.valid(localpart)
+        return Login.person(id, server)
                 ? new Kind("person", null, null)
                 : new Kind("other", null, null);
     }

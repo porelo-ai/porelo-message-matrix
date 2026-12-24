@@ -239,7 +239,14 @@ class PersonTest {
 
     /** Harm guarded: another person's task speaks in a central homeserver's room as a person. */
     @ParameterizedTest
-    @ValueSource(strings = {"@t.bob:x", "@porelo.bob:x", "@porelo-relay-demo.bob:x", "@porelo:x"})
+    @ValueSource(
+            strings = {
+                "@t.bob:x",
+                "@porelo.bob:x",
+                "@porelo-relay-demo.bob:x",
+                "@porelo:x",
+                "@alice/bob:x"
+            })
     void onACentralHomeserverOnlyALoginsOwnAccountIsAPerson(final String sender) throws Exception {
         final var event =
                 MatrixClient.JSON

@@ -484,8 +484,8 @@ What this transport answers in the contract's members:
 - **An event without `org.fuin.porelo.message`**, with the message in its body, is not delivered.
 - **In a person's file**:
   - **Its `account`** is the person's login:
-    - Present exactly when `sender` is a login's own account: a bare name, with no dot, on the polling account's
-      homeserver, never `porelo` or `porelo-…`.
+    - Present exactly when `sender` is a login's own account: a valid login name (the rule at `--login L`, above)
+      alone, on the polling account's homeserver.
     - On a host's homeserver only that login's gate makes it.
     - From any other account it is absent, never guessed: absent means no known person.
   - **Its `to`** is whom it is meant for, as the event states it:
@@ -511,7 +511,7 @@ What this transport answers in the contract's members:
     - Deciding it asks the homeserver nothing, though `to` may still ask for the members' names.
   - **Not handed over:** notices, edits, and anything not text.
 - **In a conversation only a person's own account is a person**:
-  - A bare name, with no dot, on the homeserver the polling account is on, never `porelo` or `porelo-…`;
+  - A valid login name (the rule at `--login L`, above) alone, on the homeserver the polling account is on;
     on a host that is the person's login.
   - The secrets of a conversation's account name `PORELO_MATRIX_LOGIN`, which marks it so; a `poll` on the
     machine's gate whose secrets name no login is refused (78) before any request.
