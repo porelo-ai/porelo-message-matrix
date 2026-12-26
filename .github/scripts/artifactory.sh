@@ -65,25 +65,3 @@ art_api() {
 art_read() {
     curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 60 -o "$2" "${JF_URL%/}/artifactory/$1"
 }
-
-# art_unreleased FILE PACKAGE...: refuses a .deb the releases index names already. An index that cannot be read is a
-# failure, never 'not released'. FILE is where the index is kept.
-art_unreleased() {
-    art_index="$1"
-    shift
-    [ $# -gt 0 ] || { echo "::error::no package to look for in the releases index"; return 1; }
-    art_address || return 1
-    rm -f "$art_index"
-    pinned_retry --attempt 120 "the releases index" \
-        art_read porelo-dist-deb/dists/releases/main/binary-amd64/Packages "$art_index" || return 1
-    # An answer without a file, or an empty one, is no index.
-    [ -s "$art_index" ] || { echo "::error::the releases index is empty"; return 1; }
-    for art_deb in "$@"; do
-        art_name=$(dpkg-deb -f "$art_deb" Package) || return 1
-        [ -n "$art_name" ] || { echo "::error::$art_deb names no package"; return 1; }
-        if grep -qxF "Filename: pool/main/p/$art_name/$(basename "$art_deb")" "$art_index"; then
-            echo "$(basename "$art_deb") is released already"
-            return 1
-        fi
-    done
-}

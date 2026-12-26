@@ -2,7 +2,7 @@ Package: porelo-message-transport-matrix
 Version: [[deb.version]]
 Section: net
 Priority: optional
-Architecture: amd64
+Architecture: [[porelo.arch.deb]]
 Maintainer: Michael Schnell <michael@fuin.org>
 Depends: porelo, porelo-message-sluice-filter, libc6 (>= [[matrix.glibc.floor]]), zlib1g (>= 1:[[matrix.zlib.floor]])
 Provides: porelo-transport

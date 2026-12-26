@@ -7,6 +7,14 @@ hosts:
     kind: package
     mechanism: porelo-packages
 
+  # The same on arm64, whose packages Ubuntu keeps in an archive of their own.
+  - host: azure.ports.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+  - host: ports.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+
   # The task image's packages, in porelo.yml.
   - host: archive.ubuntu.com
     kind: package
@@ -19,6 +27,34 @@ hosts:
     mechanism: porelo-image
     pins:
       - file: homeserver/Dockerfile
+
+  # The systems the packages are installed in, and what they fetch there.
+  - host: docker.io
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - file: build/image-ubuntu-26.04
+  - host: registry.fedoraproject.org
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - file: build/image-fedora-44
+  - host: dl.fedoraproject.org
+    kind: package
+    mechanism: porelo-packages
+  - host: mirrors.edge.kernel.org
+    kind: package
+    mechanism: porelo-packages
+  - host: ftp.fau.de
+    kind: package
+    mechanism: porelo-packages
+  - host: ftp.halifax.rwth-aachen.de
+    kind: package
+    mechanism: porelo-packages
+  - host: fuinorg.jfrog.io
+    kind: package
+    mechanism: pinned_retry
+    reason: Porelo's own packages have this one source and no second copy.
 
   # The task image's base, pulled by Porelo when it builds porelo.yml.
   - host: docker.io

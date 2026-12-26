@@ -101,7 +101,25 @@ class FeatureLockTest {
 
         assertThatThrownBy(() -> FeatureLock.share(lock))
                 .isInstanceOfSatisfying(
-                        Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69));
+                        Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69))
+                .as("open itself refuses the link, ELOOP, before anything is compared")
+                .hasMessageContaining("open failed, errno 40");
         assertThat(exclusiveTry(real)).as("nothing held on the link's target").isZero();
+    }
+
+    @Test
+    @DisplayName("Each processor's own O_NOFOLLOW is asked for: another's would follow a link")
+    void eachProcessorHasItsOwnFlags() throws Exception {
+        assertThat(FeatureLock.openFlags("amd64")).as("x86-64").isEqualTo(0x80000 | 0x20000);
+        assertThat(FeatureLock.openFlags("aarch64")).as("arm64").isEqualTo(0x80000 | 0x8000);
+    }
+
+    @Test
+    @DisplayName("On an unknown processor the lock is refused with 69, its flags never guessed")
+    void anUnknownProcessorIsRefused() {
+        assertThatThrownBy(() -> FeatureLock.openFlags("riscv64"))
+                .isInstanceOfSatisfying(
+                        Failure.class, f -> assertThat(f.exitCode()).as("69").isEqualTo(69))
+                .hasMessageContaining("riscv64");
     }
 }

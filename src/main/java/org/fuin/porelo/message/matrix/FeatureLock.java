@@ -26,9 +26,8 @@ final class FeatureLock implements AutoCloseable {
     /** The Matrix homeserver's feature lock. */
     static final Path MATRIX = Path.of("/run/porelo-features/matrix.lock");
 
-    // x86_64 Linux values.
+    // Linux values, the same on x86-64 and arm64.
     private static final int O_RDONLY = 0;
-    private static final int O_NOFOLLOW = 0x20000;
     private static final int O_CLOEXEC = 0x80000;
     private static final int LOCK_SH = 1;
     private static final int LOCK_NB = 4;
@@ -57,7 +56,7 @@ final class FeatureLock implements AutoCloseable {
                     LINKER.defaultLookup().find("fstat").orElseThrow(),
                     FunctionDescriptor.of(
                             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-    // x86_64's struct stat: st_dev at 0, st_ino at 8, 144 bytes in all.
+    // struct stat: st_dev at 0 and st_ino at 8 on both; 144 bytes on x86-64, 128 on arm64.
     private static final long STAT_SIZE = 144;
     private static final MethodHandle CLOSE =
             LINKER.downcallHandle(
@@ -87,7 +86,7 @@ final class FeatureLock implements AutoCloseable {
                             OPEN.invokeExact(
                                     errno,
                                     arena.allocateFrom(lock.toString()),
-                                    O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+                                    openFlags(System.getProperty("os.arch", "")));
             if (descriptor < 0) {
                 final int error = (int) ERRNO.get(errno, 0L);
                 throw error == ENOENT
@@ -134,6 +133,26 @@ final class FeatureLock implements AutoCloseable {
             throw new NotInstalled(feature, "its lock file was replaced while it was taken");
         }
         return held;
+    }
+
+    /**
+     * How the lock file is opened on a processor, named as {@code os.arch} names it. {@code
+     * O_NOFOLLOW} differs: x86-64's value is {@code O_LARGEFILE} on arm64, where a link would then
+     * be followed. An unknown processor is refused with 69.
+     */
+    static int openFlags(final String arch) throws Failure {
+        final int noFollow =
+                switch (arch) {
+                    case "amd64" -> 0x20000;
+                    case "aarch64" -> 0x8000;
+                    default ->
+                            throw new Failure(
+                                    Exit.UNAVAILABLE,
+                                    "cannot check a feature's lock on the processor '"
+                                            + arch
+                                            + "'");
+                };
+        return O_RDONLY | O_CLOEXEC | noFollow;
     }
 
     /** The feature's name, from its lock file's. */

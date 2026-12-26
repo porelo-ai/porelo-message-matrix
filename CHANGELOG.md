@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The transport is built, tested and published for arm64 beside x86-64, as `arm64` in the `.deb` and `aarch64` in the
+  `.rpm`, from the same repositories and at the same version. Its executable starts on every `armv8-a` CPU.
 - Where a host has a telemetry collector, each run of a verb is a span in the trace of the Porelo that started it, over
   one span for each of its requests to the homeserver, named by the request's route. No token, room, user, event id,
   query, body or full address is recorded, and the gate, `hold` and `room wait` record nothing.

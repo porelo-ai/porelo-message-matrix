@@ -31,16 +31,19 @@ permissions:
 env:
     MAVEN_SNAPSHOTS_URL: ${{ vars.MAVEN_SNAPSHOTS_URL }}
 
-# A newer push makes the running build's result moot, so it stops rather than spending the minutes.
+# A newer push to a pull request makes the running build's result moot, so it stops rather than spending the minutes. A
+# run that publishes ends, so no newer push leaves a version in one architecture's index alone.
 concurrency:
     group: build-${{ github.ref }}
-    cancel-in-progress: true
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     build:
+        outputs:
+            channel: ${{ steps.channel.outputs.channel }}
         runs-on: ubuntu-24.04
         # GitHub's default is six hours, every minute of it paid; a slow runner or a hang stops here instead.
-        # A measured run (7.4 min, run 37057573257), a fetch at its 15 min deadline and the publish steps' own limits.
+        # A measured run (7.4 min, run 37057573257), a fetch at its 15 min deadline and room for a slow runner.
         timeout-minutes: 60
         env:
             # 'true' or 'false', read by the steps that test, check or publish.
@@ -63,15 +66,19 @@ jobs:
                   [ -n "$PORELO_PACKAGES_READ_TOKEN" ] || { echo "::error::secrets.PORELO_PACKAGES_READ_TOKEN is empty on $SERVER_URL"; exit 1; }
 
             # Publishing is switched by a variable present on both forges, true where the packages are published and
-            # false where they are not; one missing or misspelt would leave them unpublished without a word.
+            # false where they are not; one missing or misspelt would leave them unpublished without a word. Both
+            # architectures are published or neither, and only GitHub has a runner for arm64.
             - name: Whether this forge publishes
               env:
                   PORELO_PUBLISH: ${{ vars.PORELO_PUBLISH }}
+                  SERVER_URL: ${{ github.server_url }}
               run: |
                   case "$PORELO_PUBLISH" in
                       true | false) echo "PORELO_PUBLISH=$PORELO_PUBLISH" ;;
                       *) echo "::error::vars.PORELO_PUBLISH is '$PORELO_PUBLISH', neither true nor false"; exit 1 ;;
                   esac
+                  [ "$PORELO_PUBLISH" = false ] || [ "$SERVER_URL" = 'https://github.com' ] \
+                      || { echo "::error::vars.PORELO_PUBLISH is true on $SERVER_URL, which builds no arm64 packages"; exit 1; }
 
             # Keyed by the run and its attempt, so each one can save what it fetched: an existing key is never saved over,
             # and the pom alone does not say what its parent and BOMs resolve to.
@@ -89,25 +96,10 @@ jobs:
             # What changes status after this marker the job fetched itself, so maven-cache-save saves only a cache that grew.
             - run: touch "$RUNNER_TEMP/maven-cache-restored"
 
-            # rpmbuild for the .rpm, zlib's headers for the native image. GitHub's runner image holds both, so nothing
-            # is fetched there; a runner without them takes the pinned ones. A package the runner holds keeps its version.
+            # rpmbuild for the .rpm, zlib's headers for the native image.
             - name: Which packages the runner lacks
               id: packages
-              run: |
-                  set -euo pipefail
-                  list=build/packages-ubuntu-24.04.list
-                  {
-                      echo 'missing<<EOF'
-                      while IFS= read -r pin || [ -n "$pin" ]; do
-                          name=${pin%%=*}
-                          case $name in skopeo) continue ;; esac
-                          dpkg-query -W -f='${db:Status-Abbrev}' "$name" 2>/dev/null | grep '^ii' > /dev/null || echo "$pin"
-                      done < "$list"
-                      echo EOF
-                  } >> "$GITHUB_OUTPUT"
-                  skopeo=$(sed -n 's/^skopeo=//p' "$list")
-                  [ -n "$skopeo" ] || { echo "::error::$list pins no skopeo"; exit 1; }
-                  echo "skopeo=$skopeo" >> "$GITHUB_OUTPUT"
+              run: bash .github/scripts/runner-lacks.sh >> "$GITHUB_OUTPUT"
 
             - name: What the packages are built with
               if: steps.packages.outputs.missing != ''
@@ -169,26 +161,11 @@ jobs:
               run: |
                   java -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" org.fuin.porelo.release.Main check-fetches .
 
-            # main publishes snapshots and a tag a release; each refuses the other's version, so a release is
-            # never a snapshot by mistake and a snapshot never takes a release's number.
             - name: Which channel
               id: channel
-              run: |
-                  set -euo pipefail
-                  version=$(sed -n '/<artifactId>porelo-message-matrix<\/artifactId>/{n;s/.*<version>\(.*\)<\/version>.*/\1/p;}' pom.xml)
-                  if [ "${GITHUB_REF_TYPE}" = tag ]; then
-                      [ "${GITHUB_REF_NAME}" = "v${version}" ] || { echo "the tag ${GITHUB_REF_NAME} is not v${version}, the pom's version"; exit 1; }
-                      case "$version" in *-SNAPSHOT) echo "a tag on a snapshot version: ${version}"; exit 1;; esac
-                      echo "channel=releases" >> "$GITHUB_OUTPUT"
-                      # In the pom itself, not as -D: the rpm plugin takes the pom's own value over one given there.
-                      sed -i -e "s|<deb.version>.*</deb.version>|<deb.version>\${package.version}</deb.version>|" \
-                          -e "s|<rpm.release>.*</rpm.release>|<rpm.release>1</rpm.release>|" pom.xml
-                      echo "args=" >> "$GITHUB_OUTPUT"
-                  else
-                      case "$version" in *-SNAPSHOT) ;; *) echo "a branch carries a release version: ${version}"; exit 1;; esac
-                      echo "channel=snapshots" >> "$GITHUB_OUTPUT"
-                      echo "args=-Dporelo.snapshot.run=${{ github.run_number }} -Dporelo.snapshot.suffix=" >> "$GITHUB_OUTPUT"
-                  fi
+              env:
+                  RUN_NUMBER: ${{ github.run_number }}
+              run: bash .github/scripts/channel.sh "$RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
             # A release depends only on releases: every version in the effective pom - parent, dependencies, the
             # BOM's managed ones, plugins and their dependencies, inactive profiles too - read as Maven resolved it.
@@ -224,56 +201,7 @@ jobs:
               if: env.PUBLISH_ONLY != 'true'
               env:
                   REF: ${{ steps.tuwunel-pin.outputs.ref }}
-              run: |
-                  set -euo pipefail
-                  images="$RUNNER_TEMP/porelo-images"
-                  if command -v podman > /dev/null; then
-                      bash .github/actions/porelo-fetch/porelo-image.sh load "$REF" "$images"
-                      podman image exists "$REF" || { echo "::error::podman does not find $REF after loading it"; exit 1; }
-                      echo "podman: the tests start the homeserver's image $REF"
-                      exit 0
-                  fi
-                  # A runner without podman, as the host's forge has, runs the image's own binary as a task does; the
-                  # tests that need a container then skip. A later layer's copy replaces an earlier one's, as in the image.
-                  layout="$RUNNER_TEMP/tuwunel-layout"
-                  blobs="$layout/blobs/sha256"
-                  rm -rf "$layout" "$RUNNER_TEMP/tuwunel"
-                  mkdir -p "$layout"
-                  tar -xf "$images/${REF##*@sha256:}.tar" -C "$layout"
-                  # skopeo checks every blob as it copies; the archive's own check reads the index alone, so each blob
-                  # taken out of it, from the cache perhaps, is checked against its digest here.
-                  checked() { # <digest>
-                      [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::'$1' is no sha256 digest"; exit 1; }
-                      # A link or a device in the archive is no blob.
-                      { [ -f "$blobs/${1#sha256:}" ] && [ ! -L "$blobs/${1#sha256:}" ]; } \
-                          || { echo "::error::$1 is no file in the archive"; exit 1; }
-                      echo "${1#sha256:}  $blobs/${1#sha256:}" | sha256sum -c --quiet - \
-                          || { echo "::error::$1 is not what was pinned"; exit 1; }
-                  }
-                  checked "${REF##*@}"
-                  manifest=$(jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64"
-                      and .platform.variant == null) | .digest' "$blobs/${REF##*@sha256:}")
-                  [ "$(wc -w <<< "$manifest")" = 1 ] || { echo "::error::$REF has no single linux/amd64 image"; exit 1; }
-                  checked "$manifest"
-                  jq -r '.layers[] | .mediaType + " " + .digest' "$blobs/${manifest#sha256:}" > "$RUNNER_TEMP/layers"
-                  dir="$RUNNER_TEMP/tuwunel"
-                  mkdir -p "$dir"
-                  while read -r type layer; do
-                      case "$type" in
-                          *.tar+zstd) unpack=--zstd ;;
-                          *.tar+gzip) unpack=--gzip ;;
-                          *) echo "::error::a layer of $REF is $type"; exit 1 ;;
-                      esac
-                      checked "$layer"
-                      # Listed into a file: a pipe into grep -q would end tar early, and pipefail would read that as no match.
-                      tar "$unpack" -tf "$blobs/${layer#sha256:}" > "$dir/listing"
-                      if grep -qxF usr/bin/tuwunel "$dir/listing"; then
-                          tar "$unpack" -xf "$blobs/${layer#sha256:}" -C "$dir" usr/bin/tuwunel
-                      fi
-                  done < "$RUNNER_TEMP/layers"
-                  rm -rf "$dir/listing" "$layout"
-                  "$dir/usr/bin/tuwunel" --version
-                  echo "MATRIX_TEST_TUWUNEL=$dir/usr/bin/tuwunel" >> "$GITHUB_ENV"
+              run: bash .github/scripts/homeserver-for-tests.sh "$REF" "$RUNNER_TEMP/porelo-images"
 
             - name: Build, test against the native executable, and package
               timeout-minutes: 20
@@ -310,85 +238,16 @@ jobs:
                   java -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" org.fuin.porelo.release.Main \
                       check-commits "$start..$GITHUB_SHA"
 
+            # GitHub alone has these actions' storage. A second attempt of the job builds the packages again.
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: github.server_url == 'https://github.com'
               with:
-                  name: packages
+                  name: packages-amd64
                   path: |
                       target/*.deb
                       target/rpm/*/RPMS/*/*.rpm
                   if-no-files-found: error
-
-            # Only what main, its publish_only dispatch or a release tag builds is published; a pull request's packages
-            # stay an artifact.
-            # The properties are what put a .deb into the suite's index: without them it is stored, never
-            # listed, and nothing says so.
-            - name: Publish the packages
-              timeout-minutes: 20
-              if: vars.PORELO_PUBLISH == 'true' && (env.PUBLISH_ONLY == 'true' || github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
-              env:
-                  JF_URL: ${{ vars.JF_URL }}
-                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
-              # Over Artifactory's REST interface with curl (.github/scripts/artifactory.sh): no client is downloaded into
-              # the job that holds the token.
-              run: |
-                  set -euo pipefail
-                  . .github/scripts/artifactory.sh
-                  art_login
-                  # A release is uploaded once: a version already in the releases index is refused, never replaced.
-                  if [ "$CHANNEL" = releases ]; then
-                      art_unreleased "$RUNNER_TEMP/released" target/*.deb
-                  fi
-                  for p in target/*.deb; do
-                      name=$(dpkg-deb -f "$p" Package); arch=$(dpkg-deb -f "$p" Architecture)
-                      art_put "$p" "porelo-dist-deb/pool/main/p/$name/" \
-                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
-                  done
-                  for p in target/rpm/*/RPMS/*/*.rpm; do
-                      art_put "$p" "porelo-dist-rpm/${CHANNEL}/"
-                  done
-
-            # Artifactory indexes after the upload, by itself and without a word when it fails, so the index is
-            # read back, as a machine installing from it reads it, until it names the very files just uploaded.
-            # Measured: over three minutes from the upload to the .deb index.
-            - name: The packages are indexed, not merely stored
-              timeout-minutes: 20
-              if: vars.PORELO_PUBLISH == 'true' && (env.PUBLISH_ONLY == 'true' || github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
-              env:
-                  JF_URL: ${{ vars.JF_URL }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
-              run: |
-                  set -euo pipefail
-                  . .github/scripts/artifactory.sh
-                  art_address
-                  missing() {
-                      art_read "porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages" "$RUNNER_TEMP/Packages" \
-                          || : > "$RUNNER_TEMP/Packages"
-                      for p in target/*.deb; do
-                          grep -qxF "Filename: pool/main/p/$(dpkg-deb -f "$p" Package)/$(basename "$p")" "$RUNNER_TEMP/Packages" \
-                              || echo "porelo-dist-deb: $(basename "$p")"
-                      done
-                      art_read "porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml" "$RUNNER_TEMP/repomd.xml" \
-                          || : > "$RUNNER_TEMP/repomd.xml"
-                      primary=$(grep -o 'href="repodata/[^"]*primary\.xml\.gz"' "$RUNNER_TEMP/repomd.xml" | cut -d'"' -f2 || true)
-                      { [ -n "$primary" ] && art_read "porelo-dist-rpm/${CHANNEL}/$primary" "$RUNNER_TEMP/primary.xml.gz" \
-                          && gunzip -c "$RUNNER_TEMP/primary.xml.gz"; } > "$RUNNER_TEMP/primary.xml" \
-                          || : > "$RUNNER_TEMP/primary.xml"
-                      for p in target/rpm/*/RPMS/*/*.rpm; do
-                          grep -qF "$(basename "$p")\"" "$RUNNER_TEMP/primary.xml" || echo "porelo-dist-rpm: $(basename "$p")"
-                      done
-                  }
-                  # By the clock: a read that stalls takes its own limit, and the loop is the retry.
-                  start=$SECONDS
-                  while :; do
-                      left=$(missing)
-                      [ -z "$left" ] && { echo "indexed after about $(( SECONDS - start )) s"; exit 0; }
-                      [ $(( SECONDS - start )) -lt 600 ] || break
-                      sleep 10
-                  done
-                  echo "uploaded, but not in the ${CHANNEL} index after ten minutes:"
-                  echo "$left"
-                  exit 1
+                  overwrite: true
 
             # Every file and image this repository pins goes into Artifactory by its digest, where a fetch whose own source
             # fails takes it from. What is already there is left alone; the token reaches the command through its environment.
@@ -421,3 +280,287 @@ jobs:
               uses: ./.github/actions/maven-cache-save
               with:
                   key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+
+    # The same build and tests on the other architecture, and the packages installed. On GitHub alone: no other forge here
+    # has such a runner, so elsewhere the job names one that exists, for the condition to be read at all. GitHub's arm64
+    # image names its Java 25 JAVA_HOME_25_X64 too. The checks of the repository's files are the job build's.
+    arm64:
+        if: github.server_url == 'https://github.com'
+        runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+        timeout-minutes: 90
+        env:
+            PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # Keyed by the run and its attempt, so each one can save what it fetched: an existing key is never saved over,
+            # and the pom alone does not say what its parent and BOMs resolve to.
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: maven-cache
+              with:
+                  path: |
+                      ~/.m2/repository
+                      ~/.m2/wrapper
+                  key: arm64-maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+                  restore-keys: |
+                      arm64-maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}-
+                      arm64-maven-
+
+            # What changes status after this marker the job fetched itself, so maven-cache-save saves only a cache that grew.
+            - run: touch "$RUNNER_TEMP/maven-cache-restored"
+
+            # rpmbuild for the .rpm, zlib's headers for the native image.
+            - name: Which packages the runner lacks
+              id: packages
+              run: bash .github/scripts/runner-lacks.sh >> "$GITHUB_OUTPUT"
+
+            - name: What the packages are built with
+              if: steps.packages.outputs.missing != ''
+              uses: ./.github/actions/porelo-fetch/packages
+              with:
+                  packages: ${{ steps.packages.outputs.missing }}
+
+            # mvnw finds its Maven in place and fetches nothing: its own download has no retry and no second source.
+            - name: The wrapper's Maven, pinned
+              run: bash .github/actions/porelo-fetch/wrapper-dist.sh maven
+
+            # The runner's own Java only runs the tools; nothing it compiles is published. JAVA_HOME_25_X64 is
+            # the runner's environment, not the workflow's, so it is read by the shell: ${{ env.… }} is empty.
+            - name: Resolve the build's tools
+              env:
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
+              run: |
+                  test -n "${JAVA_HOME_25_X64:-}" || { echo "the runner has no Java 25 (JAVA_HOME_25_X64)"; exit 1; }
+                  # -U: the cache is keyed on pom.xml, and a cache from the same day would keep an older snapshot of
+                  # the tools - an older check-actions - until the next.
+                  JAVA_HOME="$JAVA_HOME_25_X64" ./mvnw -B -ntp -q -U -s settings.xml -Pci-tools dependency:build-classpath \
+                      -Dmdep.outputFile="$RUNNER_TEMP/ci-tools.classpath"
+
+            # The GraalVM's archive is kept by its pinned digest, and porelo-machines checks it against that digest
+            # again after a hit; a moved pin is a new key, and GitHub drops the old one after seven days unused.
+            - name: The pinned GraalVM's digest
+              id: graalvm-pin
+              run: |
+                  set -euo pipefail
+                  sha256=$("$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
+                      org.fuin.porelo.machines.Main jdk --print-sha256)
+                  [[ $sha256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::porelo-machines named no pinned digest: $sha256"; exit 1; }
+                  echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: graalvm-cache
+              with:
+                  path: ~/.cache/porelo-pinned/graalvm
+                  key: arm64-pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
+
+            - name: Install the pinned GraalVM
+              run: |
+                  "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
+                      org.fuin.porelo.machines.Main jdk --github --cache "$HOME/.cache/porelo-pinned/graalvm"
+
+            - if: steps.graalvm-cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ~/.cache/porelo-pinned/graalvm
+                  key: arm64-pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
+
+            - name: Which channel
+              id: channel
+              env:
+                  RUN_NUMBER: ${{ github.run_number }}
+              run: bash .github/scripts/channel.sh "$RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+            # The homeserver's image for the tests, and the systems the packages are installed in.
+            - name: The pinned images
+              id: images
+              if: env.PUBLISH_ONLY != 'true'
+              run: |
+                  set -euo pipefail
+                  ref=$(sed -n 's|^FROM \(ghcr\.io/[^:@]*[^@]*@sha256:[0-9a-f]\{64\}\)$|\1|p' homeserver/Dockerfile)
+                  [ -n "$ref" ] || { echo "::error::homeserver/Dockerfile pins no ghcr.io image by digest"; exit 1; }
+                  echo "homeserver=$ref" >> "$GITHUB_OUTPUT"
+                  { echo 'all<<EOF'; echo "$ref"; cat build/image-ubuntu-26.04 build/image-fedora-44; echo EOF; } >> "$GITHUB_OUTPUT"
+
+            - name: The images, from their cache, their registries or the second source
+              if: env.PUBLISH_ONLY != 'true'
+              uses: ./.github/actions/porelo-fetch/image
+              with:
+                  references: ${{ steps.images.outputs.all }}
+                  directory: ${{ runner.temp }}/porelo-images
+                  skopeo-version: ${{ steps.packages.outputs.skopeo }}
+
+            - name: The homeserver for the tests
+              if: env.PUBLISH_ONLY != 'true'
+              env:
+                  REF: ${{ steps.images.outputs.homeserver }}
+              run: bash .github/scripts/homeserver-for-tests.sh "$REF" "$RUNNER_TEMP/porelo-images"
+
+            - name: Build, test against the native executable, and package
+              timeout-minutes: 20
+              env:
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
+              run: |
+                  skip=
+                  [ "$PUBLISH_ONLY" != true ] || skip=-DskipTests
+                  # shellcheck disable=SC2086 # the channel's arguments are words of their own
+                  ./mvnw -B -ntp -s settings.xml -Pnative verify $skip ${{ steps.channel.outputs.args }}
+
+            # Not the homeserver's packages: they are for every architecture, and the job build hands them over.
+            # GitHub alone has these actions' storage. A second attempt of the job builds the packages again.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: github.server_url == 'https://github.com'
+              with:
+                  name: packages-arm64
+                  path: |
+                      target/porelo-message-transport-matrix_*.deb
+                      target/rpm/porelo-message-transport-matrix/RPMS/*/*.rpm
+                  if-no-files-found: error
+                  overwrite: true
+
+            - name: Install the packages and ask the installed adapter
+              if: env.PUBLISH_ONLY != 'true'
+              timeout-minutes: 30
+              run: bash .github/scripts/packages-installed.sh "$RUNNER_TEMP/porelo-images" target/*.deb target/rpm/*/RPMS/*/*.rpm
+
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+
+    # Both architectures at one version, or none: a build job that failed leaves this one out. Only what main, its
+    # publish_only dispatch or a release tag builds is published; a pull request's packages stay an artifact.
+    publish:
+        needs: [build, arm64]
+        if: >-
+            vars.PORELO_PUBLISH == 'true'
+            && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag'))
+            || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
+        runs-on: ubuntu-24.04
+        # Its steps' own limits.
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-amd64
+                  path: target/packages/amd64
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-arm64
+                  path: target/packages/arm64
+
+            - name: Each package once, all at one version
+              run: bash .github/scripts/packages-complete.sh target/packages
+
+            # Read only: the job build saves it.
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      ~/.m2/repository
+                      ~/.m2/wrapper
+                  key: maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+                  restore-keys: |
+                      maven-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}-
+                      maven-
+
+            # mvnw finds its Maven in place and fetches nothing: its own download has no retry and no second source.
+            - name: The wrapper's Maven, pinned
+              run: bash .github/actions/porelo-fetch/wrapper-dist.sh maven
+
+            # The runner's own Java only runs the tools; nothing it compiles is published. JAVA_HOME_25_X64 is
+            # the runner's environment, not the workflow's, so it is read by the shell: ${{ env.… }} is empty.
+            - name: Resolve the build's tools
+              env:
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
+              run: |
+                  test -n "${JAVA_HOME_25_X64:-}" || { echo "the runner has no Java 25 (JAVA_HOME_25_X64)"; exit 1; }
+                  # -U: the cache is keyed on pom.xml, and a cache from the same day would keep an older snapshot of
+                  # the tools - an older check-actions - until the next.
+                  JAVA_HOME="$JAVA_HOME_25_X64" ./mvnw -B -ntp -q -U -s settings.xml -Pci-tools dependency:build-classpath \
+                      -Dmdep.outputFile="$RUNNER_TEMP/ci-tools.classpath"
+
+            # A release is uploaded once: a version already in the releases index is refused, never replaced. Asked before
+            # the first upload, and without the token, which reading the indexes does not need.
+            - name: This release is not published yet
+              if: needs.build.outputs.channel == 'releases'
+              timeout-minutes: 30
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+              run: |
+                  "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
+                      org.fuin.porelo.release.Main artifactory unreleased target/packages/*/*.deb
+
+            # The properties are what put a .deb into the suite's index: without them it is stored, never
+            # listed, and nothing says so.
+            - name: Publish the packages
+              timeout-minutes: 20
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+              # Over Artifactory's REST interface with curl (.github/scripts/artifactory.sh): no client is downloaded into
+              # the job that holds the token.
+              run: |
+                  set -euo pipefail
+                  . .github/scripts/artifactory.sh
+                  art_login
+                  for p in target/packages/*/*.deb; do
+                      name=$(dpkg-deb -f "$p" Package); arch=$(dpkg-deb -f "$p" Architecture)
+                      art_put "$p" "porelo-dist-deb/pool/main/p/$name/" \
+                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
+                  done
+                  for p in target/packages/*/rpm/*/RPMS/*/*.rpm; do
+                      art_put "$p" "porelo-dist-rpm/${CHANNEL}/"
+                  done
+
+            # Artifactory indexes after the upload, by itself and without a word when it fails, so the index is
+            # read back, as a machine installing from it reads it, until it names the very files just uploaded.
+            # Measured: over three minutes from the upload to the .deb index.
+            - name: The packages are indexed, not merely stored
+              timeout-minutes: 20
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+              run: |
+                  set -euo pipefail
+                  . .github/scripts/artifactory.sh
+                  art_address
+                  missing() {
+                      for index in amd64 arm64; do
+                          art_read "porelo-dist-deb/dists/${CHANNEL}/main/binary-$index/Packages" "$RUNNER_TEMP/Packages" \
+                              || : > "$RUNNER_TEMP/Packages"
+                          for p in target/packages/*/*.deb; do
+                              # A package for every architecture stands in each index.
+                              case $(dpkg-deb -f "$p" Architecture) in "$index" | all) ;; *) continue ;; esac
+                              grep -qxF "Filename: pool/main/p/$(dpkg-deb -f "$p" Package)/$(basename "$p")" "$RUNNER_TEMP/Packages" \
+                                  || echo "porelo-dist-deb, $index: $(basename "$p")"
+                          done
+                      done
+                      art_read "porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml" "$RUNNER_TEMP/repomd.xml" \
+                          || : > "$RUNNER_TEMP/repomd.xml"
+                      primary=$(grep -o 'href="repodata/[^"]*primary\.xml\.gz"' "$RUNNER_TEMP/repomd.xml" | cut -d'"' -f2 || true)
+                      { [ -n "$primary" ] && art_read "porelo-dist-rpm/${CHANNEL}/$primary" "$RUNNER_TEMP/primary.xml.gz" \
+                          && gunzip -c "$RUNNER_TEMP/primary.xml.gz"; } > "$RUNNER_TEMP/primary.xml" \
+                          || : > "$RUNNER_TEMP/primary.xml"
+                      for p in target/packages/*/rpm/*/RPMS/*/*.rpm; do
+                          grep -qF "$(basename "$p")\"" "$RUNNER_TEMP/primary.xml" || echo "porelo-dist-rpm: $(basename "$p")"
+                      done
+                  }
+                  # By the clock: a read that stalls takes its own limit, and the loop is the retry.
+                  start=$SECONDS
+                  while :; do
+                      left=$(missing)
+                      [ -z "$left" ] && { echo "indexed after about $(( SECONDS - start )) s"; exit 0; }
+                      [ $(( SECONDS - start )) -lt 600 ] || break
+                      sleep 10
+                  done
+                  echo "uploaded, but not in the ${CHANNEL} index after ten minutes:"
+                  echo "$left"
+                  exit 1

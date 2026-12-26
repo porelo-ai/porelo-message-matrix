@@ -87,6 +87,38 @@ class PackagesIT {
 
     @Test
     @DisplayName(
+            "Both transport packages name this machine's architecture, the homeserver's name none")
+    void packagesNameTheirArchitecture() throws Exception {
+        assumeTrue(Transport.isNative(), "only a native build makes the packages");
+        final boolean arm = System.getProperty("os.arch").equals("aarch64");
+        final Path rpms = TARGET.resolve("rpm");
+
+        assertThat(debArchitecture("porelo-message-transport-matrix_"))
+                .isEqualTo(arm ? "arm64" : "amd64");
+        assertThat(rpmArchitecture(rpms, "porelo-message-transport-matrix-"))
+                .isEqualTo(arm ? "aarch64" : "x86_64");
+        assertThat(debArchitecture("porelo-matrix-homeserver_")).isEqualTo("all");
+        assertThat(rpmArchitecture(rpms, "porelo-matrix-homeserver-")).isEqualTo("noarch");
+    }
+
+    /**
+     * A .deb's architecture, which its file's name must carry too: it is stored under that name.
+     */
+    private static String debArchitecture(final String prefix) throws Exception {
+        final Path deb = newest(TARGET, prefix, ".deb");
+        final String arch = run("dpkg-deb", "-f", deb.toString(), "Architecture").strip();
+        assertThat(deb.getFileName().toString()).endsWith("_" + arch + ".deb");
+        return arch;
+    }
+
+    private static String rpmArchitecture(final Path rpms, final String prefix) throws Exception {
+        final Path rpm = newest(rpms, prefix, ".rpm");
+        final String said = run("rpm", "-qp", "--queryformat", "\n%{ARCH}", rpm.toString());
+        return said.substring(said.lastIndexOf('\n') + 1).strip();
+    }
+
+    @Test
+    @DisplayName(
             "Every package built carries the project's version as the packaging maps it, read from the package")
     void packagesCarryTheProjectsVersion() throws Exception {
         assumeTrue(Transport.isNative(), "only a native build makes the packages");

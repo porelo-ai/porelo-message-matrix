@@ -195,9 +195,9 @@
                             <imageName>${transport.name}</imageName>
                             <mainClass>${main.class}</mainClass>
                             <buildArgs>
-                                <!-- The baseline every x86-64 CPU has, as every Porelo executable: the default
-                                     would ask for AVX2 and refuse to start on an older machine. -->
-                                <buildArg>-march=x86-64</buildArg>
+                                <!-- The baseline every CPU of the architecture has, as every Porelo executable: the
+                                     default would ask for more, on x86-64 AVX2, and refuse to start on an older machine. -->
+                                <buildArg>-march=${porelo.native.march}</buildArg>
                                 <!-- The one foreign call, prctl, that keeps the tokens from the account's other
                                      processes. -->
                                 <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
@@ -321,7 +321,7 @@
                                     <goal>jdeb</goal>
                                 </goals>
                                 <configuration>
-                                    <deb>${project.build.directory}/${transport.name}_${deb.version}_amd64.deb</deb>
+                                    <deb>${project.build.directory}/${transport.name}_${deb.version}_${porelo.arch.deb}.deb</deb>
                                     <snapshotExpand>false</snapshotExpand>
                                     <dataSet>
                                         <data>
@@ -457,7 +457,7 @@
                                 <summary>The Matrix transport for Porelo</summary>
                                 <description>Carries messages Porelo's filter let through into a project's Matrix room, and brings the room's messages back into a task's mailbox.</description>
                                 <url>https://github.com/porelo-ai/porelo-message-matrix</url>
-                                <needarch>x86_64</needarch>
+                                <needarch>${porelo.arch.rpm}</needarch>
                                 <!-- What the new-machine wizard offers as a transport. -->
                                 <provides>
                                     <provide>porelo-transport</provide>

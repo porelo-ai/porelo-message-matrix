@@ -23,8 +23,6 @@ class PublishTokenTest {
 
     private static final String TOKEN = "tok-3f9c1e7a-never-on-disk";
 
-    private static final String INDEX = "Filename: pool/main/p/porelo-message-matrix/a.deb\n";
-
     /** Records its arguments, and whether the config it was handed carries the token. */
     private static final String CURL =
             """
@@ -53,10 +51,6 @@ class PublishTokenTest {
                 [ "$left" -gt 0 ] && echo "$left" > "$HOME/fail" || rm "$HOME/fail"
                 exit 7
             fi
-            while [ $# -gt 0 ]; do
-                if [ "$1" = -o ] && [ -f "$HOME/serve" ]; then cp "$HOME/serve" "$2"; fi
-                shift
-            done
             """;
 
     @Test
@@ -131,90 +125,6 @@ class PublishTokenTest {
         assertThat(Files.readAllLines(dir.resolve("auth")))
                 .as("every attempt carries the token on standard input")
                 .containsExactly("stdin-token", "stdin-token", "stdin-token");
-    }
-
-    @Test
-    void anIndexThatCannotBeReadRefusesTheRelease(@TempDir final Path dir) throws Exception {
-
-        Files.writeString(dir.resolve("fail"), "1000\n");
-        final Result run =
-                run(
-                        dir,
-                        """
-                        . .github/scripts/artifactory.sh
-                        dpkg-deb() { echo porelo-message-matrix; }
-                        art_unreleased index target/package.deb
-                        echo reached
-                        """,
-                        Map.of());
-
-        assertThat(run.exit()).as("exit without an index:%n%s", run.output()).isNotZero();
-        assertThat(run.output()).as("the step ends there").doesNotContain("reached");
-        assertThat(run.output()).as("what the step says").contains("the releases index failed");
-        assertThat(Files.readAllLines(dir.resolve("calls"))).as("every attempt made").hasSize(8);
-        assertThat(Files.readAllLines(dir.resolve("auth")))
-                .as("a public index is read without the token")
-                .containsOnly("none");
-    }
-
-    @Test
-    void aPackageTheIndexNamesIsRefused(@TempDir final Path dir) throws Exception {
-
-        Files.writeString(dir.resolve("serve"), INDEX);
-        final Result run =
-                run(
-                        dir,
-                        """
-                        . .github/scripts/artifactory.sh
-                        dpkg-deb() { echo porelo-message-matrix; }
-                        art_unreleased index target/b.deb target/a.deb
-                        echo reached
-                        """,
-                        Map.of());
-
-        assertThat(run.exit()).as("exit for a released package:%n%s", run.output()).isNotZero();
-        assertThat(run.output())
-                .as("what the step says")
-                .contains("a.deb is released already")
-                .doesNotContain("reached");
-    }
-
-    @Test
-    void aPackageTheIndexDoesNotNamePasses(@TempDir final Path dir) throws Exception {
-
-        Files.writeString(dir.resolve("serve"), INDEX);
-        Files.writeString(dir.resolve("fail"), "1\n");
-        final Result run =
-                run(
-                        dir,
-                        """
-                        . .github/scripts/artifactory.sh
-                        dpkg-deb() { echo porelo-message-matrix; }
-                        art_unreleased index target/b.deb
-                        """,
-                        Map.of());
-
-        assertThat(run.exit()).as("exit for a new package:%n%s", run.output()).isZero();
-        assertThat(Files.readString(dir.resolve("argv")))
-                .as("where the index is read")
-                .contains("/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages");
-    }
-
-    @Test
-    void anAnswerWithoutAnIndexRefusesTheRelease(@TempDir final Path dir) throws Exception {
-
-        final Result run =
-                run(
-                        dir,
-                        """
-                        . .github/scripts/artifactory.sh
-                        dpkg-deb() { echo porelo-message-matrix; }
-                        art_unreleased index target/b.deb
-                        """,
-                        Map.of());
-
-        assertThat(run.exit()).as("exit for an empty answer:%n%s", run.output()).isNotZero();
-        assertThat(run.output()).as("what the step says").contains("the releases index is empty");
     }
 
     private record Result(int exit, String output) {}

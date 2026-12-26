@@ -13,6 +13,10 @@ description: porelo-message-matrix's build: the document checks, the files that 
 - **Files that cannot be Java, and why:** `mvnw`, the Maven wrapper; `build/rehearse-busy-room.sh`, shell, since it only opens an ssh forward around the Java rehearsal and closes it
   again; `build/rehearse-steps/busy-room`, shell, the rented-host run's step that calls it, kept here and copied into
   porelo-host as it is.
+  The scripts of `.github/scripts/`, shell, since they run on a runner before there is Java, in a fresh container
+  without it, or beside the token that publishes.
+- **The systems the packages are installed in are pinned in `build/image-ubuntu-26.04` and `build/image-fedora-44`**,
+  moved by hand to an index that holds arm64.
 - **The homeserver image's pin is moved by hand.** Dependabot moves only the actions; the agent moves the digest
   in the `FROM` line of `homeserver/Dockerfile`, with its changelog line and a VM run. `ghcr.io` gives an image
   no publication date, so the agent reads its `org.opencontainers.image.created` and takes nothing younger
