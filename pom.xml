@@ -36,7 +36,7 @@
         <archunit.version>1.4.2</archunit.version>
         <jackson.version>2.22.3</jackson.version>
         <!-- The limits line and its four time factors, read the same way by every Porelo program. -->
-        <porelo-wire.version>0.5.1-SNAPSHOT</porelo-wire.version>
+        <porelo-wire.version>0.5.2-SNAPSHOT</porelo-wire.version>
         <!-- The generated records of contract Transport and the Json that writes them. -->
         <porelo-contracts.version>0.1.0-SNAPSHOT</porelo-contracts.version>
         <porelo-forge-http.version>0.1.0-SNAPSHOT</porelo-forge-http.version>
