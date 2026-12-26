@@ -41,6 +41,19 @@ art_curl() {
     return "$art_status"
 }
 
+# art_target FILE CHANNEL: where a package is published, the same for the look before an upload and the upload.
+art_target() {
+    case "$1" in
+        *.deb)
+            art_name=$(dpkg-deb -f "$1" Package) || return 1
+            [ -n "$art_name" ] || { echo "::error::$1 names no package" >&2; return 1; }
+            echo "porelo-dist-deb/pool/main/p/$art_name/"
+            ;;
+        *.rpm) echo "porelo-dist-rpm/$2/" ;;
+        *) echo "::error::$1 is neither a .deb nor a .rpm" >&2; return 1 ;;
+    esac
+}
+
 # art_put FILE TARGET [PROPERTIES]: uploads FILE to TARGET, a path in a repository; a TARGET ending in '/' takes
 # the file's own name, as 'jf rt upload --flat=true' did. PROPERTIES are 'key=value' joined by ';', set with the
 # upload - a Debian package needs deb.distribution, deb.component and deb.architecture, or it is stored and never

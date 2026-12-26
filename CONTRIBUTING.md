@@ -32,3 +32,10 @@ the class path Surefire would name, and those children run unmutated code:
 
 `-Dpit.classes=<classes>` limits it to a change's own classes. The report lands in `target/pit-reports/`. The
 integration tests do not run under it, so what only they reach counts as not covered.
+
+## Finishing a release whose upload broke off
+
+A release's packages are uploaded one after the other. When that breaks off, *Re-run failed jobs* of the same run on
+GitHub uploads what is missing, with the packages that run built, as long as GitHub still offers it. Once a package is
+published, *Re-run all jobs*, which builds them anew, is refused, since a published package is never replaced by
+another; so is a version whose packages are all published.

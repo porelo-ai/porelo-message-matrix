@@ -440,7 +440,7 @@ jobs:
             || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
         runs-on: ubuntu-24.04
         # Its steps' own limits.
-        timeout-minutes: 120
+        timeout-minutes: 150
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -486,16 +486,41 @@ jobs:
                   JAVA_HOME="$JAVA_HOME_25_X64" ./mvnw -B -ntp -q -U -s settings.xml -Pci-tools dependency:build-classpath \
                       -Dmdep.outputFile="$RUNNER_TEMP/ci-tools.classpath"
 
-            # A release is uploaded once: a version already in the releases index is refused, never replaced. Asked before
-            # the first upload, and without the token, which reading the indexes does not need.
-            - name: This release is not published yet
-              if: needs.build.outputs.channel == 'releases'
-              timeout-minutes: 30
+            # A release is uploaded once, and one whose upload broke off is finished with the packages of its first run: what
+            # is published already is left as it is, and never replaced by other bytes. Asked before the first upload, and
+            # without the token, which reading needs none of.
+            - name: What is left to upload
+              timeout-minutes: 80
               env:
                   JF_URL: ${{ vars.JF_URL }}
+                  CHANNEL: ${{ needs.build.outputs.channel }}
               run: |
-                  "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
-                      org.fuin.porelo.release.Main artifactory unreleased target/packages/*/*.deb
+                  set -euo pipefail
+                  . .github/scripts/artifactory.sh
+                  artifactory() {
+                      "$JAVA_HOME_25_X64/bin/java" -cp "$(cat "$RUNNER_TEMP/ci-tools.classpath")" \
+                          org.fuin.porelo.release.Main artifactory "$@"
+                  }
+                  printf '%s\n' target/packages/*/*.deb target/packages/*/rpm/*/RPMS/*/*.rpm > "$RUNNER_TEMP/all"
+                  if [ "$CHANNEL" = releases ]; then
+                      asked=()
+                      while IFS= read -r p; do
+                          target=$(art_target "$p" "$CHANNEL")
+                          asked+=("$p" "$target")
+                      done < "$RUNNER_TEMP/all"
+                      artifactory left "${asked[@]}" > "$RUNNER_TEMP/left"
+                      # Nothing is stored yet, so no index may name the version either.
+                      same=0
+                      cmp -s "$RUNNER_TEMP/all" "$RUNNER_TEMP/left" || same=$?
+                      case $same in
+                          0) artifactory unreleased target/packages/*/*.deb ;;
+                          1) ;;
+                          *) echo "::error::the lists of the packages cannot be compared"; exit 1 ;;
+                      esac
+                  else
+                      cp "$RUNNER_TEMP/all" "$RUNNER_TEMP/left"
+                  fi
+                  cat "$RUNNER_TEMP/left"
 
             # The properties are what put a .deb into the suite's index: without them it is stored, never
             # listed, and nothing says so.
@@ -511,13 +536,17 @@ jobs:
                   set -euo pipefail
                   . .github/scripts/artifactory.sh
                   art_login
-                  for p in target/packages/*/*.deb; do
-                      name=$(dpkg-deb -f "$p" Package); arch=$(dpkg-deb -f "$p" Architecture)
-                      art_put "$p" "porelo-dist-deb/pool/main/p/$name/" \
-                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
-                  done
-                  for p in target/packages/*/rpm/*/RPMS/*/*.rpm; do
-                      art_put "$p" "porelo-dist-rpm/${CHANNEL}/"
+                  mapfile -t left < "$RUNNER_TEMP/left"
+                  for p in "${left[@]}"; do
+                      target=$(art_target "$p" "$CHANNEL")
+                      properties=
+                      case $p in
+                          *.deb)
+                              arch=$(dpkg-deb -f "$p" Architecture)
+                              properties="deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
+                              ;;
+                      esac
+                      art_put "$p" "$target" "$properties"
                   done
 
             # Artifactory indexes after the upload, by itself and without a word when it fails, so the index is
