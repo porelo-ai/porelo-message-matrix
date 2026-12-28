@@ -202,10 +202,7 @@ final class PollService {
         final Path inbound = context.request().inbound();
         final Path stateDir = context.stateDir();
         final Path state = context.state();
-        Ask ask =
-                Ask.of(MatrixRoutes.SYNC)
-                        .with("timeout", Long.toString(timeoutMillis))
-                        .with("filter", FILTER);
+        Ask ask = Ask.of(MatrixRoutes.SYNC).heldFor(timeoutMillis).with("filter", FILTER);
         if (since != null) {
             ask = ask.with("since", since);
         }

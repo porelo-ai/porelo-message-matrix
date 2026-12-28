@@ -39,6 +39,7 @@ class GateTest {
     private int forwardStatus = 200;
     private String lastAnswer = "";
     private @Nullable Failure unreachable;
+    private GateService.@Nullable BrokenOff brokenOff;
 
     @BeforeEach
     void prepare() throws Exception {
@@ -100,6 +101,9 @@ class GateTest {
                                     final GateRequest request, final OutputStream out)
                                     throws java.io.IOException {
                                 calls.add(request.path());
+                                if (brokenOff != null) {
+                                    throw brokenOff;
+                                }
                                 new GateResponse(
                                                 forwardStatus, MatrixClient.JSON.createObjectNode())
                                         .write(out, false);
@@ -710,5 +714,23 @@ class GateTest {
                 .as("what the client reads")
                 .contains("M_UNKNOWN")
                 .doesNotContain("reachable", "token");
+    }
+
+    /** Harm guarded: the gate's own answer is appended to the half the client already has. */
+    @Test
+    void anAnswerThatBrokeOffGetsNothingAppendedAndStandsInTheLog() throws Exception {
+        brokenOff =
+                new GateService.BrokenOff(200, new java.io.IOException("socket request timed out"));
+        final var out = new ByteArrayOutputStream();
+        gate.serve(
+                new ByteArrayInputStream(
+                        wire("GET", "/_matrix/client/versions", "", "", "localhost", "")
+                                .getBytes(StandardCharsets.UTF_8)),
+                out);
+        assertThat(out.size()).as("what the gate wrote itself").isZero();
+        assertThat(log.toString(StandardCharsets.UTF_8))
+                .isEqualTo(
+                        "alice GET /_matrix/client/versions 200 the answer broke off: socket request"
+                                + " timed out\n");
     }
 }

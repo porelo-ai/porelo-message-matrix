@@ -163,9 +163,7 @@ final class RoomService {
         rooms.putObject("state").putArray("types");
         rooms.putObject("ephemeral").putArray("types");
         final Ask ask =
-                Ask.of(MatrixRoutes.SYNC)
-                        .with("timeout", String.valueOf(timeout))
-                        .with("filter", filter.toString());
+                Ask.of(MatrixRoutes.SYNC).heldFor(timeout).with("filter", filter.toString());
         final JsonNode answer = client.get(since == null ? ask : ask.with("since", since));
         final String next = answer.path("next_batch").asText("");
         if (!next.matches("[\\x21-\\x7e]{1,4096}")) {

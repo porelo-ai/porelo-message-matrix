@@ -278,6 +278,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A read that fails on a lost connection or a 5xx is tried again, up to 4 tries within the time limit of one request,
+  and each failed try that another follows is one line on stderr; a `poll` writes them only when it fails. A 429 ends
+  the verb at once with 75 and the wait. Before, one moment's failure of the homeserver ended the verb.
+- The gate's password login and the requests it passes on have time limits. Before, a homeserver that accepted a
+  connection and said nothing held them for good, and an answer that broke off was followed by the gate's own 502.
 - A refusal of the homeserver is told whole, on stderr and in the gate's log: its status, `errcode`, `error` and the
   wait it asks for, with every token and password of the request replaced by `***`. Before, some failures named the
   status alone, `room` named only the exit code, and a wait was never told. A gate that answers 502 says why in its log,

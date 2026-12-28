@@ -162,7 +162,10 @@ class ObservedRequestsTest {
     @Test
     void aFailureOnTheSocketIsToldByAFixedWord() throws Exception {
         final Path gone = dir.resolve("gone.sock");
-        assertThatThrownBy(() -> client("unix:" + gone, "t").get(Ask.of(MatrixRoutes.WHOAMI)))
+        assertThatThrownBy(
+                        () ->
+                                client("unix:" + gone, "t")
+                                        .rawExchange(Ask.of(MatrixRoutes.WHOAMI), null))
                 .isInstanceOf(Failure.class);
         try (FakeSocketHomeserver ignored =
                 new FakeSocketHomeserver(

@@ -73,6 +73,10 @@ four are 1.0. A line that breaks its grammar is 64 with `--limits: <what is wron
   - The admin room's answer: 20 s.
   - The vault's credential for `room`: 10 s, 1 s to read it.
   - The gate's request: 2 minutes; its login token: 120 s.
+  - The gate's own connection to the homeserver: 10 s to connect; 60 s for a whole password login; for a request it
+    passes on, 60 s until the answer starts, longer by the `timeout` a sync asks for (at most 5 minutes), and 60 s
+    between two parts of it. An answer that stops there ends with the connection, and nothing is appended.
+  - The wait before a request is tried again: 1 s, growing to at most 60 s.
   - A backup waiting for the other runs' locks: 180 s; `clear` waiting for the relay's poll: 45 s.
   - One probe of a starting homeserver: 2 s.
   - A request's limit, a backup's wait for the locks and `clear`'s wait for the poll never drop below 45 s,
@@ -82,10 +86,20 @@ four are 1.0. A line that breaks its grammar is 64 with `--limits: <what is wron
   why a start or a run failed (4 s, 3 s).
 - **`polling`**: how often the admin room (250 ms), a lock (250 ms, 100 ms), a backup (100 ms) and a starting
   homeserver (200 ms) are looked at again.
-- **`retries`**: the rounds of `expel` (5).
+- **`retries`**: the rounds of `expel` (5) and the tries of a request (4).
 
 The held sync itself (`poll --wait`, at most 30 s, and `room wait`'s 30 s) follows no factor, nor does the unit's
 `TimeoutStartSec`, which a systemd drop-in sets.
+
+### Requests tried again
+
+- **A read is tried again** when the connection is lost or the homeserver answers 5xx, up to 4 tries, after the wait it
+  asks for at least. All tries and waits of one request keep the 60 s of a single one.
+- **Never tried again:** a request that ran into its time limit, one answered 429 - the verb ends with 75 at once and
+  names the wait -, a sync the homeserver holds open, a write, and a person's request that the gate passes on.
+- **Each failed try that another follows is one line on stderr**: method, path without its query, number, duration, what
+  the homeserver said or why the connection failed, and the wait. The last failure is the verb's own error. `poll`
+  writes these lines only when it fails, since Porelo takes any line of a `poll` for something to report.
 
 ### Telemetry
 

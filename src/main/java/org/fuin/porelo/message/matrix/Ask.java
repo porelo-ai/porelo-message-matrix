@@ -17,7 +17,14 @@ final class Ask {
 
     private final String query;
 
-    private Ask(final Route route, final List<String> arguments, final String query) {
+    private final boolean held;
+
+    private Ask(
+            final Route route,
+            final List<String> arguments,
+            final String query,
+            final boolean held) {
+        this.held = held;
         this.route = route;
         this.arguments = arguments;
         this.query = query;
@@ -25,7 +32,7 @@ final class Ask {
 
     /** With the path's arguments in the template's order, each as it is and not yet encoded. */
     static Ask of(final Route route, final String... arguments) {
-        return new Ask(route, List.of(arguments), "");
+        return new Ask(route, List.of(arguments), "", false);
     }
 
     /** This request with one more value in its query, not yet encoded. */
@@ -33,11 +40,26 @@ final class Ask {
         return new Ask(
                 route,
                 arguments,
-                query + (query.isEmpty() ? "?" : "&") + name + "=" + segment(value));
+                query + (query.isEmpty() ? "?" : "&") + name + "=" + segment(value),
+                held);
     }
 
     Route route() {
         return route;
+    }
+
+    /**
+     * Whether asking it a second time is as good as once: a read, unless the homeserver is to hold
+     * its answer back, whose caller asks again by itself.
+     */
+    boolean repeatable() {
+        return route.method().equals("GET") && !held;
+    }
+
+    /** This sync, its answer held back by the homeserver for up to {@code millis}. */
+    Ask heldFor(final long millis) {
+        final Ask asked = with("timeout", String.valueOf(millis));
+        return new Ask(route, arguments, asked.query, millis > 0);
     }
 
     /**

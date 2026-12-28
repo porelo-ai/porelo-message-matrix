@@ -7,10 +7,13 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import org.fuin.porelo.forge.http.Retry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,7 +33,25 @@ final class FakeHomeserver implements AutoCloseable {
 
     private final List<Request> requests = new ArrayList<>();
 
+    /** The waits between the tries of a read, which pass at once here so that no test waits. */
+    private final List<Duration> waits = Collections.synchronizedList(new ArrayList<>());
+
     FakeHomeserver() throws IOException {
+        FailedTries.pausing(
+                new Retry.Pause() {
+                    private volatile long passed;
+
+                    @Override
+                    public void sleep(final Duration wait) {
+                        waits.add(wait);
+                        passed += wait.toNanos();
+                    }
+
+                    @Override
+                    public long nanoTime() {
+                        return System.nanoTime() + passed;
+                    }
+                });
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", this::handle);
         server.start();
@@ -60,6 +81,16 @@ final class FakeHomeserver implements AutoCloseable {
     synchronized FakeHomeserver redirect(final int status, final String location) {
         answers.add(new Answer(status, "", location, null));
         return this;
+    }
+
+    /** A connection that ends before any answer. */
+    synchronized FakeHomeserver drop() {
+        answers.add(new Answer(0, "", null, null));
+        return this;
+    }
+
+    List<Duration> waits() {
+        return List.copyOf(waits);
     }
 
     synchronized List<Request> requests() {
@@ -92,6 +123,10 @@ final class FakeHomeserver implements AutoCloseable {
                                     null)
                             : answers.poll();
         }
+        if (answer.status() == 0) {
+            exchange.close();
+            return;
+        }
         final byte[] bytes = answer.body().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
         if (answer.location() != null) {
@@ -109,5 +144,7 @@ final class FakeHomeserver implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        FailedTries.pausing(Thread::sleep);
+        FailedTries.use(line -> {});
     }
 }

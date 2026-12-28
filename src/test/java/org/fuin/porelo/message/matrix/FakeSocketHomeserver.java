@@ -12,6 +12,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -30,6 +31,13 @@ final class FakeSocketHomeserver implements AutoCloseable {
     }
 
     FakeSocketHomeserver(final Path path, final String response, final boolean keepOpen)
+            throws IOException {
+        this(path, response, keepOpen, Duration.ZERO);
+    }
+
+    /** One that answers only {@code after} it has read the request. */
+    FakeSocketHomeserver(
+            final Path path, final String response, final boolean keepOpen, final Duration after)
             throws IOException {
         this.path = path;
         server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
@@ -71,6 +79,7 @@ final class FakeSocketHomeserver implements AutoCloseable {
                                             }
                                         }
                                         final byte[] body = in.readNBytes(length);
+                                        Thread.sleep(after);
                                         Channels.newOutputStream(socket)
                                                 .write(response.getBytes(StandardCharsets.UTF_8));
                                         request.complete(

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.HttpObserver;
+import org.fuin.porelo.forge.http.Retry;
 import org.fuin.porelo.forge.http.Route;
 import org.fuin.porelo.forge.http.Sent;
 import org.jspecify.annotations.Nullable;
@@ -37,6 +38,15 @@ final class MatrixClient {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
+
+    private static final int TRIES = 4;
+
+    private static final Duration FIRST_WAIT = Duration.ofSeconds(1);
+
+    private static final Duration LONGEST_WAIT = Duration.ofSeconds(60);
+
+    /** What is left for the last try of a request whose time is all but over. */
+    private static final Duration SHORTEST = Duration.ofMillis(1);
 
     private final Config config;
 
@@ -96,7 +106,7 @@ final class MatrixClient {
             this.wire =
                     new SocketWire(
                             Path.of(config.homeserver().getPath()),
-                            Limits.services(CONNECT_TIMEOUT),
+                            connectTimeout(),
                             socketOwner,
                             observer);
             return;
@@ -106,7 +116,7 @@ final class MatrixClient {
                 HttpClient.newBuilder()
                         // The gate refuses the upgrade to HTTP/2 that is offered otherwise.
                         .version(HttpClient.Version.HTTP_1_1)
-                        .connectTimeout(Limits.services(CONNECT_TIMEOUT))
+                        .connectTimeout(connectTimeout())
                         .followRedirects(HttpClient.Redirect.NEVER);
         final Http http = new Http(builder.build(), observer);
         this.wire =
@@ -193,7 +203,7 @@ final class MatrixClient {
      * failure.
      */
     Answer exchange(final Ask ask, @Nullable final JsonNode body) throws Failure {
-        final Wire.Reply response = rawExchange(ask, body);
+        final Wire.Reply response = tried(ask, body);
         JsonNode node;
         try {
             node = JSON.readTree(response.body());
@@ -222,9 +232,113 @@ final class MatrixClient {
         return secrets;
     }
 
-    /** An internal gate call whose refusal must retain the homeserver's complete HTTP answer. */
+    /**
+     * An internal gate call whose refusal must retain the homeserver's complete HTTP answer. Sent
+     * once: a person's client asks again by itself.
+     */
     Wire.Reply rawExchange(final Ask ask, final @Nullable JsonNode body) throws Failure {
         return send(ask.route(), request(ask, body), body);
+    }
+
+    /**
+     * Asks again what may be asked twice when the connection was lost or the homeserver failed, all
+     * tries and waits within the time of one request. The last answer or failure is the caller's,
+     * whatever it is.
+     */
+    private Wire.Reply tried(final Ask ask, final @Nullable JsonNode body) throws Failure {
+        if (!ask.repeatable()) {
+            return rawExchange(ask, body);
+        }
+        final Duration whole = requestTimeout();
+        final Retry.Pause pause = FailedTries.pause();
+        final long started = pause.nanoTime();
+        final long[] tryStarted = new long[1];
+        try {
+            return new Retry(
+                            Limits.tries(TRIES),
+                            Limits.services(FIRST_WAIT),
+                            Limits.services(LONGEST_WAIT))
+                    .pausing(pause)
+                    .telling(failed -> tell(ask, failed, pause.nanoTime() - tryStarted[0]))
+                    .call(
+                            whole,
+                            MatrixClient::again,
+                            () -> {
+                                tryStarted[0] = pause.nanoTime();
+                                final Duration left = whole.minusNanos(tryStarted[0] - started);
+                                final Wire.Reply reply =
+                                        send(
+                                                ask.route(),
+                                                request(ask, body)
+                                                        .timeout(
+                                                                left.compareTo(SHORTEST) < 0
+                                                                        ? SHORTEST
+                                                                        : left),
+                                                body);
+                                if (reply.statusCode() >= 500) {
+                                    throw new Failed(reply, refusal(reply, body));
+                                }
+                                return reply;
+                            });
+        } catch (final Failed failed) {
+            return failed.reply;
+        }
+    }
+
+    /** The homeserver's own failure, which another try may get past. */
+    private static final class Failed extends Failure {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient Wire.Reply reply;
+
+        Failed(final Wire.Reply reply, final String refusal) {
+            super(Exit.TEMPORARY, refusal);
+            this.reply = reply;
+        }
+    }
+
+    /** A request that ran into its time limit is not asked again, nor is a foreign listener. */
+    static Retry.Again again(final Exception failure) {
+        if (failure instanceof Failed failed) {
+            final Duration wait = failed.reply.retryAfter();
+            return wait == null ? Retry.Again.YES : Retry.Again.after(wait);
+        }
+        return failure.getCause() instanceof IOException cause
+                        && !(cause instanceof HttpTimeoutException)
+                        && !(cause instanceof SocketWire.ForeignListener)
+                ? Retry.Again.YES
+                : Retry.Again.NO;
+    }
+
+    private void tell(final Ask ask, final Retry.FailedTry failed, final long nanos) {
+        final Throwable cause = failed.failure().getCause();
+        FailedTries.tell(
+                ask.route().method()
+                        + " "
+                        + Refusal.clean(path(ask), List.of(config.accessToken()))
+                        + " failed at try "
+                        + failed.attempt()
+                        + " after "
+                        + Duration.ofNanos(nanos).toMillis()
+                        + " ms: "
+                        + (cause == null
+                                ? String.valueOf(failed.failure().getMessage())
+                                : Refusal.clean(cause(cause), List.of(config.accessToken())))
+                        + "; tried again in "
+                        + failed.delay().toMillis()
+                        + " ms");
+    }
+
+    /** The path without its query, which may hold what no log should. */
+    private static String path(final Ask ask) {
+        try {
+            final String address = ask.address();
+            final int query = address.indexOf('?');
+            return query < 0 ? address : address.substring(0, query);
+        } catch (final Ask.Refused ex) {
+            return ask.route().template();
+        }
     }
 
     private HttpRequest.Builder request(final Ask ask, final @Nullable JsonNode body)
@@ -282,6 +396,10 @@ final class MatrixClient {
      */
     static Duration requestTimeout() {
         return PollService.outlastingASync(Limits.services(REQUEST_TIMEOUT));
+    }
+
+    static Duration connectTimeout() {
+        return Limits.services(CONNECT_TIMEOUT);
     }
 
     private HttpRequest.Builder request(final Ask ask) throws Failure {
@@ -359,7 +477,7 @@ final class MatrixClient {
         }
         final HttpRequest.Builder builder = body == null ? request(ask).GET() : request(ask, body);
         final HttpRequest request = builder.build();
-        final Wire.Reply response = send(ask.route(), builder, body);
+        final Wire.Reply response = tried(ask, body);
         final int status = response.statusCode();
         if (status >= 200 && status < 300) {
             return parse(response.body(), request);

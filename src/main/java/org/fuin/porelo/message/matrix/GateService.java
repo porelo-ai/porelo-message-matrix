@@ -125,6 +125,22 @@ final class GateService {
     /** The status of an answer passed on, and a refusal's errcode where it names one. */
     record Passed(int status, String errcode) {}
 
+    /** An answer that ended while it was passed on: the client has read a part of it already. */
+    static final class BrokenOff extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        private final int status;
+
+        BrokenOff(final int status, final IOException cause) {
+            super("the answer broke off: " + cause.getMessage(), cause);
+            this.status = status;
+        }
+
+        int status() {
+            return status;
+        }
+    }
+
     private final String login;
     private final Path home;
     private final Path group;

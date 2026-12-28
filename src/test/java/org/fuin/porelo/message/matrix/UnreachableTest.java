@@ -32,7 +32,7 @@ class UnreachableTest {
                         Config.HOMESERVER,
                         homeserver,
                         Config.ACCESS_TOKEN,
-                        "t",
+                        "syt_token",
                         "XDG_STATE_HOME",
                         System.getProperty("java.io.tmpdir")),
                 new PrintStream(OutputStream.nullOutputStream()),

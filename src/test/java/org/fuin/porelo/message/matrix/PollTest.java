@@ -178,4 +178,33 @@ class PollTest {
                 .contains("from @eve:matrix.test in !room:matrix.test")
                 .hasLineCount(1);
     }
+
+    /** Harm guarded: Porelo reports a poll that went well as failed, for a line on its stderr. */
+    @Test
+    void aPollThatSucceedsInTheEndSaysNothingOfItsFailedTries() {
+        homeserver
+                .answer(503, "{}")
+                .drop()
+                .answer(200, WHOAMI)
+                .answer(200, JOINED)
+                .answer(200, "{\"next_batch\":\"s1\"}");
+
+        assertThat(poll()).as(stderr()).isEqualTo(Exit.OK);
+        assertThat(homeserver.requests()).as("the first read was tried again").hasSize(5);
+        assertThat(stderr()).isEmpty();
+    }
+
+    /** Harm guarded: a poll that fails for good hides that it was failing before. */
+    @Test
+    void aPollThatFailsAtLastTellsItsFailedTries() {
+        assertThat(poll()).isEqualTo(Exit.TEMPORARY);
+        assertThat(homeserver.requests()).hasSize(4);
+        assertThat(stderr().lines().toList())
+                .as("three failed tries, then the poll's own failure")
+                .hasSize(4)
+                .first()
+                .asString()
+                .contains("whoami failed at try 1 after ", "500 M_UNKNOWN: nothing queued");
+        assertThat(stderr()).doesNotContain(TOKEN);
+    }
 }

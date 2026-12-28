@@ -5,16 +5,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.StandardProtocolFamily;
-import java.net.UnixDomainSocketAddress;
-import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SelectionKey;
-import java.nio.channels.Selector;
-import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
@@ -25,7 +19,6 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
-import jdk.net.ExtendedSocketOptions;
 import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.forge.http.Observed;
@@ -109,46 +102,14 @@ final class SocketWire implements Wire {
 
     private Reply exchange(final HttpRequest request, final Observed observed)
             throws IOException, InterruptedException {
-        final long deadline = System.nanoTime() + request.timeout().orElseThrow().toNanos();
         final byte[] body = body(request);
-        try (SocketChannel socket = SocketChannel.open(StandardProtocolFamily.UNIX);
-                Selector selector = Selector.open()) {
-            socket.configureBlocking(false);
-            final SelectionKey key = socket.register(selector, SelectionKey.OP_CONNECT);
-            connect(socket, key, deadline, observed);
-            if (owner != null
-                    && !socket.getOption(ExtendedSocketOptions.SO_PEERCRED).user().equals(owner)) {
+        try (TimedSocket socket = connect(request.timeout().orElseThrow(), observed)) {
+            if (owner != null && !socket.peer().equals(owner)) {
                 throw new ForeignListener("Unix listener is not owned by " + owner.getName());
             }
-            write(socket, key, ByteBuffer.wrap(head(request, body.length)), deadline);
-            write(socket, key, ByteBuffer.wrap(body), deadline);
-            final InputStream in =
-                    new BufferedInputStream(
-                            new InputStream() {
-                                @Override
-                                public int read() throws IOException {
-                                    final byte[] one = new byte[1];
-                                    return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
-                                }
-
-                                @Override
-                                public int read(
-                                        final byte[] bytes, final int offset, final int length)
-                                        throws IOException {
-                                    if (length == 0) {
-                                        return 0;
-                                    }
-                                    final ByteBuffer buffer =
-                                            ByteBuffer.wrap(bytes, offset, length);
-                                    int count;
-                                    checkDeadline(deadline);
-                                    while ((count = socket.read(buffer)) == 0) {
-                                        await(key, SelectionKey.OP_READ, deadline);
-                                    }
-                                    return count;
-                                }
-                            });
-            final Reply reply = read(in, request.method());
+            socket.write(head(request, body.length));
+            socket.write(body);
+            final Reply reply = read(new BufferedInputStream(socket.input()), request.method());
             observed.answered(reply.statusCode(), NO_HEADERS);
             observed.sent(body.length);
             observed.ended(reply.body().length);
@@ -161,69 +122,14 @@ final class SocketWire implements Wire {
     /**
      * Told as a connection's failure here, since the JDK's types do not tell it from a later one.
      */
-    private void connect(
-            final SocketChannel socket,
-            final SelectionKey key,
-            final long deadline,
-            final Observed observed)
-            throws IOException {
+    private TimedSocket connect(final Duration whole, final Observed observed) throws IOException {
         try {
-            if (!socket.connect(UnixDomainSocketAddress.of(path))) {
-                final long connectDeadline =
-                        connectTimeout.toNanos() < deadline - System.nanoTime()
-                                ? System.nanoTime() + connectTimeout.toNanos()
-                                : deadline;
-                while (!socket.finishConnect()) {
-                    await(key, SelectionKey.OP_CONNECT, connectDeadline);
-                }
-            }
+            return TimedSocket.open(path, connectTimeout, whole);
         } catch (final java.nio.channels.ClosedByInterruptException ex) {
             throw ex;
         } catch (final IOException ex) {
             observed.failed("connect");
             throw ex;
-        }
-    }
-
-    private static void checkDeadline(final long deadline) throws HttpTimeoutException {
-        if (deadline - System.nanoTime() <= 0) {
-            throw new HttpTimeoutException("socket request timed out");
-        }
-    }
-
-    private static void await(final SelectionKey key, final int operation, final long deadline)
-            throws IOException {
-        key.interestOps(operation);
-        final Selector selector = key.selector();
-        while (true) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new java.nio.channels.ClosedByInterruptException();
-            }
-            final long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) {
-                if (operation == SelectionKey.OP_CONNECT) {
-                    throw new HttpConnectTimeoutException("socket connect timed out");
-                }
-                throw new HttpTimeoutException("socket request timed out");
-            }
-            if (selector.select(Math.max(1, Duration.ofNanos(remaining).toMillis())) > 0) {
-                selector.selectedKeys().clear();
-                return;
-            }
-        }
-    }
-
-    private static void write(
-            final SocketChannel socket,
-            final SelectionKey key,
-            final ByteBuffer bytes,
-            final long deadline)
-            throws IOException {
-        while (bytes.hasRemaining()) {
-            checkDeadline(deadline);
-            if (socket.write(bytes) == 0) {
-                await(key, SelectionKey.OP_WRITE, deadline);
-            }
         }
     }
 

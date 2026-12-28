@@ -172,6 +172,14 @@ final class Gate {
                         own.response().write(out, request.close() || status == 400, origin);
                     }
                 }
+            } catch (final GateService.BrokenOff ex) {
+                // Nothing more is written: it would read as the rest of the homeserver's answer.
+                refused(
+                        request.method(),
+                        request.path(),
+                        ex.status(),
+                        Refusal.clean(String.valueOf(ex.getMessage()), request.secrets()));
+                return;
             } catch (final Failure | IOException ex) {
                 GateResponse.error(502, "M_UNKNOWN").write(out, true, origin);
                 refused(

@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -154,6 +156,14 @@ public final class Main {
             final InputStream in,
             final PrintStream out,
             final PrintStream err) {
+        final String prefix = NAME + " " + verb + ": ";
+        // Porelo reports a poll that ends well with anything on stderr as a failure, so its lines
+        // wait for its end.
+        final List<String> failedTries = Collections.synchronizedList(new ArrayList<>());
+        FailedTries.use(
+                "poll".equals(verb)
+                        ? line -> failedTries.add(prefix + line)
+                        : line -> err.println(prefix + line));
         try {
             try (FeatureLock held = MatrixFeature.guard(verb, env)) {
                 MatrixFeature.before(verb, env);
@@ -196,6 +206,7 @@ public final class Main {
             }
             return Exit.OK;
         } catch (final Failure failure) {
+            failedTries.forEach(err::println);
             return reportFailure(verb, failure, err);
         }
     }

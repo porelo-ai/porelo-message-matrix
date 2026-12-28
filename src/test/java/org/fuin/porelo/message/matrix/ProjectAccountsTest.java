@@ -55,7 +55,9 @@ class ProjectAccountsTest {
     void aKeptTokenTheHomeserverDoesNotCallUnknownKeepsEverySession(
             final int status, final String errcode, final int exit) throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(status, "{\"errcode\":\"" + errcode + "\"}");
+            for (int tries = status >= 500 ? 4 : 1; tries > 0; tries--) {
+                homeserver.answer(status, "{\"errcode\":\"" + errcode + "\"}");
+            }
             queueTakingBack(homeserver);
 
             final Failure refused =
@@ -63,7 +65,7 @@ class ProjectAccountsTest {
 
             assertThat(paths(homeserver))
                     .as("nothing is signed in or out")
-                    .containsExactly("/_matrix/client/v3/account/whoami");
+                    .containsOnly("/_matrix/client/v3/account/whoami");
             assertThat(refused.exitCode()).as("how the verb ends").isEqualTo(exit);
             assertThat(refused)
                     .as("the homeserver's answer")
@@ -109,8 +111,10 @@ class ProjectAccountsTest {
     @Test
     void aRefusalOfTheKeptTokenNeverShowsIt() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(
-                    503, "{\"errcode\":\"M_UNKNOWN\",\"error\":\"busy with syt_kept\"}", 4);
+            for (int tries = 0; tries < 4; tries++) {
+                homeserver.answer(
+                        503, "{\"errcode\":\"M_UNKNOWN\",\"error\":\"busy with syt_kept\"}", 4);
+            }
             assertThatThrownBy(() -> derivedWithKeptToken(homeserver))
                     .hasMessageContaining("503 M_UNKNOWN: busy with ***, to wait 4 s");
         }

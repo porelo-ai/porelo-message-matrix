@@ -8,6 +8,7 @@ Settled reasoning, accepted risks included: what was decided, why, and what woul
 | [A person's own machine holds their Matrix port in the system manager](#a-persons-own-machine-holds-their-matrix-port-in-the-system-manager) | A system socket holds the port on both loopback addresses from boot and carries each connection to the gate as the person; every local process reaches it. |
 | [The homeserver holds its feature while it keeps rooms, and lets go only at a counted zero](#the-homeserver-holds-its-feature-while-it-keeps-rooms-and-lets-go-only-at-a-counted-zero) | A holder of the homeserver's account holds `matrix` from its start until it counts no room; room-making verbs have it hold first. |
 | [A verb is traced, the gate is not](#a-verb-is-traced-the-gate-is-not) | A verb and its requests are spans that hold routes and numbers alone; the gate, its preparation, `hold` and `room wait` record nothing. |
+| [A failed request is tried again only where that is safe, and without a breaker](#a-failed-request-is-tried-again-only-where-that-is-safe-and-without-a-breaker) | Reads are tried up to 4 times within the time of one request; a rate limit goes to the caller at once. |
 | [No open port beside the gate](#no-open-port-beside-the-gate) | A gate configured with the homeserver's loopback port open is refused until `gate --prepare` closes it; rooms, accounts and the administrator's token stay. |
 | [A backup drains what came before it](#a-backup-drains-what-came-before-it) | `backup` signals twice under its locks and copies the second snapshot, covering one earlier backup that died, not two. |
 | [The homeserver is Tuwunel](#the-homeserver-is-tuwunel) | Built and tested against Tuwunel, pinned by digest; Conduit is the measured alternative. |
@@ -492,3 +493,19 @@ restore would send hundreds of failed requests that say nothing.
 
 **What would change the answer:** telemetry only the person themselves can read, or a wait of `room` that ends by
 itself.
+
+## A failed request is tried again only where that is safe, and without a breaker
+
+**Decided:** a read that meets a lost connection or a 5xx is tried again, up to 4 tries with a growing wait, all within
+the time limit of one request. A write is sent once. A 429 is never tried again: the verb ends with 75 and names the
+wait. The gate passes a person's request on once. There is no circuit breaker.
+
+**Why:** a homeserver that is starting or restarting fails for a moment, and a verb that ends there leaves its caller to
+repeat everything the verb had done. A read changes nothing, so asking twice is as good as once; a write whose answer is
+lost may have taken effect. One limit for all tries keeps every caller's own limit true. Porelo calls again after a 75,
+so waiting out a rate limit inside the verb would hold it for nothing. A verb ends at its first lasting failure, so a
+breaker, which protects a program that keeps asking, would have nothing to do. A person's Matrix client tries again by
+itself, and the gate doing so too would multiply its requests.
+
+**What would change the answer:** a verb that runs without end and asks on its own, or a homeserver that answers 5xx to
+what it refuses for good.
