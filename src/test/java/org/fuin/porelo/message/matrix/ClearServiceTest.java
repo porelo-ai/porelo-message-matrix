@@ -154,4 +154,21 @@ class ClearServiceTest {
                 .contains("the project's conversations")
                 .contains("Porelo passed no secrets from setup, so none were made");
     }
+
+    /** Harm guarded: a host whose first setup broke off can never give the project back. */
+    @Test
+    void clearAfterASetupThatNeverLearnedItsAccountEnds() throws Exception {
+        final Map<String, String> env = loginAccount();
+        env.remove(Config.ADMIN_TOKEN);
+        org.assertj.core.api.Assertions.assertThat(
+                        out(
+                                gate("http://127.0.0.1:1"),
+                                env,
+                                "clear",
+                                "--project",
+                                "demo",
+                                "--login",
+                                "hosta"))
+                .contains("setup ended before the login's account was known");
+    }
 }

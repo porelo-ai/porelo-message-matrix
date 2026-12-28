@@ -199,4 +199,61 @@ class GatePreparationTest {
                 .as("no authenticated inherited connection")
                 .isEqualTo(78);
     }
+
+    private Map<String, String> gateMode() throws Exception {
+        final Map<String, String> env =
+                Map.of(
+                        "XDG_STATE_HOME", dir.resolve("state").toString(),
+                        "XDG_CONFIG_HOME", dir.resolve("config").toString(),
+                        "XDG_RUNTIME_DIR", dir.resolve("runtime").toString());
+        final Path conf = HomeserverConf.directory(env).resolve("homeserver.conf");
+        Files.createDirectories(conf.getParent());
+        Files.writeString(conf, "PORELO_MATRIX_PORT=18008\n");
+        assertThat(prepare(env)).isZero();
+        return env;
+    }
+
+    private final ByteArrayOutputStream said = new ByteArrayOutputStream();
+
+    private int prepare(final Map<String, String> env) {
+        said.reset();
+        return Main.run(
+                new String[] {"gate", "--prepare"},
+                env,
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(said));
+    }
+
+    /** Harm guarded: a busy homeserver has the host replace a token that is right. */
+    @Test
+    void aBusyHomeserverIsNoLostAdministratorToken() throws Exception {
+        final Map<String, String> env = gateMode();
+        GateFiles.write(GateFiles.directory(env).resolve("admin-token"), "kept", false);
+        try (FakeHomeserver homeserver = new FakeHomeserver();
+                SocketBridge socket =
+                        new SocketBridge(
+                                GateFiles.runtime(env).resolve("homeserver.sock"), homeserver)) {
+            homeserver.answer(200, "{}").answer(429, "{\"errcode\":\"M_LIMIT_EXCEEDED\"}", 2);
+            assertThat(prepare(env)).as(said.toString()).isEqualTo(Exit.TEMPORARY);
+            assertThat(said.toString()).contains("to wait 2 s").doesNotContain("restore");
+        }
+    }
+
+    /** Harm guarded: after a preparation cut off, nobody learns how to get a working gate. */
+    @Test
+    void anAdministratorWithoutATokenIsNotTakenOverAndBothWaysOutAreNamed() throws Exception {
+        final Map<String, String> env = gateMode();
+        try (FakeHomeserver homeserver = new FakeHomeserver();
+                SocketBridge socket =
+                        new SocketBridge(
+                                GateFiles.runtime(env).resolve("homeserver.sock"), homeserver)) {
+            homeserver.answer(200, "{}").answer(400, "{\"errcode\":\"M_USER_IN_USE\"}");
+            assertThat(prepare(env)).as(said.toString()).isEqualTo(Exit.CONFIG);
+            assertThat(said.toString())
+                    .contains("restore its original token", "begin with an empty homeserver");
+            assertThat(homeserver.requests())
+                    .as("nothing is registered or signed in")
+                    .allMatch(request -> request.method().equals("GET"));
+        }
+    }
 }

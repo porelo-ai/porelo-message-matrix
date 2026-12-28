@@ -1,5 +1,6 @@
 package org.fuin.porelo.message.matrix;
 
+import java.util.Set;
 import org.fuin.porelo.forge.http.Route;
 
 /**
@@ -80,6 +81,27 @@ final class MatrixRoutes {
     static final Route SET_USER = put("/_synapse/admin/v2/users/{userId}");
 
     private MatrixRoutes() {}
+
+    /**
+     * The writes whose second try changes nothing more: the same event under its transaction id, a
+     * value set to what it already is, or a membership that already holds. Any other write is sent
+     * once.
+     */
+    private static final Set<Route> REPEATABLE_WRITES =
+            Set.of(
+                    SEND,
+                    SET_STATE,
+                    SET_DISPLAY_NAME,
+                    SET_ACCOUNT_DATA,
+                    SET_USER,
+                    JOIN,
+                    LEAVE,
+                    RECEIPT);
+
+    /** Whether asking it a second time is as good as once. */
+    static boolean repeatable(final Route route) {
+        return route.method().equals("GET") || REPEATABLE_WRITES.contains(route);
+    }
 
     private static Route get(final String template) {
         return new Route(TARGET, "GET", template);

@@ -106,7 +106,13 @@ final class Accounts {
                         .put("username", localpart)
                         .put("password", password)
                         .put("inhibit_login", false);
-        final MatrixClient.Answer first = anybody.exchange(Ask.of(MatrixRoutes.REGISTER), request);
+        final long started = System.nanoTime();
+        final MatrixClient.Answer first;
+        try {
+            first = registering(anybody, localpart, request);
+        } catch (final Failure failure) {
+            return taken(anybody, localpart, password, failure, started);
+        }
         if (registrationToken.isEmpty() && first.status() == 200) {
             return session(first);
         }
@@ -135,11 +141,64 @@ final class Accounts {
         } else {
             auth.put("type", DUMMY_STAGE);
         }
-        final MatrixClient.Answer second = anybody.exchange(Ask.of(MatrixRoutes.REGISTER), request);
+        final long again = System.nanoTime();
+        final MatrixClient.Answer second;
+        try {
+            second = registering(anybody, localpart, request);
+        } catch (final Failure failure) {
+            return taken(anybody, localpart, password, failure, again);
+        }
         if (second.status() != 200) {
             throw refused("registering " + localpart, second);
         }
         return session(second);
+    }
+
+    private static MatrixClient.Answer registering(
+            final MatrixClient anybody, final String localpart, final ObjectNode request)
+            throws Failure {
+        final MatrixClient.Answer answer = anybody.exchange(Ask.of(MatrixRoutes.REGISTER), request);
+        if (answer.status() >= 500) {
+            throw new MatrixClient.ServerFailed(
+                    "registering " + localpart + " answered " + answer.refusal());
+        }
+        return answer;
+    }
+
+    /**
+     * The session of an account whose registration failed or was not answered, but made it: its
+     * password, which nobody else has, signs in. The one way to ask, so it is tried again like a
+     * read.
+     */
+    private static Session taken(
+            final MatrixClient anybody,
+            final String localpart,
+            final String password,
+            final Failure failure,
+            final long started)
+            throws Failure {
+        return anybody.found(
+                Ask.of(MatrixRoutes.REGISTER),
+                failure,
+                started,
+                () -> {
+                    final MatrixClient.Answer login =
+                            anybody.exchangeRepeated(
+                                    Ask.of(MatrixRoutes.LOGIN), loginRequest(localpart, password));
+                    if (login.status() == 200) {
+                        return session(login);
+                    }
+                    if (login.status() == 403) {
+                        if (failure instanceof MatrixClient.ServerFailed) {
+                            return null;
+                        }
+                        // Not answered at all, so it may still be made.
+                        throw new Failure(
+                                Exit.TEMPORARY,
+                                "the homeserver knows no such account yet: " + login.refusal());
+                    }
+                    throw refused("logging in as " + localpart, login);
+                });
     }
 
     private static boolean offers(final MatrixClient.Answer challenge, final String stage) {
@@ -166,17 +225,22 @@ final class Accounts {
 
     static Session login(final MatrixClient anybody, final String localpart, final String password)
             throws Failure {
+        final MatrixClient.Answer answer =
+                anybody.exchange(Ask.of(MatrixRoutes.LOGIN), loginRequest(localpart, password));
+        if (answer.status() != 200) {
+            throw refused("logging in as " + localpart, answer);
+        }
+        return session(answer);
+    }
+
+    private static ObjectNode loginRequest(final String localpart, final String password) {
         final ObjectNode request =
                 MatrixClient.JSON
                         .createObjectNode()
                         .put("type", "m.login.password")
                         .put("password", password);
         request.putObject("identifier").put("type", "m.id.user").put("user", localpart);
-        final MatrixClient.Answer answer = anybody.exchange(Ask.of(MatrixRoutes.LOGIN), request);
-        if (answer.status() != 200) {
-            throw refused("logging in as " + localpart, answer);
-        }
-        return session(answer);
+        return request;
     }
 
     /**
@@ -197,12 +261,20 @@ final class Accounts {
     }
 
     private static void logoutAll(final MatrixClient account) throws Failure {
-        account.post(Ask.of(MatrixRoutes.LOGOUT_ALL), MatrixClient.JSON.createObjectNode());
+        account.postOnce(
+                Ask.of(MatrixRoutes.LOGOUT_ALL),
+                MatrixClient.JSON.createObjectNode(),
+                () ->
+                        ProjectAccounts.unknownToken(
+                                        account.exchange(Ask.of(MatrixRoutes.WHOAMI), null))
+                                ? "ended"
+                                : null);
     }
 
     /**
-     * Logs in as {@code localpart} with {@code password}, leaves {@code room}, and logs out every
-     * session so earlier tokens are refused while the name can be used again.
+     * Ends every session of {@code localpart} but a new one, leaves {@code room} with it, and ends
+     * it too, so earlier tokens are refused while the name can be used again. In this order a run
+     * cut short leaves a member, which the next run finds, or a session whose token nobody keeps.
      */
     static void retire(
             final MatrixClient anybody,
@@ -210,7 +282,7 @@ final class Accounts {
             final String password,
             final String room)
             throws Failure {
-        final Session session = login(anybody, localpart, password);
+        final Session session = alone(anybody, localpart, password);
         final MatrixClient asAccount = anybody.as(session.accessToken());
         final MatrixClient.Answer leave =
                 asAccount.exchange(

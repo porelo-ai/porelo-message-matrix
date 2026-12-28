@@ -146,7 +146,9 @@ class ObservedRequestsTest {
                     .as("no answer")
                     .isInstanceOf(Failure.class);
 
-            assertThat(observer.requests()).as("the requests told").hasSize(7);
+            assertThat(observer.requests())
+                    .as("the requests told, the last one four times")
+                    .hasSize(10);
             assertThat(String.join("\n", observer.requests()))
                     .as("everything the observer was told")
                     .doesNotContain(planted);

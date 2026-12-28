@@ -94,9 +94,16 @@ The held sync itself (`poll --wait`, at most 30 s, and `room wait`'s 30 s) follo
 ### Requests tried again
 
 - **A read is tried again** when the connection is lost or the homeserver answers 5xx, up to 4 tries, after the wait it
-  asks for at least. All tries and waits of one request keep the 60 s of a single one.
+  asks for at least. All tries and waits of one request keep the 60 s of a single one. Over TCP, the JDK's own client
+  may ask once more within a try whose connection ended before any answer.
+- **So is a write whose second try changes nothing more**: an event, by its transaction id; a room's state, a display
+  name, account data and an account set to a value; joining and leaving a room; and a receipt.
+- **Any other write is sent once, and looked up** when its answer is lost or a 5xx: a room by its alias, taken only when
+  it is this gate's own; an account by signing in with its password; an invitation and a kick by the membership; the end
+  of all sessions by the token, which the homeserver must no longer know. What had taken effect is one line on stderr,
+  and the verb goes on. Signing in and logging out one session are sent once without a look-up.
 - **Never tried again:** a request that ran into its time limit, one answered 429 - the verb ends with 75 at once and
-  names the wait -, a sync the homeserver holds open, a write, and a person's request that the gate passes on.
+  names the wait -, a sync the homeserver holds open, and a person's request that the gate passes on.
 - **Each failed try that another follows is one line on stderr**: method, path without its query, number, duration, what
   the homeserver said or why the connection failed, and the wait. The last failure is the verb's own error. `poll`
   writes these lines only when it fails, since Porelo takes any line of a `poll` for something to report.
@@ -179,6 +186,9 @@ own for each login, apart from every other conversation. A name outside the cont
   admits the relay. Run again it keeps all of it.
 - A conversation that has ended, and one this login is not in, are refused (78). Only where Porelo kept no secret of
   the person yet, `setup` answers not admitted instead, so the secret it made is not lost.
+  - The same where a first `setup` cannot learn whether the login's account was made: `account` then holds the secret
+    and the login without a token, stderr says why, and the next `setup` with that secret signs the account in.
+    Until then every other verb of a conversation ends with 78, and `clear` with 0, since nothing else was made.
 - A login let in by `join` runs `setup` itself before it enrolls its tasks.
 - `account` holds `@porelo.<login>`'s token as `PORELO_MATRIX_ADMIN_TOKEN`, the person's secret as
   `PORELO_MATRIX_MACHINE_SECRET`, and `PORELO_MATRIX_LOGIN`.
@@ -186,7 +196,7 @@ own for each login, apart from every other conversation. A name outside the cont
   - `secrets`: the relay's environment, for `poll`, with `PORELO_MATRIX_LOGIN`.
   - `conversation`: the room id.
   - `reaches`: the socket's path, or `host:port` for a gate under `.localhost`.
-- Not admitted, `address` is `@porelo.<login>:<server>`, and there are no `secrets`, `conversation` or `reaches`.
+- Not admitted, `address` is `@porelo.<login>:<server>`, absent where the account is not known to stand, and there are no `secrets`, `conversation` or `reaches`.
 
 ### enroll
 
@@ -306,6 +316,9 @@ removal of it is refused while anybody holds its lock `/run/porelo-features/matr
   is harmless, and so is `clear`: it says what it removed and what it could not, with why, exits 0,
   and the second time finds nothing. Porelo removes its own entries for the transport beside it.
   A project cleared can be set up again.
+- **A `setup` or a `clear` that ended on a lost answer finishes when it is run again**, with no second room or account.
+  `retire` and `clear` end an account's sessions before it leaves its room, so a run cut short leaves either a member,
+  which the next run finds, or one session whose token nobody keeps.
 - **A conversation's login** (`--login L`):
   - A login begins with a lower-case letter, contains only lower-case letters, digits and `-`, has no dot,
     and is at most 32 characters.

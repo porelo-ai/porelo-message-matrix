@@ -278,6 +278,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A write whose answer is lost no longer ends a verb whose work is done: what a second try does not change is tried
+  again like a read, and a room, an account, an invitation, a kick or the end of all sessions is looked up instead. A
+  `setup` or a `clear` that ended on such a failure finishes on its second run.
+- `clear` and `retire` end an account's sessions before it leaves its room. Before, a `clear` cut short between the two
+  left its tokens valid for good.
+- `gate --prepare` keeps the administrator whose registration was not answered, and a busy homeserver no longer has it
+  advise to restore a token that is right.
 - A read that fails on a lost connection or a 5xx is tried again, up to 4 tries within the time limit of one request,
   and each failed try that another follows is one line on stderr; a `poll` writes them only when it fails. A 429 ends
   the verb at once with 75 and the wait. Before, one moment's failure of the homeserver ended the verb.

@@ -28,16 +28,12 @@ final class RoomMembership {
             final MatrixClient nobody)
             throws Failure {
 
-        final JsonNode member =
-                admin.find(Ask.of(MatrixRoutes.STATE_OF, room, "m.room.member", account.userId()));
-        final String membership = member == null ? "" : member.path("membership").asText("");
+        final String membership = RoomMembers.membership(admin, room, account.userId());
         if ("join".equals(membership)) {
             return;
         }
         if (!"invite".equals(membership)) {
-            admin.post(
-                    Ask.of(MatrixRoutes.INVITE, room),
-                    MatrixClient.JSON.createObjectNode().put("user_id", account.userId()));
+            RoomMembers.invite(admin, room, account.userId());
         }
         nobody.as(account.accessToken())
                 .post(Ask.of(MatrixRoutes.JOIN, room), MatrixClient.JSON.createObjectNode());

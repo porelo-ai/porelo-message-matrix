@@ -54,7 +54,8 @@ final class SetupService {
         }
 
         /** Not yet let into a conversation's room: whom a person lets in, and where. */
-        record NotAdmitted(LoginAccount account, String login, String address, String room)
+        record NotAdmitted(
+                LoginAccount account, String login, @Nullable String address, @Nullable String room)
                 implements Answer {}
     }
 

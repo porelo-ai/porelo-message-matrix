@@ -49,11 +49,11 @@ final class Ask {
     }
 
     /**
-     * Whether asking it a second time is as good as once: a read, unless the homeserver is to hold
-     * its answer back, whose caller asks again by itself.
+     * Whether asking it a second time is as good as once: a read or a write that changes nothing
+     * more, unless the homeserver is to hold its answer back, whose caller asks again by itself.
      */
     boolean repeatable() {
-        return route.method().equals("GET") && !held;
+        return MatrixRoutes.repeatable(route) && !held;
     }
 
     /** This sync, its answer held back by the homeserver for up to {@code millis}. */

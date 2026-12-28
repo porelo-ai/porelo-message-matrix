@@ -171,6 +171,24 @@ class RepeatedReadsTest {
         assertThat(homeserver.requests()).hasSize(2);
     }
 
+    /** Harm guarded: one moment's failure ends a verb though its write could be done again. */
+    @ParameterizedTest
+    @EnumSource
+    void aWriteThatChangesNothingMoreIsAskedAgain(final Way way) throws Exception {
+        homeserver.answer(503, "{}").answer(200, "{\"event_id\":\"$e\"}");
+        final Ask send = Ask.of(MatrixRoutes.SEND, "!r", "m.room.message", "t1");
+        assertThat(
+                        client(way)
+                                .put(send, MatrixClient.JSON.createObjectNode().put("body", "x"))
+                                .path("event_id")
+                                .asText())
+                .isEqualTo("$e");
+        assertThat(homeserver.requests()).hasSize(2);
+        assertThat(homeserver.requests().get(1))
+                .as("the same transaction and the same body")
+                .isEqualTo(homeserver.requests().get(0));
+    }
+
     private static Failure failed(final IOException cause) {
         return new Failure(Exit.TEMPORARY, "not reachable", cause);
     }

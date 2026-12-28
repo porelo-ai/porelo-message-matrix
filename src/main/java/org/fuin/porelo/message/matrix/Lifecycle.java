@@ -168,7 +168,10 @@ final class Lifecycle {
 
     private static Map<String, String> account(final SetupService.LoginAccount account) {
         final Map<String, String> secrets = new LinkedHashMap<>();
-        secrets.put(Config.ADMIN_TOKEN, account.adminToken());
+        // None yet where it is not known whether the account was made.
+        if (!account.adminToken().isEmpty()) {
+            secrets.put(Config.ADMIN_TOKEN, account.adminToken());
+        }
         secrets.put(Config.MACHINE_SECRET, account.machineSecret());
         secrets.put(Config.LOGIN, account.login());
         return secrets;

@@ -69,7 +69,7 @@ final class ProjectAccounts {
         }
     }
 
-    private static boolean unknownToken(final MatrixClient.Answer whoami) {
+    static boolean unknownToken(final MatrixClient.Answer whoami) {
         return whoami.status() == 401 && "M_UNKNOWN_TOKEN".equals(whoami.errcode());
     }
 

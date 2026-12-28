@@ -75,12 +75,15 @@ final class GatePreparation {
                 verifyAdministrator(nobody.as(token));
                 return true;
             }
+            if (who.status() == 429 || who.status() >= 500) {
+                throw Accounts.refused("asking whose administrator token the gate keeps", who);
+            }
             kept = "; whoami with the token kept answered " + who.refusal();
         }
         if (!Accounts.available(nobody, "porelo")) {
             throw new Failure(
                     Exit.CONFIG,
-                    "@porelo exists but the gate keeps no accepted administrator token; restore its original token to gate/admin-token with mode 0600 and run gate --prepare again; an existing account is never taken over"
+                    "@porelo exists but the gate keeps no accepted administrator token; restore its original token to gate/admin-token with mode 0600 and run gate --prepare again; or, when the first gate --prepare was cut off and no token was ever kept, begin with an empty homeserver; an existing account is never taken over"
                             + kept);
         }
         final Accounts.Session admin =
@@ -103,6 +106,9 @@ final class GatePreparation {
         final MatrixClient.Answer answer =
                 client.exchange(
                         Ask.of(MatrixRoutes.USERNAME_AVAILABLE).with("username", "porelo"), null);
+        if (answer.status() == 429 || answer.status() >= 500) {
+            throw Accounts.refused("asking as the administrator", answer);
+        }
         if (!List.of(200, 400).contains(answer.status())
                 || answer.status() == 400 && !answer.errcode().equals("M_USER_IN_USE")) {
             throw new Failure(

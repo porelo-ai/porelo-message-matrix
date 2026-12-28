@@ -298,4 +298,96 @@ class AccountsTest {
                     .hasMessageContaining("403 M_FORBIDDEN: no *** here");
         }
     }
+
+    private static final String CHALLENGE =
+            "{\"session\":\"s\",\"flows\":[{\"stages\":[\"m.login.dummy\"]}]}";
+
+    /** Harm guarded: an account made, whose only password is thrown away with the failure. */
+    @Test
+    void anAccountWhoseRegistrationWasNotAnsweredIsTakenByItsPassword() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(401, CHALLENGE)
+                    .answer(503, "{}")
+                    .answer(502, "{}")
+                    .answer(200, "{\"user_id\":\"@bob:x\",\"access_token\":\"taken\"}");
+            assertThat(Accounts.register(homeserver.client(""), "bob", "word", "").accessToken())
+                    .isEqualTo("taken");
+            assertThat(homeserver.requests())
+                    .as("registered once, signed in until the homeserver answered")
+                    .extracting(FakeHomeserver.Request::rawPath)
+                    .containsExactly(
+                            "/_matrix/client/v3/register",
+                            "/_matrix/client/v3/register",
+                            "/_matrix/client/v3/login",
+                            "/_matrix/client/v3/login");
+        }
+    }
+
+    /** Harm guarded: a failed registration is taken for one that made the account. */
+    @Test
+    void anAccountThatWasNotMadeIsTheRegistrationsFailure() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(401, CHALLENGE)
+                    .answer(503, "{\"errcode\":\"M_UNKNOWN\",\"error\":\"full\"}")
+                    .answer(403, "{\"errcode\":\"M_FORBIDDEN\"}");
+            assertThatThrownBy(() -> Accounts.register(homeserver.client(""), "bob", "word", ""))
+                    .isNotInstanceOf(MatrixClient.Unsettled.class)
+                    .hasMessageContaining("registering bob answered 503 M_UNKNOWN: full");
+        }
+    }
+
+    /** Harm guarded: a rate limit is pressed further by a sign-in that can tell nothing. */
+    @Test
+    void aRateLimitedRegistrationIsNotLookedUp() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(429, "{\"errcode\":\"M_LIMIT_EXCEEDED\"}", 2);
+            assertThatThrownBy(() -> Accounts.register(homeserver.client(""), "bob", "word", ""))
+                    .hasMessageContaining("to wait 2 s");
+            assertThat(homeserver.requests()).hasSize(1);
+        }
+    }
+
+    /** Harm guarded: a token that was to end stays valid, and the verb says it ended. */
+    @Test
+    void sessionsCountAsEndedOnlyWhenTheHomeserverKnowsTheTokenNoMore() throws Exception {
+        final String session = "{\"user_id\":\"@bob:x\",\"access_token\":\"syt_token\"}";
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(200, session)
+                    .answer(503, "{}")
+                    .answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\"}");
+            Accounts.logoutAll(homeserver.client(""), "bob", "word");
+
+            homeserver
+                    .answer(200, session)
+                    .answer(503, "{}")
+                    .answer(200, "{\"user_id\":\"@bob:x\"}");
+            assertThatThrownBy(() -> Accounts.logoutAll(homeserver.client(""), "bob", "word"))
+                    .hasMessageContaining("/logout/all answered 503");
+        }
+    }
+
+    /** Harm guarded: the only password of an account the homeserver is still making is lost. */
+    @Test
+    void anUnansweredRegistrationStaysOpenAndShowsNoPassword() throws Exception {
+        final java.util.List<String> told = new java.util.ArrayList<>();
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            FailedTries.use(told::add);
+            homeserver
+                    .answer(401, CHALLENGE)
+                    .drop()
+                    .answer(503, "{\"errcode\":\"M_X\",\"error\":\"no derived-word\"}")
+                    .answer(403, "{\"errcode\":\"M_FORBIDDEN\",\"error\":\"no derived-word\"}");
+            assertThatThrownBy(
+                            () ->
+                                    Accounts.register(
+                                            homeserver.client(""), "bob", "derived-word", ""))
+                    .isInstanceOf(MatrixClient.Unsettled.class)
+                    .hasMessageContaining("looking it up")
+                    .hasMessageNotContaining("derived-word");
+            assertThat(told).hasSize(1).noneMatch(line -> line.contains("derived-word"));
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /** Who is in a conversation's room, and taking a login's accounts out of it. */
 final class RoomMembers {
@@ -27,6 +29,40 @@ final class RoomMembers {
                     event.path("content").path("membership").asText(""));
         }
         return members;
+    }
+
+    /** Invited once; one found invited or joined after a lost answer is. */
+    static void invite(final MatrixClient client, final String room, final String id)
+            throws Failure {
+        client.postOnce(
+                Ask.of(MatrixRoutes.INVITE, room),
+                MatrixClient.JSON.createObjectNode().put("user_id", id),
+                () -> in(membership(client, room, id)) ? id : null);
+    }
+
+    /** Kicked once; one found out of the room after a lost answer is. */
+    static void kick(
+            final MatrixClient client,
+            final String room,
+            final String id,
+            final @Nullable String reason)
+            throws Failure {
+        final ObjectNode body = MatrixClient.JSON.createObjectNode().put("user_id", id);
+        if (reason != null) {
+            body.put("reason", reason);
+        }
+        client.postOnce(
+                Ask.of(MatrixRoutes.KICK, room),
+                body,
+                () -> in(membership(client, room, id)) ? null : id);
+    }
+
+    /** The membership of one account in a room, empty where it has none. */
+    static String membership(final MatrixClient client, final String room, final String id)
+            throws Failure {
+        final JsonNode member =
+                client.find(Ask.of(MatrixRoutes.STATE_OF, room, "m.room.member", id));
+        return member == null ? "" : member.path("membership").asText("");
     }
 
     /** Whether a membership is in the room: joined, or invited. */
@@ -65,12 +101,7 @@ final class RoomMembers {
             }
             for (final String id : still) {
                 try {
-                    asMaker.post(
-                            Ask.of(MatrixRoutes.KICK, room),
-                            MatrixClient.JSON
-                                    .createObjectNode()
-                                    .put("user_id", id)
-                                    .put("reason", reason));
+                    kick(asMaker, room, id, reason);
                     removed.add(id);
                 } catch (final Failure failure) {
                     // One that left by itself meanwhile is refused a kick; the room read next says.

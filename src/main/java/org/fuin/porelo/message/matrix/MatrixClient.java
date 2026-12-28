@@ -203,7 +203,18 @@ final class MatrixClient {
      * failure.
      */
     Answer exchange(final Ask ask, @Nullable final JsonNode body) throws Failure {
-        final Wire.Reply response = tried(ask, body);
+        return answer(tried(ask, body), body);
+    }
+
+    /**
+     * Like {@link #exchange}, asked again as a read is, though the route is a write sent once: for
+     * a look-up that has no other way, such as a login that shows whether an account was made.
+     */
+    Answer exchangeRepeated(final Ask ask, final JsonNode body) throws Failure {
+        return answer(repeated(ask, body), body);
+    }
+
+    private Answer answer(final Wire.Reply response, final @Nullable JsonNode body) {
         JsonNode node;
         try {
             node = JSON.readTree(response.body());
@@ -246,9 +257,10 @@ final class MatrixClient {
      * whatever it is.
      */
     private Wire.Reply tried(final Ask ask, final @Nullable JsonNode body) throws Failure {
-        if (!ask.repeatable()) {
-            return rawExchange(ask, body);
-        }
+        return ask.repeatable() ? repeated(ask, body) : rawExchange(ask, body);
+    }
+
+    private Wire.Reply repeated(final Ask ask, final @Nullable JsonNode body) throws Failure {
         final Duration whole = requestTimeout();
         final Retry.Pause pause = FailedTries.pause();
         final long started = pause.nanoTime();
@@ -312,22 +324,27 @@ final class MatrixClient {
     }
 
     private void tell(final Ask ask, final Retry.FailedTry failed, final long nanos) {
-        final Throwable cause = failed.failure().getCause();
         FailedTries.tell(
-                ask.route().method()
-                        + " "
-                        + Refusal.clean(path(ask), List.of(config.accessToken()))
-                        + " failed at try "
-                        + failed.attempt()
-                        + " after "
-                        + Duration.ofNanos(nanos).toMillis()
-                        + " ms: "
-                        + (cause == null
-                                ? String.valueOf(failed.failure().getMessage())
-                                : Refusal.clean(cause(cause), List.of(config.accessToken())))
+                failedTry(
+                                ask,
+                                failed.attempt(),
+                                nanos,
+                                String.valueOf(failed.failure().getMessage()))
                         + "; tried again in "
                         + failed.delay().toMillis()
                         + " ms");
+    }
+
+    private String failedTry(final Ask ask, final int attempt, final long nanos, final String why) {
+        return ask.route().method()
+                + " "
+                + Refusal.clean(path(ask), List.of(config.accessToken()))
+                + " failed at try "
+                + attempt
+                + " after "
+                + Duration.ofNanos(nanos).toMillis()
+                + " ms: "
+                + why;
     }
 
     /** The path without its query, which may hold what no log should. */
@@ -377,6 +394,95 @@ final class MatrixClient {
             return get(ask);
         } catch (final NotFound | Ask.Refused ex) {
             return null;
+        }
+    }
+
+    /** Reads whether a write whose answer is not known took effect: what it made, or null. */
+    @FunctionalInterface
+    interface LookUp<T> {
+        @Nullable T find() throws Failure;
+    }
+
+    /**
+     * Posts what must not be sent twice. When the homeserver failed at it or its answer was lost,
+     * {@code lookUp} says whether it took effect, and what it finds is the answer; otherwise the
+     * write's own failure is.
+     */
+    void postOnce(final Ask ask, final JsonNode body, final LookUp<?> lookUp) throws Failure {
+        final long started = System.nanoTime();
+        try {
+            post(ask, body);
+        } catch (final Failure failure) {
+            found(ask, failure, started, lookUp);
+        }
+    }
+
+    /** {@link #postOnce} for a write that answers what it made. */
+    <T> T makeOnce(final Ask ask, final JsonNode body, final Made<T> made, final LookUp<T> lookUp)
+            throws Failure {
+        final long started = System.nanoTime();
+        final JsonNode answer;
+        try {
+            answer = post(ask, body);
+        } catch (final Failure failure) {
+            return found(ask, failure, started, lookUp);
+        }
+        return made.of(answer);
+    }
+
+    /** What a write answered that it made. */
+    @FunctionalInterface
+    interface Made<T> {
+        T of(JsonNode answer) throws Failure;
+    }
+
+    <T> T found(final Ask ask, final Failure failure, final long started, final LookUp<T> lookUp)
+            throws Failure {
+        if (!unsettled(failure)) {
+            throw failure;
+        }
+        final long nanos = System.nanoTime() - started;
+        final T found;
+        try {
+            found = lookUp.find();
+        } catch (final Failure unknown) {
+            failure.addSuppressed(unknown);
+            throw new Unsettled(failure, "looking it up: " + unknown.getMessage());
+        }
+        if (found == null) {
+            throw failure;
+        }
+        FailedTries.tell(
+                failedTry(ask, 1, nanos, String.valueOf(failure.getMessage()))
+                        + "; it had taken effect");
+        return found;
+    }
+
+    /** Whether it is not known if the write took effect: a 5xx, or no answer at all. */
+    private static boolean unsettled(final Failure failure) {
+        return failure instanceof ServerFailed
+                || failure.getCause() instanceof IOException cause
+                        && failure.exitCode() == Exit.TEMPORARY
+                        && !(cause instanceof SocketWire.ForeignListener);
+    }
+
+    /** A write that may have taken effect, and nobody could say. */
+    static final class Unsettled extends Failure {
+
+        private static final long serialVersionUID = 1L;
+
+        Unsettled(final Failure write, final String why) {
+            super(write.exitCode(), write.getMessage() + "; " + why, write);
+        }
+    }
+
+    /** A 5xx, told apart from a rate limit, which did nothing. */
+    static final class ServerFailed extends Failure {
+
+        private static final long serialVersionUID = 1L;
+
+        ServerFailed(final String reason) {
+            super(Exit.TEMPORARY, reason);
         }
     }
 
@@ -493,8 +599,11 @@ final class MatrixClient {
         if (status == 413) {
             throw new Failure(Exit.DATA, reason);
         }
-        if (status == 429 || status >= 500) {
+        if (status == 429) {
             throw new Failure(Exit.TEMPORARY, reason);
+        }
+        if (status >= 500) {
+            throw new ServerFailed(reason);
         }
         throw new Failure(Exit.PROTOCOL, reason);
     }

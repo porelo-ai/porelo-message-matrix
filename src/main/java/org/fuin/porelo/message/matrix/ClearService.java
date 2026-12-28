@@ -83,6 +83,14 @@ final class ClearService {
             final Request request, final URI url, final Held held, final StateDirectory home)
             throws Failure {
         final String project = request.project();
+        if (held.adminToken() == null && held.machineSecret() != null) {
+            // The first setup never learned whether its account was made, and made nothing more.
+            final ClearReport none = new ClearReport();
+            none.kept(
+                    "the project's conversations",
+                    "setup ended before the login's account was known, so none were made");
+            return none.answer();
+        }
         final String login = login(request.login(), held);
         final String secret =
                 held.required(

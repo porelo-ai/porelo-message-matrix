@@ -363,8 +363,7 @@ class SendServiceTest {
         void retryIsTheSameTransaction() throws IOException {
             homeserver.answer(500, "{}").answer(200, "{\"event_id\":\"$abc\"}");
 
-            assertThat(sendMessage()).isEqualTo(Exit.TEMPORARY);
-            assertThat(sendMessage()).isEqualTo(Exit.OK);
+            assertThat(sendMessage()).as("tried again within one run").isEqualTo(Exit.OK);
 
             assertThat(homeserver.requests())
                     .hasSize(2)

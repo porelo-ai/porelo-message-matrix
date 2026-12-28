@@ -62,11 +62,17 @@ final class GateConversations {
         final JsonNode found = find(alias);
         if (found == null) {
             holder.hold();
-            final String made = make(conversation);
+            final Outcome made = make(conversation, holder);
             // A count before the room stood may have let go, so it holds again.
             holder.hold();
-            return new Outcome(State.OPEN, made);
+            return made;
         }
+        return reopen(alias, found, holder);
+    }
+
+    /** The room that stands under the alias, opened only for a login in it. */
+    private Outcome reopen(final String alias, final JsonNode found, final Holder holder)
+            throws Failure {
         final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
 
         final Map<String, String> members = RoomMembers.members(admin, room);
@@ -85,9 +91,7 @@ final class GateConversations {
         boolean invited = false;
         for (final String id : List.of(porelo, person)) {
             if (!in(members, id)) {
-                admin.post(
-                        Ask.of(MatrixRoutes.INVITE, room),
-                        MatrixClient.JSON.createObjectNode().put("user_id", id));
+                RoomMembers.invite(admin, room, id);
                 invited = true;
             }
         }
@@ -135,12 +139,7 @@ final class GateConversations {
         // One already out too: a run cut short before its account went is finished here.
         for (final String relay : relays(conversation, members)) {
             if (in(members, relay)) {
-                admin.post(
-                        Ask.of(MatrixRoutes.KICK, room),
-                        MatrixClient.JSON
-                                .createObjectNode()
-                                .put("user_id", relay)
-                                .put("reason", REASON));
+                RoomMembers.kick(admin, room, relay, REASON);
             }
             admin.put(
                     Ask.of(MatrixRoutes.SET_USER, relay),
@@ -160,9 +159,7 @@ final class GateConversations {
         }
         for (final String id : List.of(porelo(), person())) {
             if (in(now, id)) {
-                admin.post(
-                        Ask.of(MatrixRoutes.KICK, room),
-                        MatrixClient.JSON.createObjectNode().put("user_id", id));
+                RoomMembers.kick(admin, room, id, null);
             }
         }
         return false;
@@ -181,7 +178,7 @@ final class GateConversations {
         }
     }
 
-    private String make(final Conversation conversation) throws Failure {
+    private Outcome make(final Conversation conversation, final Holder holder) throws Failure {
         // One request, so no room ever stands that its maker is not in.
         final ObjectNode request =
                 MatrixClient.JSON
@@ -212,8 +209,16 @@ final class GateConversations {
                 .put("state_key", "")
                 .putObject("content")
                 .put("guest_access", "forbidden");
-        return Place.roomId(
-                admin.post(Ask.of(MatrixRoutes.CREATE_ROOM), request), conversation.alias(server));
+        final String alias = conversation.alias(server);
+        return admin.makeOnce(
+                Ask.of(MatrixRoutes.CREATE_ROOM),
+                request,
+                made -> new Outcome(State.OPEN, Place.roomId(made, alias)),
+                () -> {
+                    final JsonNode found = find(alias);
+                    // Another login may have made it meanwhile, so it is no more than one found.
+                    return found == null ? null : reopen(alias, found, holder);
+                });
     }
 
     /** The room's levels with every act out of everybody's reach; who made it stays readable. */

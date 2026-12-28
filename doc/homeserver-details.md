@@ -130,6 +130,10 @@ A host shared by several people runs the homeserver as an account of its own.
 
 - **If `@porelo` already exists without an accepted token**, preparation exits 78: restore the original token to
   `gate/admin-token` with mode 0600 and repeat preparation. It never resets that account's password.
+- **If the answer to registering `@porelo` is lost**, the same run signs in with the password it still holds and keeps
+  the token. That password is written nowhere, so a first preparation cut off before `gate/admin-token` was written
+  cannot be finished: the next one exits 78, and the homeserver has to begin with an empty database, as described above.
+- **A homeserver that is busy** (429 or 5xx) when asked about the token kept ends preparation with 75: run it again.
 - **A `homeserver.conf` that leaves the loopback port open beside the gate** (`PORELO_MATRIX_INNER_PORT=8008`, or gate
   mode with no inner port) reaches the homeserver past every rule of the gate. While it is open, the verbs in the
   homeserver's account, `expel` and `hold` end 78 in gate mode, and the gate forbids every caller (403). `gate

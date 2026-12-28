@@ -147,4 +147,57 @@ class GateConversationsTest {
                     .isEqualTo(GateConversations.State.CLOSED);
         }
     }
+
+    /** Harm guarded: a second room for one conversation, each with a part of its people. */
+    @Test
+    void aRoomWhoseMakingWasNotAnsweredIsTakenByItsAlias() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(404, "{\"errcode\":\"M_NOT_FOUND\"}").answer(503, "{}");
+            standing(homeserver);
+            homeserver
+                    .answer(200, members("invite", "invite"))
+                    .answer(404, "{\"errcode\":\"M_NOT_FOUND\"}")
+                    .answer(200, "{\"users\":{\"@porelo.bob:example.org\":60}}");
+
+            assertThat(as(homeserver, "bob").open(PLAN, HOLDER))
+                    .isEqualTo(new GateConversations.Outcome(GateConversations.State.OPEN, "!r"));
+
+            assertThat(homeserver.requests())
+                    .filteredOn(request -> request.rawPath().endsWith("/createRoom"))
+                    .hasSize(1);
+        }
+    }
+
+    /** Harm guarded: a room under the alias that this gate did not make is taken for its own. */
+    @Test
+    void aRoomSomebodyElseMadeIsNotTakenAfterALostAnswer() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(404, "{\"errcode\":\"M_NOT_FOUND\"}")
+                    .answer(503, "{}")
+                    .answer(200, "{\"room_id\":\"!r\"}")
+                    .answer(
+                            200,
+                            "{\"chunk\":[{\"type\":\"m.room.create\","
+                                    + "\"sender\":\"@eve:example.org\"}]}")
+                    .answer(200, "{\"join_rule\":\"invite\"}")
+                    .answer(200, "{\"guest_access\":\"forbidden\"}");
+
+            assertThatThrownBy(() -> as(homeserver, "bob").open(PLAN, HOLDER))
+                    .isInstanceOf(Failure.class);
+        }
+    }
+
+    /** Harm guarded: a login reads a conversation another one made in the same moment. */
+    @Test
+    void aRoomAnotherLoginMadeMeanwhileIsNotOpenedAfterALostAnswer() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(404, "{\"errcode\":\"M_NOT_FOUND\"}").answer(503, "{}");
+            standing(homeserver);
+            homeserver.answer(200, members("join", "join"));
+
+            assertThat(as(homeserver, "carol").open(PLAN, HOLDER).state())
+                    .isEqualTo(GateConversations.State.REFUSED);
+        }
+    }
 }

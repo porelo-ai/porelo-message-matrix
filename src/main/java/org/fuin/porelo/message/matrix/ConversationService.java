@@ -133,8 +133,20 @@ final class ConversationService {
         final String kept = held.machineSecret();
         final String secret = kept == null || kept.isBlank() ? Accounts.secret() : kept;
         final boolean first = !secret.equals(kept);
-        final Accounts.Session own =
-                SetupService.loginAccount(nobody, login, secret, held.adminToken());
+        final Accounts.Session own;
+        try {
+            own = SetupService.loginAccount(nobody, login, secret, held.adminToken());
+        } catch (final MatrixClient.Unsettled failure) {
+            if (!first) {
+                throw failure;
+            }
+            // The account may stand, and only this secret signs it in: the next setup does, with
+            // the secret kept.
+            FailedTries.tell(
+                    "whether the login's account was made is not known: " + failure.getMessage());
+            return new SetupService.Answer.NotAdmitted(
+                    new SetupService.LoginAccount("", secret, login), login, null, null);
+        }
         final SetupService.LoginAccount account =
                 new SetupService.LoginAccount(own.accessToken(), secret, login);
         try {
@@ -327,10 +339,7 @@ final class ConversationService {
         for (final String each :
                 List.of(id, "@" + Administrator.ADMIN + "." + person + ":" + at.server())) {
             if (!RoomMembers.in(members.getOrDefault(each, ""))) {
-                at.asLogin()
-                        .post(
-                                Ask.of(MatrixRoutes.INVITE, room),
-                                MatrixClient.JSON.createObjectNode().put("user_id", each));
+                RoomMembers.invite(at.asLogin(), room, each);
             }
         }
         return new JoinService.Answer.Invited(

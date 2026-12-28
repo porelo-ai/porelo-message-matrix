@@ -181,4 +181,21 @@ class RoomMembersTest {
                                 .put("membership", membership));
         return answer;
     }
+
+    /** Harm guarded: an invitation or a kick that took effect ends the verb as failed. */
+    @Test
+    void aLostInvitationOrKickIsReadFromTheMembership() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(503, "{}").answer(200, "{\"membership\":\"invite\"}");
+            RoomMembers.invite(homeserver.client("t"), "!r", "@bob:x");
+            homeserver.answer(503, "{}").answer(200, "{\"membership\":\"leave\"}");
+            RoomMembers.kick(homeserver.client("t"), "!r", "@bob:x", null);
+            assertThat(homeserver.requests()).hasSize(4);
+
+            homeserver.answer(503, "{}").answer(200, "{\"membership\":\"join\"}");
+            assertThatThrownBy(() -> RoomMembers.kick(homeserver.client("t"), "!r", "@bob:x", null))
+                    .as("one still in was not taken out")
+                    .hasMessageContaining("/kick answered 503");
+        }
+    }
 }
