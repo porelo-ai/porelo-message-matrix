@@ -547,6 +547,16 @@ contract says, or for a case of its own, it means:
 
 The reason goes to stderr, and never contains a token.
 
+Where the homeserver or its gate refused, the reason holds what it said: the status, its `errcode` and `error`, and the
+wait it asks for in whole seconds, the longer of `Retry-After` and, at a 429, `retry_after_ms`. An answer that is no
+JSON shows its first line. The tokens and passwords of the request are replaced by `***`, each also as JSON or an address
+writes it, control characters by a space, and the text ends after 1000 characters.
+
+The gate's log line is `<login> <method> <path> <status>`, and what follows the status is the reason: the `errcode` of a
+refusal it passes on; at a 502, why it could not answer, such as the administrator's token missing, unreadable or
+refused, the homeserver's socket not answering, or what the administrator's API said. The client reads `M_UNKNOWN` alone.
+`gate --prepare` says on stderr why it answers `"administrator": false`.
+
 A command that waits on the homeserver - `backup` and `restore` - says on stderr what it waits for when the wait
 starts, and every 10 s how long it has waited and the time it has left, through the same filter as the homeserver's
 last error. stdout keeps its one JSON answer.

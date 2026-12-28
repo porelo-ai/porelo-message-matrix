@@ -30,9 +30,11 @@ class GatePreparationTest {
         Files.writeString(conf, "# a setting to keep\nPORELO_MATRIX_PORT=18008\n");
         final var bytes = new ByteArrayOutputStream();
         final var out = new PrintStream(bytes);
-        assertThat(Main.run(new String[] {"gate", "--prepare"}, env, out, out))
+        final var err = new ByteArrayOutputStream();
+        assertThat(Main.run(new String[] {"gate", "--prepare"}, env, out, new PrintStream(err)))
                 .as("prepare without a running homeserver")
                 .isZero();
+        assertThat(err.toString()).as("why there is none yet").contains("has no socket yet");
         assertThat(
                         MatrixClient.JSON
                                 .readTree(bytes.toString())

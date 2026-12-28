@@ -8,6 +8,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The host's preparation of its homeserver's private gate, with the account's loopback port closed.
@@ -27,7 +28,7 @@ final class GatePreparation {
             synchronized (GatePreparation.class) {
                 try (var channel = GateFiles.lock(dir.resolve(".prepare.lock"));
                         var held = channel.lock()) {
-                    administrator = administrator(env);
+                    administrator = administrator(env, err);
                 }
             }
             final ObjectNode answer =
@@ -41,25 +42,30 @@ final class GatePreparation {
         }
     }
 
-    private static boolean administrator(final Map<String, String> env)
+    private static boolean administrator(final Map<String, String> env, final PrintStream err)
             throws IOException, Failure {
         final Path dir = GateFiles.directory(env);
         final Path socket = GateFiles.runtime(env).resolve("homeserver.sock");
         if (Files.notExists(socket, LinkOption.NOFOLLOW_LINKS)) {
+            unchecked(err, "the homeserver has no socket yet");
             return false;
         }
         final MatrixClient nobody = new GateHomeserver(env).client("");
         try {
-            if (nobody.exchange(Ask.of(MatrixRoutes.VERSIONS), null).status() != 200) {
+            final MatrixClient.Answer up = nobody.exchange(Ask.of(MatrixRoutes.VERSIONS), null);
+            if (up.status() != 200) {
+                unchecked(err, "the homeserver answered " + up.refusal());
                 return false;
             }
         } catch (final Failure failure) {
             if (failure.exitCode() == Exit.TEMPORARY) {
+                unchecked(err, failure.getMessage());
                 return false;
             }
             throw failure;
         }
         final Path file = dir.resolve("admin-token");
+        String kept = "";
         if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             final String token = GateFiles.readToken(file);
             final MatrixClient.Answer who =
@@ -69,11 +75,13 @@ final class GatePreparation {
                 verifyAdministrator(nobody.as(token));
                 return true;
             }
+            kept = "; whoami with the token kept answered " + who.refusal();
         }
         if (!Accounts.available(nobody, "porelo")) {
             throw new Failure(
                     Exit.CONFIG,
-                    "@porelo exists but the gate keeps no accepted administrator token; restore its original token to gate/admin-token with mode 0600 and run gate --prepare again; an existing account is never taken over");
+                    "@porelo exists but the gate keeps no accepted administrator token; restore its original token to gate/admin-token with mode 0600 and run gate --prepare again; an existing account is never taken over"
+                            + kept);
         }
         final Accounts.Session admin =
                 Accounts.register(
@@ -87,6 +95,10 @@ final class GatePreparation {
         return true;
     }
 
+    private static void unchecked(final PrintStream err, final @Nullable String why) {
+        err.println(Main.NAME + ": gate: the administrator is not checked: " + why);
+    }
+
     private static void verifyAdministrator(final MatrixClient client) throws Failure {
         final MatrixClient.Answer answer =
                 client.exchange(
@@ -95,7 +107,8 @@ final class GatePreparation {
                 || answer.status() == 400 && !answer.errcode().equals("M_USER_IN_USE")) {
             throw new Failure(
                     Exit.CONFIG,
-                    "@porelo is not the homeserver administrator; prepare a homeserver whose first registered account is @porelo");
+                    "@porelo is not the homeserver administrator; prepare a homeserver whose first registered account is @porelo; asking as administrator answered "
+                            + answer.refusal());
         }
     }
 }

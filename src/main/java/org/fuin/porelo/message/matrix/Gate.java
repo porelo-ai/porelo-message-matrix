@@ -124,7 +124,7 @@ final class Gate {
                     return;
                 }
                 GateResponse.error(400, "M_BAD_JSON").write(out, true);
-                refused("-", "-", 400);
+                refused("-", "-", 400, "");
                 return;
             } finally {
                 if (watch != null) {
@@ -139,6 +139,7 @@ final class Gate {
                             ? request.origin()
                             : "";
             final int status;
+            final String reason;
             // Each request holds the installation's feature while it is answered, so a removal
             // never takes the homeserver from under one; refused before anything reaches it.
             final FeatureLock held;
@@ -147,7 +148,7 @@ final class Gate {
             } catch (final Failure failure) {
                 err.println(Main.NAME + ": gate: " + failure.getMessage());
                 GateResponse.error(503, "M_UNAVAILABLE").write(out, true, origin);
-                refused(request.method(), request.path(), 503);
+                refused(request.method(), request.path(), 503, "");
                 return;
             }
             try (held) {
@@ -155,24 +156,37 @@ final class Gate {
                     case GateService.Answer.Forwarded forwarded -> {
                         // The homeserver's answer is copied as it came, framed for a connection
                         // that ends with it, so this one ends with it too.
-                        final int passed = forwarded.copy().to(out);
-                        if (passed >= 400) {
-                            refused(request.method(), request.path(), passed);
+                        final GateService.Passed passed = forwarded.copy().to(out);
+                        if (passed.status() >= 400) {
+                            refused(
+                                    request.method(),
+                                    request.path(),
+                                    passed.status(),
+                                    passed.errcode());
                         }
                         return;
                     }
                     case GateService.Answer.Own own -> {
                         status = own.response().status();
+                        reason = own.response().reason();
                         own.response().write(out, request.close() || status == 400, origin);
                     }
                 }
             } catch (final Failure | IOException ex) {
                 GateResponse.error(502, "M_UNKNOWN").write(out, true, origin);
-                refused(request.method(), request.path(), 502);
+                refused(
+                        request.method(),
+                        request.path(),
+                        502,
+                        Refusal.clean(
+                                ex.getMessage() == null
+                                        ? ex.getClass().getSimpleName()
+                                        : ex.getMessage(),
+                                request.secrets()));
                 return;
             }
             if (status >= 400) {
-                refused(request.method(), request.path(), status);
+                refused(request.method(), request.path(), status, reason);
             }
             if (request.close() || status == 400) {
                 return;
@@ -208,12 +222,22 @@ final class Gate {
                         });
     }
 
-    private void refused(final String method, final String path, final int status) {
+    /** {@code reason} follows the status, where the line's columns end. */
+    private void refused(
+            final String method, final String path, final int status, final String reason) {
         final String safeLogin = login.matches("[a-zA-Z0-9_-]{1,64}") ? login : "invalid-login";
         // The target query and every body are deliberately absent, including parser diagnostics;
         // a decoded space or other character could not shift the columns of the line.
         final StringBuilder safePath = new StringBuilder();
         path.codePoints().forEach(c -> safePath.appendCodePoint(c <= 32 || c >= 127 ? '?' : c));
-        err.println(safeLogin + " " + method + " " + safePath + " " + status);
+        err.println(
+                safeLogin
+                        + " "
+                        + method
+                        + " "
+                        + safePath
+                        + " "
+                        + status
+                        + (reason.isEmpty() ? "" : " " + reason));
     }
 }

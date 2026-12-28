@@ -184,7 +184,7 @@ final class ConversationService {
     }
 
     /** The gate's own request: the conversation opened or closed, and its room. */
-    private static String gate(
+    static String gate(
             final MatrixClient asLogin, final String verb, final Conversation conversation)
             throws Failure {
         final ObjectNode body =
@@ -213,27 +213,22 @@ final class ConversationService {
                             + verb
                             + " "
                             + what
-                            + ": another login made it, or this one was taken out");
+                            + ": another login made it, or this one was taken out ("
+                            + answer.refusal()
+                            + ")");
         }
         if (answer.status() == 404) {
             throw new Failure(
                     Exit.CONFIG,
                     "M_NOT_FOUND".equals(answer.errcode())
-                            ? what + " does not exist"
+                            ? what + " does not exist (" + answer.refusal() + ")"
                             : "the gate of this machine's homeserver keeps no conversations ("
-                                    + answer.errcode()
+                                    + answer.refusal()
                                     + "): it needs the version of this transport");
         }
         throw new Failure(
                 answer.status() == 429 || answer.status() >= 500 ? Exit.TEMPORARY : Exit.PROTOCOL,
-                "the gate answered "
-                        + answer.status()
-                        + " "
-                        + answer.errcode()
-                        + " to "
-                        + verb
-                        + " "
-                        + what);
+                "asking the gate to " + verb + " " + what + " answered " + answer.refusal());
     }
 
     private EnrollService.Answer enroll(

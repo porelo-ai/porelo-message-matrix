@@ -61,7 +61,8 @@ final class ProjectAccounts {
                                 + localpart
                                 + " exists on "
                                 + nobody.config().homeserver()
-                                + " with another password",
+                                + " with another password: "
+                                + failure.getMessage(),
                         failure);
             }
             throw failure;

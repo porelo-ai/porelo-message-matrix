@@ -89,7 +89,7 @@ final class RoomService {
     void run(final Request request, final Lines lines) throws Failure {
         final String token = credential.token(request.entry());
         final MatrixClient client = new MatrixClient(new Config(request.homeserver(), token));
-        final String self = get(client, Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
+        final String self = client.get(Ask.of(MatrixRoutes.WHOAMI)).path("user_id").asText("");
         if (self.isEmpty()) {
             throw new Failure(Exit.PROTOCOL, "the homeserver did not say whose token this is");
         }
@@ -121,7 +121,7 @@ final class RoomService {
                 }
             }
         } catch (final IOException ex) {
-            throw new Failure(Exit.CONFIG, "cannot use the room position");
+            throw new Failure(Exit.CONFIG, "cannot use the room position", ex);
         }
     }
 
@@ -130,7 +130,7 @@ final class RoomService {
             final MatrixClient client, final String room, final PositionStore.Position position)
             throws Failure {
         final Set<String> joined = new HashSet<>();
-        get(client, Ask.of(MatrixRoutes.JOINED_ROOMS))
+        client.get(Ask.of(MatrixRoutes.JOINED_ROOMS))
                 .path("joined_rooms")
                 .forEach(id -> joined.add(id.asText()));
         if (!position.rooms().isEmpty() && position.rooms().stream().noneMatch(joined::contains)) {
@@ -146,11 +146,7 @@ final class RoomService {
     /** The current room members and the names their room profiles show. */
     private static Map<String, String> members(final MatrixClient client, final String room)
             throws Failure {
-        try {
-            return Person.members(client, room);
-        } catch (final Failure failure) {
-            throw serverFailure(failure);
-        }
+        return Person.members(client, room);
     }
 
     /** A sync cut short by the server is completed before any decision about unread work. */
@@ -170,24 +166,19 @@ final class RoomService {
                 Ask.of(MatrixRoutes.SYNC)
                         .with("timeout", String.valueOf(timeout))
                         .with("filter", filter.toString());
-        final JsonNode answer = get(client, since == null ? ask : ask.with("since", since));
+        final JsonNode answer = client.get(since == null ? ask : ask.with("since", since));
         final String next = answer.path("next_batch").asText("");
         if (!next.matches("[\\x21-\\x7e]{1,4096}")) {
             throw new Failure(Exit.PROTOCOL, "the homeserver's sync named no usable next position");
         }
         final List<JsonNode> lines = new ArrayList<>();
         if (since != null) {
-            final List<JsonNode> events;
-            try {
-                events =
-                        PollService.timeline(
-                                client,
-                                room,
-                                answer.path("rooms").path("join").path(room).path("timeline"),
-                                since);
-            } catch (final Failure failure) {
-                throw serverFailure(failure);
-            }
+            final List<JsonNode> events =
+                    PollService.timeline(
+                            client,
+                            room,
+                            answer.path("rooms").path("join").path(room).path("timeline"),
+                            since);
             lines.addAll(messages(room, events));
         }
         return new Batch(next, lines);
@@ -273,7 +264,7 @@ final class RoomService {
                             Files.readAllBytes(java.util.Objects.requireNonNull(request.file())),
                             "the room post");
         } catch (final IOException ex) {
-            throw new Failure(Exit.USAGE, "cannot read the room post file");
+            throw new Failure(Exit.USAGE, "cannot read the room post file", ex);
         }
         final ObjectNode content =
                 MatrixClient.JSON.createObjectNode().put("msgtype", "m.text").put("body", body);
@@ -294,19 +285,10 @@ final class RoomService {
                         body.getBytes(StandardCharsets.UTF_8),
                         (self + "\n" + request.room() + "\n" + since)
                                 .getBytes(StandardCharsets.UTF_8));
-        final JsonNode answer;
-        try {
-            answer =
-                    client.put(
-                            Ask.of(
-                                    MatrixRoutes.SEND,
-                                    request.room(),
-                                    "m.room.message",
-                                    transaction),
-                            content);
-        } catch (final Failure failure) {
-            throw serverFailure(failure);
-        }
+        final JsonNode answer =
+                client.put(
+                        Ask.of(MatrixRoutes.SEND, request.room(), "m.room.message", transaction),
+                        content);
         if (!answer.path("event_id").isTextual()) {
             throw new Failure(Exit.PROTOCOL, "the homeserver accepted the post but named no event");
         }
@@ -371,21 +353,5 @@ final class RoomService {
                     Exit.TEMPORARY, "another room read or post for this account is running");
         }
         throw new Failure(Exit.TEMPORARY, "another room read or post for this account is running");
-    }
-
-    /** Server error text is untrusted and may echo the bearer credential. */
-    private static JsonNode get(final MatrixClient client, final Ask ask) throws Failure {
-        try {
-            return client.get(ask);
-        } catch (final Failure failure) {
-            throw serverFailure(failure);
-        }
-    }
-
-    /** Keeps the contract's exit code without an untrusted message or cause. */
-    private static Failure serverFailure(final Failure failure) {
-        return new Failure(
-                failure.exitCode(),
-                "the room homeserver request failed (exit " + failure.exitCode() + ")");
     }
 }

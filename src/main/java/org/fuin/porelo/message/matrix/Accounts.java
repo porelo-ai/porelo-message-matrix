@@ -86,12 +86,7 @@ final class Accounts {
         }
         throw new Failure(
                 answer.status() == 429 || answer.status() >= 500 ? Exit.TEMPORARY : Exit.PROTOCOL,
-                "asking whether '"
-                        + localpart
-                        + "' is free answered "
-                        + answer.status()
-                        + " "
-                        + answer.errcode());
+                "asking whether '" + localpart + "' is free answered " + answer.refusal());
     }
 
     /**
@@ -249,14 +244,6 @@ final class Accounts {
                 status == 429 || status >= 500
                         ? Exit.TEMPORARY
                         : status == 401 || status == 403 ? Exit.NOT_PERMITTED : Exit.PROTOCOL;
-        return new Failure(
-                exit,
-                what
-                        + " answered "
-                        + status
-                        + " "
-                        + answer.errcode()
-                        + ": "
-                        + answer.body().path("error").asText(""));
+        return new Failure(exit, what + " answered " + answer.refusal());
     }
 }

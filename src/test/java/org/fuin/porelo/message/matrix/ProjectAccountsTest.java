@@ -1,6 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
@@ -102,5 +103,33 @@ class ProjectAccountsTest {
 
     private static List<String> paths(final FakeHomeserver homeserver) {
         return homeserver.requests().stream().map(FakeHomeserver.Request::rawPath).toList();
+    }
+
+    /** Harm guarded: a token the homeserver echoes reaches a person's terminal. */
+    @Test
+    void aRefusalOfTheKeptTokenNeverShowsIt() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(
+                    503, "{\"errcode\":\"M_UNKNOWN\",\"error\":\"busy with syt_kept\"}", 4);
+            assertThatThrownBy(() -> derivedWithKeptToken(homeserver))
+                    .hasMessageContaining("503 M_UNKNOWN: busy with ***, to wait 4 s");
+        }
+    }
+
+    /** Harm guarded: a person is told what the gate refused, and not what it said. */
+    @Test
+    void aRefusalOfTheGateToOpenAConversationSaysWhatItSaid() throws Exception {
+        for (final int status : List.of(403, 404, 502)) {
+            try (FakeHomeserver gate = new FakeHomeserver()) {
+                gate.answer(status, "{\"errcode\":\"M_X\",\"error\":\"its words\"}", 3);
+                assertThatThrownBy(
+                                () ->
+                                        ConversationService.gate(
+                                                gate.client("t0ken"),
+                                                "open",
+                                                new Conversation("demo", "plan")))
+                        .hasMessageContaining(status + " M_X: its words, to wait 3 s");
+            }
+        }
     }
 }

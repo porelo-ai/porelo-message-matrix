@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +29,8 @@ final class GateService {
 
     static final String CLOSED = "ORG.FUIN.PORELO.CLOSED";
 
+    private static final String NO_TOKEN = "the gate keeps no administrator token";
+
     static final String TASKS_LEFT = "ORG.FUIN.PORELO.TASKS_LEFT";
 
     private static final ObjectMapper JSON =
@@ -40,7 +43,7 @@ final class GateService {
         GateResponse exchange(String token, Ask ask, @Nullable JsonNode body)
                 throws Failure, IOException;
 
-        int forward(GateRequest request, OutputStream out) throws Failure, IOException;
+        Passed forward(GateRequest request, OutputStream out) throws Failure, IOException;
 
         /** A client of the homeserver itself, acting as {@code token}. */
         MatrixClient client(String token) throws Failure, IOException;
@@ -113,11 +116,14 @@ final class GateService {
         record Forwarded(Forward copy) implements Answer {}
     }
 
-    /** Copies the homeserver's answer to a forwarded request, and says its status. */
+    /** Copies the homeserver's answer to a forwarded request, and says what it was. */
     @FunctionalInterface
     interface Forward {
-        int to(OutputStream out) throws Failure, IOException;
+        Passed to(OutputStream out) throws Failure, IOException;
     }
+
+    /** The status of an answer passed on, and a refusal's errcode where it names one. */
+    record Passed(int status, String errcode) {}
 
     private final String login;
     private final Path home;
@@ -382,7 +388,7 @@ final class GateService {
                             Ask.of(MatrixRoutes.LOGIN_AS, "@" + login + ":" + admin.server()),
                             JSON.createObjectNode());
             if (issued.status() != 200) {
-                return issued;
+                return unavailable("signing the login in", issued);
             }
             final String token = issued.json().path("access_token").asText("");
             if (token.isEmpty()) {
@@ -396,7 +402,10 @@ final class GateService {
                             .asText("")
                             .equals("@" + login + ":" + admin.server())) {
                 backend.exchange(token, Ask.of(MatrixRoutes.LOGOUT), JSON.createObjectNode());
-                return forbidden();
+                return forbidden()
+                        .because(
+                                "the session made is not the login's: whoami answered "
+                                        + identity.refusal());
             }
             final GateResponse refused = marked(token, "@" + login + ":" + admin.server());
             if (refused != null) {
@@ -441,11 +450,7 @@ final class GateService {
         final GateResponse ended =
                 backend.exchange(token, Ask.of(MatrixRoutes.LOGOUT), JSON.createObjectNode());
         if (ended.status() != 200) {
-            throw new IOException(
-                    "homeserver kept a session the gate ended: "
-                            + ended.status()
-                            + " "
-                            + ended.json());
+            throw new IOException("homeserver kept a session the gate ended: " + ended.refusal());
         }
     }
 
@@ -514,7 +519,7 @@ final class GateService {
             return GateResponse.error(400, "M_INVALID_USERNAME");
         }
         if (!Files.exists(directory().resolve("admin-token"), LinkOption.NOFOLLOW_LINKS)) {
-            return forbidden();
+            return forbidden().because(NO_TOKEN);
         }
         final Administrator admin = administrator();
         if (username.startsWith("@")
@@ -606,8 +611,14 @@ final class GateService {
                 && answer.json().path("errcode").asText("").equals("M_USER_IN_USE")) {
             return GateResponse.error(400, "M_USER_IN_USE");
         }
-        // What the administrator's API says is the gate's to know, not the caller's.
-        return answer.status() == 200 ? answer : GateResponse.error(502, "M_UNKNOWN");
+        return answer.status() == 200
+                ? answer
+                : unavailable("asking whether " + localpart + " is free", answer);
+    }
+
+    /** What the administrator's API says is the gate's log's to know, not the caller's. */
+    private static GateResponse unavailable(final String what, final GateResponse answer) {
+        return GateResponse.error(502, "M_UNKNOWN").because(what + " answered " + answer.refusal());
     }
 
     private GateResponse create(
@@ -630,10 +641,9 @@ final class GateService {
                                         MatrixRoutes.SET_USER,
                                         "@" + localpart + ":" + admin.server()),
                                 JSON.createObjectNode().put("password", password));
-                // What the administrator's API says is the gate's to know, not the caller's.
                 return created.status() == 200 || created.status() == 201
                         ? created
-                        : GateResponse.error(502, "M_UNKNOWN");
+                        : unavailable("making the account " + localpart, created);
             }
         }
     }
@@ -665,10 +675,25 @@ final class GateService {
     }
 
     private Administrator administrator() throws IOException, Failure {
-        final String token = GateFiles.readToken(directory().resolve("admin-token"));
+        final Path file = directory().resolve("admin-token");
+        final String token;
+        try {
+            token = GateFiles.readToken(file);
+        } catch (final NoSuchFileException ex) {
+            throw new IOException(NO_TOKEN, ex);
+        } catch (final IOException ex) {
+            throw new IOException(
+                    "the gate's administrator token cannot be read: "
+                            + (ex.getMessage() == null
+                                    ? ex.getClass().getSimpleName()
+                                    : ex.getMessage()),
+                    ex);
+        }
         final GateResponse identity = backend.exchange(token, Ask.of(MatrixRoutes.WHOAMI), null);
         if (identity.status() != 200) {
-            throw new IOException("the gate administrator is not available");
+            throw new IOException(
+                    "the homeserver did not take the gate's administrator token: whoami answered "
+                            + identity.refusal());
         }
         final String id = identity.json().path("user_id").asText("");
         if (!id.startsWith("@porelo:") || id.length() <= "@porelo:".length()) {

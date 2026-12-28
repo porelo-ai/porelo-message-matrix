@@ -38,6 +38,7 @@ class GateTest {
     private final String adminToken = Accounts.secret();
     private int forwardStatus = 200;
     private String lastAnswer = "";
+    private @Nullable Failure unreachable;
 
     @BeforeEach
     void prepare() throws Exception {
@@ -61,8 +62,12 @@ class GateTest {
                             public GateResponse exchange(
                                     final String token,
                                     final Ask ask,
-                                    final @Nullable JsonNode body) {
+                                    final @Nullable JsonNode body)
+                                    throws Failure {
                                 final String path = address(ask);
+                                if (unreachable != null) {
+                                    throw unreachable;
+                                }
 
                                 calls.add(path);
                                 if (path.endsWith("whoami")) {
@@ -91,13 +96,16 @@ class GateTest {
                             }
 
                             @Override
-                            public int forward(final GateRequest request, final OutputStream out)
+                            public GateService.Passed forward(
+                                    final GateRequest request, final OutputStream out)
                                     throws java.io.IOException {
                                 calls.add(request.path());
                                 new GateResponse(
                                                 forwardStatus, MatrixClient.JSON.createObjectNode())
                                         .write(out, false);
-                                return forwardStatus;
+                                return new GateService.Passed(
+                                        forwardStatus,
+                                        forwardStatus < 400 ? "" : "M_LIMIT_EXCEEDED");
                             }
 
                             @Override
@@ -439,7 +447,7 @@ class GateTest {
         assertThat(request("GET", "/_matrix/client/versions", "", "")).isEqualTo(400);
         assertThat(log.toString(StandardCharsets.UTF_8))
                 .as("a homeserver's refusal")
-                .isEqualTo("alice GET /_matrix/client/versions 400\n");
+                .isEqualTo("alice GET /_matrix/client/versions 400 M_LIMIT_EXCEEDED\n");
         log.reset();
         assertThat(register("{\"username\":\"bob\"}")).isEqualTo(400);
         assertThat(log.toString(StandardCharsets.UTF_8))
@@ -457,7 +465,10 @@ class GateTest {
         GateFiles.write(GateFiles.directory(env).resolve("admin-token"), Accounts.secret(), true);
         assertThat(register(registration("alice"))).as("a failure inside the gate").isEqualTo(502);
         assertThat(log.toString(StandardCharsets.UTF_8))
-                .isEqualTo("alice POST /_matrix/client/v3/register 502\n");
+                .as("its reason, and nothing of the request")
+                .startsWith("alice POST /_matrix/client/v3/register 502 the gate token is not")
+                .hasLineCount(1)
+                .doesNotContain("fixture");
     }
 
     /** Harm guarded: a connection ends unasked, or stays open against what the client asked. */
@@ -671,5 +682,33 @@ class GateTest {
         } catch (final Ask.Refused ex) {
             throw new AssertionError(ex);
         }
+    }
+
+    /** Harm guarded: every sign-in fails with 502 and no log says what the host has to mend. */
+    @Test
+    void a502NamesItsReasonInTheLogAndNotToTheClient() throws Exception {
+        final Path token = GateFiles.directory(env).resolve("admin-token");
+        Files.setPosixFilePermissions(
+                token, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r--r--"));
+        assert502("the gate's administrator token cannot be read: gate file is not private");
+
+        GateFiles.write(token, adminToken, true);
+        unreachable =
+                new Failure(Exit.TEMPORARY, "homeserver not reachable for fixture\n: no such file");
+        assert502("homeserver not reachable for *** : no such file");
+    }
+
+    private void assert502(final String reason) throws Exception {
+        log.reset();
+        assertThat(register(registration("alice"))).isEqualTo(502);
+        assertThat(log.toString(StandardCharsets.UTF_8))
+                .as("the log line")
+                .startsWith("alice POST /_matrix/client/v3/register 502 " + reason)
+                .hasLineCount(1)
+                .doesNotContain(adminToken);
+        assertThat(lastAnswer)
+                .as("what the client reads")
+                .contains("M_UNKNOWN")
+                .doesNotContain("reachable", "token");
     }
 }

@@ -113,7 +113,7 @@ class ReadinessProbeTest extends StartupDiagnosticsFixture {
         final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
             for (int second = 0; second < 3; second++) {
-                homeserver.answer(503, "{}");
+                homeserver.answer(503, "{\"errcode\":\"M_X\",\"error\":\"starting\"}", 5);
             }
             assertThatThrownBy(
                             () ->
@@ -129,7 +129,9 @@ class ReadinessProbeTest extends StartupDiagnosticsFixture {
                                             () -> clock.advance(Duration.ofSeconds(1))))
                     .as("the homeserver never becomes ready within the budget")
                     .isInstanceOf(Failure.class)
-                    .hasMessageContaining("did not answer within 3 s");
+                    .hasMessageContaining("did not answer within 3 s")
+                    .as("what the last try met")
+                    .hasMessageContaining("503 M_X: starting, to wait 5 s");
             assertThat(stderr.toString(StandardCharsets.UTF_8).lines().toList().getLast())
                     .as("even a timeout shorter than the interval ends with the named wait")
                     .isEqualTo(

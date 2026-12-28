@@ -122,4 +122,53 @@ class MatrixClientSocketTest {
                                     .hasMessageContaining("not reachable");
                         });
     }
+
+    /** Harm guarded: a homeserver has a token, or a line of its own, written to a log. */
+    @Test
+    void whatTheHomeserverSendsBackInAnIdOrALengthIsNotShown() throws Exception {
+        final String token = "9".repeat(30);
+        try (FakeSocketHomeserver server =
+                new FakeSocketHomeserver(
+                        dir.resolve("hs.sock"),
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 2\r\n\r\n{}")) {
+            assertThatThrownBy(
+                            () ->
+                                    client(token)
+                                            .put(
+                                                    Ask.of(
+                                                            MatrixRoutes.SET_STATE,
+                                                            "!" + token + "\nFORGED",
+                                                            "m.x"),
+                                                    MatrixClient.JSON.createObjectNode()))
+                    .hasMessageContaining("answered 403")
+                    .message()
+                    .hasLineCount(1)
+                    .doesNotContain(token);
+        }
+        try (FakeSocketHomeserver server =
+                new FakeSocketHomeserver(
+                        dir.resolve("hs.sock"),
+                        "HTTP/1.1 200 OK\r\nContent-Length: " + token + "\r\n\r\n")) {
+            assertThatThrownBy(
+                            () ->
+                                    client(token)
+                                            .post(
+                                                    RawAsk.post("/_matrix/x"),
+                                                    MatrixClient.JSON.createObjectNode()))
+                    .hasMessageContaining("invalid HTTP body length")
+                    .message()
+                    .doesNotContain(token);
+        }
+    }
+
+    /** Harm guarded: a header no JDK takes ends a verb without a word. */
+    @Test
+    void headersTheJdkRefusesDoNotEndTheVerb() throws Exception {
+        try (FakeSocketHomeserver server =
+                new FakeSocketHomeserver(
+                        dir.resolve("hs.sock"),
+                        "HTTP/1.1 200 OK\r\nX: 1\r\n X: 2\r\nContent-Length: 2\r\n\r\n{}")) {
+            assertThat(client("t").get(RawAsk.get("/_matrix/x")).isEmpty()).isTrue();
+        }
+    }
 }

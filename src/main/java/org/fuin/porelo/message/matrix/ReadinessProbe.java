@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,7 +25,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.forge.http.Http;
+import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.forge.http.Observed;
+import org.fuin.porelo.forge.http.Sent;
+import org.jspecify.annotations.Nullable;
 
 /** Waits for the homeserver to answer and reports a safe startup cause. */
 final class ReadinessProbe {
@@ -83,16 +87,18 @@ final class ReadinessProbe {
     /** Until the homeserver answers on its port, within the limit given. */
     static void awaitUp(final URI url, final Duration within, final PrintStream err)
             throws Failure {
-        if (!answersWithin(
-                url,
-                within,
-                Clock.systemUTC(),
-                System::nanoTime,
-                Progress.INTERVAL,
-                err,
-                () -> Thread.sleep(Limits.polling(PROBE_INTERVAL)),
-                progressSecrets(Map.of()))) {
-            throw new Failure(Exit.TEMPORARY, timeout(url, within));
+        final String last =
+                lastFailure(
+                        url,
+                        within,
+                        Clock.systemUTC(),
+                        System::nanoTime,
+                        Progress.INTERVAL,
+                        err,
+                        () -> Thread.sleep(Limits.polling(PROBE_INTERVAL)),
+                        progressSecrets(Map.of()));
+        if (last != null) {
+            throw new Failure(Exit.TEMPORARY, timeout(url, within, last));
         }
     }
 
@@ -109,18 +115,20 @@ final class ReadinessProbe {
             final Pause pause,
             final String... secrets)
             throws Failure {
-        if (!answersWithin(
-                url,
-                within,
-                clock,
-                nanoTime,
-                interval,
-                err,
-                pause,
-                progressSecrets(env, secrets))) {
+        final String last =
+                lastFailure(
+                        url,
+                        within,
+                        clock,
+                        nanoTime,
+                        interval,
+                        err,
+                        pause,
+                        progressSecrets(env, secrets));
+        if (last != null) {
             throw new Failure(
                     Exit.TEMPORARY,
-                    timeout(url, within) + "\n" + startupCause(env, unit, List.of(secrets)));
+                    timeout(url, within, last) + "\n" + startupCause(env, unit, List.of(secrets)));
         }
     }
 
@@ -154,15 +162,21 @@ final class ReadinessProbe {
                 });
     }
 
-    private static String timeout(final URI url, final Duration within) {
+    /** With what the last try met, which tells a homeserver that refuses from one not there. */
+    private static String timeout(final URI url, final Duration within, final String last) {
         return "the homeserver at "
                 + Config.shown(url)
                 + " did not answer within "
                 + within.toSeconds()
-                + " s";
+                + " s"
+                + (last.isEmpty() ? "" : "; the last try: " + last);
     }
 
-    private static boolean answersWithin(
+    /**
+     * Null once the homeserver answers, else what the last try before the limit met: its refusal,
+     * or why no answer came.
+     */
+    private static @Nullable String lastFailure(
             final URI url,
             final Duration within,
             final Clock clock,
@@ -172,8 +186,14 @@ final class ReadinessProbe {
             final Pause pause,
             final List<String> secrets)
             throws Failure {
-        final HttpClient http =
-                HttpClient.newBuilder().connectTimeout(Limits.services(PROBE_TIMEOUT)).build();
+        // Its timeout holds for the body too, which a port that never ends one would hold open.
+        final Http http =
+                new Http(
+                        HttpClient.newBuilder()
+                                .connectTimeout(Limits.services(PROBE_TIMEOUT))
+                                .build(),
+                        HttpObserver.NONE);
+        String last = "";
         final Instant deadline = clock.instant().plus(within);
         final URI asked = url.resolve(MatrixRoutes.VERSIONS.template());
         // The whole wait is one request to the observer: a start is tried hundreds of times.
@@ -188,17 +208,22 @@ final class ReadinessProbe {
             while (clock.instant().isBefore(deadline)) {
                 progress.tick();
                 try {
-                    final HttpResponse<Void> response =
+                    try (Sent<byte[]> sent =
                             http.send(
-                                    probe(asked, observed), HttpResponse.BodyHandlers.discarding());
-                    if (response.statusCode() == 200) {
-                        observed.answered(200, response.headers());
-                        observed.sent(0);
-                        observed.ended(0);
-                        return true;
+                                    MatrixRoutes.VERSIONS,
+                                    probe(asked, observed),
+                                    HttpResponse.BodyHandlers.ofByteArray())) {
+                        final HttpResponse<byte[]> response = sent.response();
+                        if (response.statusCode() == 200) {
+                            observed.answered(200, response.headers());
+                            observed.sent(0);
+                            observed.ended(0);
+                            return null;
+                        }
+                        last = "answered " + Refusal.of(reply(response), secrets);
                     }
                 } catch (final IOException ex) {
-                    // Not listening yet.
+                    last = Refusal.clean(unanswered(ex), secrets);
                 } catch (final InterruptedException ex) {
                     observed.failed("interrupted");
                     Thread.currentThread().interrupt();
@@ -216,18 +241,37 @@ final class ReadinessProbe {
             }
             progress.timeout();
             observed.failed("timeout");
-            return false;
+            return last;
         }
+    }
+
+    private static Wire.Reply reply(final HttpResponse<byte[]> response) {
+        return new Wire.Reply(
+                response.statusCode(),
+                response.body(),
+                new byte[0],
+                Refusal.retryAfter(response.headers()));
+    }
+
+    /** Why a try got no answer; the client's own words would name a verb's limit, not a try's. */
+    private static String unanswered(final IOException failure) {
+        return failure instanceof HttpTimeoutException
+                ? "no answer within " + Limits.services(PROBE_TIMEOUT).toSeconds() + " s"
+                : MatrixClient.cause(failure);
     }
 
     /**
      * One try. A port that takes the connection and never answers holds no request past its limit,
      * so the wait's own is kept.
      */
-    private static HttpRequest probe(final URI asked, final Observed observed) {
-        return SocketWire.traced(
-                HttpRequest.newBuilder(asked).timeout(Limits.services(PROBE_TIMEOUT)).build(),
-                observed.headers());
+    private static HttpRequest.Builder probe(final URI asked, final Observed observed) {
+        return HttpRequest.newBuilder(
+                SocketWire.traced(
+                        HttpRequest.newBuilder(asked)
+                                .timeout(Limits.services(PROBE_TIMEOUT))
+                                .build(),
+                        observed.headers()),
+                (name, value) -> true);
     }
 
     private static String startupCause(

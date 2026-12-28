@@ -11,6 +11,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A homeserver on loopback that answers what a test queues and records what it was asked, so each
@@ -21,7 +22,7 @@ final class FakeHomeserver implements AutoCloseable {
     record Request(
             String method, String rawPath, String query, String authorization, String body) {}
 
-    private record Answer(int status, String body, String location) {}
+    private record Answer(int status, String body, String location, @Nullable Integer retryAfter) {}
 
     private final HttpServer server;
 
@@ -45,13 +46,19 @@ final class FakeHomeserver implements AutoCloseable {
     }
 
     synchronized FakeHomeserver answer(final int status, final String body) {
-        answers.add(new Answer(status, body, null));
+        answers.add(new Answer(status, body, null, null));
+        return this;
+    }
+
+    /** An answer that asks to wait {@code retryAfter} seconds in its header. */
+    synchronized FakeHomeserver answer(final int status, final String body, final int retryAfter) {
+        answers.add(new Answer(status, body, null, retryAfter));
         return this;
     }
 
     /** A redirect elsewhere, as a homeserver taken over or misconfigured might answer. */
     synchronized FakeHomeserver redirect(final int status, final String location) {
-        answers.add(new Answer(status, "", location));
+        answers.add(new Answer(status, "", location, null));
         return this;
     }
 
@@ -81,6 +88,7 @@ final class FakeHomeserver implements AutoCloseable {
                             ? new Answer(
                                     500,
                                     "{\"errcode\":\"M_UNKNOWN\",\"error\":\"nothing queued\"}",
+                                    null,
                                     null)
                             : answers.poll();
         }
@@ -88,6 +96,9 @@ final class FakeHomeserver implements AutoCloseable {
         exchange.getResponseHeaders().add("Content-Type", "application/json");
         if (answer.location() != null) {
             exchange.getResponseHeaders().add("Location", answer.location());
+        }
+        if (answer.retryAfter() != null) {
+            exchange.getResponseHeaders().add("Retry-After", answer.retryAfter().toString());
         }
         exchange.sendResponseHeaders(answer.status(), bytes.length == 0 ? -1 : bytes.length);
         try (OutputStream out = exchange.getResponseBody()) {

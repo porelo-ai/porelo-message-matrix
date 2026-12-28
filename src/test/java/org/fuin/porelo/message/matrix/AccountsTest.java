@@ -270,4 +270,32 @@ class AccountsTest {
                     .isEqualTo("Bearer first");
         }
     }
+
+    /** Harm guarded: a person is told that a homeserver refused, and not what it said. */
+    @Test
+    void aRefusalToAskForANameSaysAllTheHomeserverSaid() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(
+                    429,
+                    "{\"errcode\":\"M_LIMIT_EXCEEDED\",\"error\":\"Too many requests\","
+                            + "\"retry_after_ms\":2000}",
+                    2);
+            assertThatThrownBy(() -> Accounts.available(homeserver.client(""), "bob"))
+                    .hasMessageContaining("429")
+                    .hasMessageContaining("M_LIMIT_EXCEEDED")
+                    .hasMessageContaining("Too many requests")
+                    .hasMessageContaining("to wait 2 s");
+        }
+    }
+
+    /** Harm guarded: a password a homeserver echoes reaches a person's terminal. */
+    @Test
+    void aRefusedLoginNeverShowsItsPassword() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(
+                    403, "{\"errcode\":\"M_FORBIDDEN\",\"error\":\"no derived-word here\"}");
+            assertThatThrownBy(() -> Accounts.login(homeserver.client(""), "bob", "derived-word"))
+                    .hasMessageContaining("403 M_FORBIDDEN: no *** here");
+        }
+    }
 }

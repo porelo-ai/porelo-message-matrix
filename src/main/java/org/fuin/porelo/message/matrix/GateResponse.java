@@ -12,20 +12,57 @@ final class GateResponse {
     private final byte[] wire;
     private final String location;
 
+    /** What the homeserver said, for the gate alone; a client gets the body. */
+    private final String refusal;
+
+    /** Why the gate answers so, for its log. */
+    private final String reason;
+
     GateResponse(final int status, final JsonNode body) {
-        this(status, body.toString().getBytes(StandardCharsets.UTF_8), new byte[0], "");
+        this(status, body.toString().getBytes(StandardCharsets.UTF_8), new byte[0], "", "", "");
     }
 
     private GateResponse(
-            final int status, final byte[] body, final byte[] wire, final String location) {
+            final int status,
+            final byte[] body,
+            final byte[] wire,
+            final String location,
+            final String refusal,
+            final String reason) {
         this.status = status;
         this.body = body;
         this.wire = wire;
         this.location = location;
+        this.refusal = refusal;
+        this.reason = reason;
     }
 
-    static GateResponse upstream(final Wire.Reply reply) {
-        return new GateResponse(reply.statusCode(), reply.body(), reply.raw(), "");
+    /** The homeserver's answer, with {@code refusal} its words without any secret. */
+    static GateResponse upstream(final Wire.Reply reply, final String refusal) {
+        final String errcode = reply.statusCode() < 400 ? "" : Refusal.errcode(reply.body());
+        return new GateResponse(
+                reply.statusCode(),
+                reply.body(),
+                reply.raw(),
+                "",
+                refusal,
+                // One left out of the refusal is an echoed secret.
+                refusal.contains(errcode) ? errcode : "");
+    }
+
+    /** The same answer to the client, with why it is given for the gate's log. */
+    GateResponse because(final String why) {
+        return new GateResponse(status, body, wire, location, refusal, why);
+    }
+
+    /** What the homeserver said, its status first; the status alone for an answer of the gate's. */
+    String refusal() {
+        return refusal.isEmpty() ? String.valueOf(status) : refusal;
+    }
+
+    /** Why the gate answers so, in words its log may hold; empty where the status says it. */
+    String reason() {
+        return reason;
     }
 
     static GateResponse error(final int status, final String code) {
@@ -39,11 +76,11 @@ final class GateResponse {
 
     /** The answer to a browser's preflight, its headers those of {@link #write}. */
     static GateResponse preflight() {
-        return new GateResponse(204, new byte[0], new byte[0], "");
+        return new GateResponse(204, new byte[0], new byte[0], "", "", "");
     }
 
     static GateResponse redirect(final String location) {
-        return new GateResponse(302, new byte[0], new byte[0], location);
+        return new GateResponse(302, new byte[0], new byte[0], location, "", "");
     }
 
     int status() {
@@ -51,7 +88,13 @@ final class GateResponse {
     }
 
     JsonNode json() throws IOException {
-        final JsonNode value = MatrixClient.JSON.readTree(body);
+        final JsonNode value;
+        try {
+            value = MatrixClient.JSON.readTree(body);
+        } catch (final IOException ex) {
+            // The parser's own message may quote the answer.
+            throw new IOException("homeserver answered no JSON object", ex);
+        }
         if (value == null || !value.isObject()) {
             throw new IOException("homeserver answered no JSON object");
         }

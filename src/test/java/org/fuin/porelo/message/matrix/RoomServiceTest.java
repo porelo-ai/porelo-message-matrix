@@ -275,4 +275,28 @@ class RoomServiceTest {
                         200,
                         "{\"joined\":{\"@core:localhost\":{\"display_name\":\"Agent Core\"},\"@matrix:localhost\":{\"display_name\":\"Agent Matrix\"}}}");
     }
+
+    /** Harm guarded: the vault's token, echoed by a homeserver, is printed with its refusal. */
+    @Test
+    void aRefusalSaysWhatTheHomeserverSaidWithoutTheToken() throws Exception {
+        try (FakeHomeserver server = new FakeHomeserver()) {
+            server.answer(
+                    401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"no fixture-value known\"}");
+            assertThatThrownBy(
+                            () ->
+                                    service(server)
+                                            .run(
+                                                    request(server, RoomService.Verb.READ, null),
+                                                    new RoomService.Lines() {
+                                                        @Override
+                                                        public void line(final String line) {}
+
+                                                        @Override
+                                                        public boolean failed() {
+                                                            return false;
+                                                        }
+                                                    }))
+                    .hasMessageContaining("401 M_UNKNOWN_TOKEN: no *** known");
+        }
+    }
 }

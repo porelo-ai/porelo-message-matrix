@@ -17,6 +17,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.fuin.porelo.forge.http.Http;
@@ -112,16 +113,21 @@ final class MatrixClient {
                 (route, request) -> {
                     try (Sent<byte[]> sent =
                             http.send(route, request, HttpResponse.BodyHandlers.ofByteArray())) {
-                        return new Wire.Reply(sent.response().statusCode(), sent.response().body());
+                        return new Wire.Reply(
+                                sent.response().statusCode(),
+                                sent.response().body(),
+                                new byte[0],
+                                Refusal.retryAfter(sent.response().headers()));
                     }
                 };
     }
 
     /**
      * A status and a JSON body, as the homeserver gave them - for the calls whose refusals are
-     * answers.
+     * answers. {@code refusal} is the status and what the homeserver said, without any secret, as a
+     * failure's message or a log shows it.
      */
-    record Answer(int status, JsonNode body) {
+    record Answer(int status, JsonNode body, String refusal) {
 
         String errcode() {
             return body.path("errcode").asText("");
@@ -194,12 +200,31 @@ final class MatrixClient {
         } catch (final IOException ex) {
             node = null;
         }
-        return new Answer(response.statusCode(), node == null ? JSON.createObjectNode() : node);
+        return new Answer(
+                response.statusCode(),
+                node == null ? JSON.createObjectNode() : node,
+                refusal(response, body));
+    }
+
+    /** The path as a message names it: a homeserver chooses the ids in it. */
+    private String shown(final HttpRequest request) {
+        return Refusal.clean(request.uri().getPath(), List.of(config.accessToken()));
+    }
+
+    /** What a refusal said, without this client's token and the secrets of the request's body. */
+    String refusal(final Wire.Reply reply, final @Nullable JsonNode body) {
+        return Refusal.of(reply, secrets(body));
+    }
+
+    private List<String> secrets(final @Nullable JsonNode body) {
+        final List<String> secrets = new ArrayList<>(Refusal.secretsIn(body));
+        secrets.add(config.accessToken());
+        return secrets;
     }
 
     /** An internal gate call whose refusal must retain the homeserver's complete HTTP answer. */
     Wire.Reply rawExchange(final Ask ask, final @Nullable JsonNode body) throws Failure {
-        return send(ask.route(), request(ask, body));
+        return send(ask.route(), request(ask, body), body);
     }
 
     private HttpRequest.Builder request(final Ask ask, final @Nullable JsonNode body)
@@ -295,7 +320,9 @@ final class MatrixClient {
         return host != null && host.toLowerCase(Locale.ROOT).endsWith(".localhost");
     }
 
-    private Wire.Reply send(final Route route, final HttpRequest.Builder request) throws Failure {
+    private Wire.Reply send(
+            final Route route, final HttpRequest.Builder request, final @Nullable JsonNode body)
+            throws Failure {
         // Asked at every request: a homeserver that restarted since the last one may have left its
         // port to another account.
         if (!"unix".equals(config.homeserver().getScheme())) {
@@ -317,7 +344,7 @@ final class MatrixClient {
                     "homeserver "
                             + Config.shown(config.homeserver())
                             + " not reachable: "
-                            + cause(ex),
+                            + Refusal.clean(cause(ex), secrets(body)),
                     ex);
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -332,19 +359,13 @@ final class MatrixClient {
         }
         final HttpRequest.Builder builder = body == null ? request(ask).GET() : request(ask, body);
         final HttpRequest request = builder.build();
-        final Wire.Reply response = send(ask.route(), builder);
+        final Wire.Reply response = send(ask.route(), builder, body);
         final int status = response.statusCode();
         if (status >= 200 && status < 300) {
             return parse(response.body(), request);
         }
         final String reason =
-                request.method()
-                        + " "
-                        + request.uri().getPath()
-                        + " answered "
-                        + status
-                        + " "
-                        + matrixError(response.body());
+                request.method() + " " + shown(request) + " answered " + refusal(response, body);
         if (status == 401 || status == 403) {
             throw new Failure(Exit.NOT_PERMITTED, reason);
         }
@@ -360,20 +381,18 @@ final class MatrixClient {
         throw new Failure(Exit.PROTOCOL, reason);
     }
 
-    private static JsonNode parse(final byte[] body, final HttpRequest request) throws Failure {
+    private JsonNode parse(final byte[] body, final HttpRequest request) throws Failure {
         try {
             final JsonNode node = JSON.readTree(body);
             if (node == null || !node.isObject()) {
                 throw new Failure(
                         Exit.PROTOCOL,
-                        request.uri().getPath() + " answered something that is not a JSON object");
+                        shown(request) + " answered something that is not a JSON object");
             }
             return node;
         } catch (final IOException ex) {
             throw new Failure(
-                    Exit.PROTOCOL,
-                    request.uri().getPath() + " answered something that is not JSON",
-                    ex);
+                    Exit.PROTOCOL, shown(request) + " answered something that is not JSON", ex);
         }
     }
 
@@ -414,19 +433,6 @@ final class MatrixClient {
         return notAccepted
                 ? "the connection was not accepted (refused, or no route)"
                 : failure.getClass().getName();
-    }
-
-    /** The homeserver's own words for a refusal, so the person reading stderr sees why. */
-    private static String matrixError(final byte[] body) {
-        try {
-            final JsonNode node = JSON.readTree(body);
-            if (node != null && node.isObject()) {
-                return node.path("errcode").asText("") + ": " + node.path("error").asText("");
-            }
-        } catch (final IOException ex) {
-            // Not JSON: the status alone has to do.
-        }
-        return "(no Matrix error in the answer)";
     }
 
     private static byte[] bytes(final JsonNode body) {

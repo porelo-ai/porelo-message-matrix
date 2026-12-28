@@ -382,6 +382,18 @@ final class GateRequest {
         return query.getOrDefault(name, "");
     }
 
+    /** The caller's token and the passwords and tokens in the body, for a log to leave out. */
+    List<String> secrets() {
+        final List<String> secrets = new ArrayList<>();
+        secrets.add(token());
+        try {
+            secrets.addAll(Refusal.secretsIn(MatrixClient.JSON.readTree(body)));
+        } catch (final IOException ex) {
+            // Not JSON: no field names a secret.
+        }
+        return secrets;
+    }
+
     byte[] body() {
         return body;
     }

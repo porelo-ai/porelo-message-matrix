@@ -20,7 +20,7 @@ class GateResponseTest {
                 SocketWire.read(
                         new ByteArrayInputStream(wire.getBytes(StandardCharsets.US_ASCII)), "GET");
         final var out = new ByteArrayOutputStream();
-        GateResponse.upstream(reply).write(out, false);
+        GateResponse.upstream(reply, "401").write(out, false);
         assertThat(out.toString(StandardCharsets.US_ASCII))
                 .as("the entire refusal survives unchanged")
                 .isEqualTo(wire);

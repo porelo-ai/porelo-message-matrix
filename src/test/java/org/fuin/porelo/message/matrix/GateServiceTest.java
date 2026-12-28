@@ -48,6 +48,7 @@ class GateServiceTest {
     private boolean takenAtSecondAsk;
     private int asked;
     private String lastAnswer = "";
+    private String lastReason = "";
 
     /** What the person's account data was set to through the gate, by path, with whose token. */
     private final Map<String, String> accountData = new java.util.LinkedHashMap<>();
@@ -59,12 +60,15 @@ class GateServiceTest {
 
     /** As a real administrator's API words a failure: what the caller must not read. */
     private static GateResponse adminFailure(final int status) {
-        return new GateResponse(
-                status,
+        final byte[] body =
                 MatrixClient.JSON
                         .createObjectNode()
                         .put("errcode", "M_UNKNOWN")
-                        .put("error", ADMIN_DETAIL));
+                        .put("error", ADMIN_DETAIL)
+                        .toString()
+                        .getBytes(StandardCharsets.UTF_8);
+        return GateResponse.upstream(
+                new Wire.Reply(status, body), status + " M_UNKNOWN: " + ADMIN_DETAIL);
     }
 
     @BeforeEach
@@ -157,7 +161,7 @@ class GateServiceTest {
                                 if (path.startsWith("/_synapse/")
                                         && path.endsWith("/login")
                                         && adminLoginStatus != 200) {
-                                    return GateResponse.error(adminLoginStatus, "M_FORBIDDEN");
+                                    return adminFailure(adminLoginStatus);
                                 }
                                 if (path.endsWith("/v3/login") && loginStatus != 200) {
                                     return GateResponse.error(loginStatus, "M_FORBIDDEN");
@@ -187,12 +191,13 @@ class GateServiceTest {
                             }
 
                             @Override
-                            public int forward(final GateRequest request, final OutputStream out)
+                            public GateService.Passed forward(
+                                    final GateRequest request, final OutputStream out)
                                     throws IOException {
                                 calls.add(request.path());
                                 new GateResponse(200, MatrixClient.JSON.createObjectNode())
                                         .write(out, false);
-                                return 200;
+                                return new GateService.Passed(200, "");
                             }
 
                             @Override
@@ -323,9 +328,11 @@ class GateServiceTest {
                 switch (answer) {
                     case GateService.Answer.Own own -> {
                         own.response().write(out, false);
+                        lastReason = own.response().reason();
                         yield own.response().status();
                     }
-                    case GateService.Answer.Forwarded forwarded -> forwarded.copy().to(out);
+                    case GateService.Answer.Forwarded forwarded ->
+                            forwarded.copy().to(out).status();
                 };
         lastAnswer = out.toString(StandardCharsets.UTF_8);
         return status;
@@ -536,12 +543,13 @@ class GateServiceTest {
                             }
 
                             @Override
-                            public int forward(final GateRequest request, final OutputStream out)
+                            public GateService.Passed forward(
+                                    final GateRequest request, final OutputStream out)
                                     throws IOException {
                                 reached.add(request.path());
                                 new GateResponse(200, MatrixClient.JSON.createObjectNode())
                                         .write(out, false);
-                                return 200;
+                                return new GateService.Passed(200, "");
                             }
 
                             @Override
@@ -1314,8 +1322,14 @@ class GateServiceTest {
                                 "",
                                 "{\"type\":\"m.login.token\",\"token\":\"" + token + "\"}"))
                 .as("the administrator's login refused")
-                .isEqualTo(403);
-        assertThat(lastAnswer).doesNotContain("access_token");
+                .isEqualTo(502);
+        assertThat(lastAnswer)
+                .as("nothing of what the administrator's API said")
+                .contains("M_UNKNOWN")
+                .doesNotContain("access_token", ADMIN_DETAIL);
+        assertThat(lastReason)
+                .as("why, for the log")
+                .isEqualTo("signing the login in answered 403 M_UNKNOWN: " + ADMIN_DETAIL);
     }
 
     /** Harm guarded: a group file nobody can read admits whoever asks. */
@@ -1392,11 +1406,17 @@ class GateServiceTest {
         createStatus = 500;
         assertThat(register(registration("alice"))).as("creation failed").isEqualTo(502);
         assertThat(lastAnswer).as("what creation said").doesNotContain(ADMIN_DETAIL);
+        assertThat(lastReason)
+                .as("why creation failed, for the log")
+                .isEqualTo("making the account alice answered 500 M_UNKNOWN: " + ADMIN_DETAIL);
         assertThat(calls).as("no login").noneMatch(path -> path.endsWith("/v3/login"));
         availabilityStatus = 500;
         calls.clear();
         assertThat(register(registration("alice"))).as("asking failed").isEqualTo(502);
         assertThat(lastAnswer).as("what asking said").doesNotContain(ADMIN_DETAIL);
+        assertThat(lastReason)
+                .as("why asking failed, for the log")
+                .isEqualTo("asking whether alice is free answered 500 M_UNKNOWN: " + ADMIN_DETAIL);
         assertNoAccountWasMade();
     }
 
@@ -1504,5 +1524,14 @@ class GateServiceTest {
         } catch (final Ask.Refused ex) {
             throw new AssertionError(ex);
         }
+    }
+
+    /** Harm guarded: a gate without its token refuses every newcomer, and nobody learns why. */
+    @Test
+    void aRegistrationWithoutTheAdministratorsTokenSaysSoToTheLogAlone() throws Exception {
+        Files.delete(GateFiles.directory(env).resolve("admin-token"));
+        assertThat(register(registration("alice"))).isEqualTo(403);
+        assertThat(lastReason).isEqualTo("the gate keeps no administrator token");
+        assertThat(lastAnswer).doesNotContain("administrator");
     }
 }

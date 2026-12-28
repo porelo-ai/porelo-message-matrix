@@ -278,6 +278,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A refusal of the homeserver is told whole, on stderr and in the gate's log: its status, `errcode`, `error` and the
+  wait it asks for, with every token and password of the request replaced by `***`. Before, some failures named the
+  status alone, `room` named only the exit code, and a wait was never told. A gate that answers 502 says why in its log,
+  a homeserver that does not come up is told with what its last answer was, and `gate --prepare` says why there is no
+  administrator yet.
+- The gate answers 502 `M_UNKNOWN` when the administrator's API refuses to sign a login in. Before, it passed that
+  answer on to the client.
 - `setup` keeps every session of an account when the homeserver is briefly unavailable or limits requests while it is
   asked whose the kept token is: the verb ends 75. Before, any answer but a yes counted as a lost token, and every
   session of the account was signed out. Only a token the homeserver no longer knows, or knows as another account's, is

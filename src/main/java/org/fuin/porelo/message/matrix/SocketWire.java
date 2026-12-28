@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
@@ -317,7 +318,8 @@ final class SocketWire implements Wire {
                     }
                 };
         final Reply parsed = readParsed(recording, method);
-        return new Reply(parsed.statusCode(), parsed.body(), raw.toByteArray());
+        return new Reply(
+                parsed.statusCode(), parsed.body(), raw.toByteArray(), parsed.retryAfter());
     }
 
     private static Reply readParsed(final InputStream in, final String method) throws IOException {
@@ -360,7 +362,18 @@ final class SocketWire implements Wire {
         } else {
             copy(in, body, MAX_BODY + 1, true);
         }
-        return new Reply(status, body.toByteArray());
+        return new Reply(
+                status,
+                body.toByteArray(),
+                new byte[0],
+                Refusal.retryAfter(retryAfterAlone(headers.get("Retry-After"))));
+    }
+
+    /** Of the server's headers only this one: the JDK refuses names that a server may send. */
+    private static HttpHeaders retryAfterAlone(final @Nullable String value) {
+        return value == null
+                ? NO_HEADERS
+                : HttpHeaders.of(Map.of("Retry-After", List.of(value)), (name, each) -> true);
     }
 
     private static long number(final String text, final int radix) throws IOException {
@@ -370,7 +383,8 @@ final class SocketWire implements Wire {
         try {
             return Long.parseLong(text, radix);
         } catch (final NumberFormatException ex) {
-            throw new IOException("invalid HTTP body length", ex);
+            // Without its cause, which quotes what the server sent.
+            throw new IOException("invalid HTTP body length");
         }
     }
 
