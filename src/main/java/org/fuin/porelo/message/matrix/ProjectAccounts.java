@@ -23,8 +23,9 @@ final class ProjectAccounts {
 
     /**
      * Reuses {@code keptToken} when {@code /account/whoami} confirms it belongs to
-     * {@code @<localpart>}, else registers {@code localpart} with its derived password or takes it
-     * back with {@link Accounts#alone}.
+     * {@code @<localpart>}. When the homeserver no longer knows the token, or knows it as another
+     * account's, registers {@code localpart} with its derived password or takes it back with {@link
+     * Accounts#alone}; any other refusal is a failure that leaves every session as it is.
      */
     static Accounts.Session derivedAccount(
             final MatrixClient nobody,
@@ -38,6 +39,11 @@ final class ProjectAccounts {
             final String userId = whoami.body().path("user_id").asText("");
             if (whoami.status() == 200 && userId.startsWith("@" + localpart + ":")) {
                 return new Accounts.Session(userId, keptToken);
+            }
+            // Taking the account back ends every session, so only a token said to be unknown is
+            // lost.
+            if (whoami.status() != 200 && !unknownToken(whoami)) {
+                throw Accounts.refused("asking whose token is kept for " + localpart, whoami);
             }
         }
         final String password = Accounts.password(secret, localpart);
@@ -60,6 +66,10 @@ final class ProjectAccounts {
             }
             throw failure;
         }
+    }
+
+    private static boolean unknownToken(final MatrixClient.Answer whoami) {
+        return whoami.status() == 401 && "M_UNKNOWN_TOKEN".equals(whoami.errcode());
     }
 
     /** A conversation account's poll takes only a login's own account for a person. */

@@ -445,6 +445,30 @@ class LifecycleIT {
                 .isEqualTo(200);
     }
 
+    /** Harm guarded: a login whose kept token was signed out can never be set up again. */
+    @Test
+    @Timeout(300)
+    void aLoginWhoseKeptTokenWasSignedOutIsTakenBackBySetup() throws Exception {
+        final Talk talk = setup();
+        final String kept = talk.account().get(Config.ADMIN_TOKEN);
+        gated().direct(kept)
+                .post(
+                        RawAsk.post("/_matrix/client/v3/logout"),
+                        MatrixClient.JSON.createObjectNode());
+        final MatrixClient.Answer refused =
+                gated().direct(kept)
+                        .exchange(RawAsk.of("GET", "/_matrix/client/v3/account/whoami"), null);
+        assertThat(refused.status() + " " + refused.errcode())
+                .as("what the homeserver says of a token it ended")
+                .isEqualTo("401 M_UNKNOWN_TOKEN");
+
+        final Talk again = setup(PROJECT, talk.held());
+
+        assertThat(status(again.account().get(Config.ADMIN_TOKEN)))
+                .as("the login's new session")
+                .isEqualTo(200);
+    }
+
     @Test
     @Timeout(300)
     @DisplayName("A login token the homeserver refuses is said as not valid, with 78")

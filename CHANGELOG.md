@@ -278,6 +278,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `setup` keeps every session of an account when the homeserver is briefly unavailable or limits requests while it is
+  asked whose the kept token is: the verb ends 75. Before, any answer but a yes counted as a lost token, and every
+  session of the account was signed out. Only a token the homeserver no longer knows, or knows as another account's, is
+  taken for lost.
 - Settings that name the gate at `http://<name>.localhost:<port>` work for the person whose own client port that is,
   though the system manager holds it as root. Before, they were refused with 78. Any other port root holds, another
   person's client port among them, is still refused before anything is sent.

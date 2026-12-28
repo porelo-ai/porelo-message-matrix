@@ -3,7 +3,10 @@ package org.fuin.porelo.message.matrix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Harm guarded: a login whose account Porelo cannot sign in to is told to try again for ever, or a
@@ -37,5 +40,67 @@ class ProjectAccountsTest {
         assertThat(signInAnswered(500, "M_UNKNOWN").exitCode())
                 .as("the homeserver's own fault")
                 .isEqualTo(Exit.TEMPORARY);
+    }
+
+    /** Harm guarded: a homeserver that is briefly busy costs an account every session it has. */
+    @ParameterizedTest
+    @CsvSource({
+        "503,M_UNKNOWN,75",
+        "429,M_LIMIT_EXCEEDED,75",
+        "401,M_MISSING_TOKEN,77",
+        "403,M_FORBIDDEN,77",
+        "404,M_X,76"
+    })
+    void aKeptTokenTheHomeserverDoesNotCallUnknownKeepsEverySession(
+            final int status, final String errcode, final int exit) throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(status, "{\"errcode\":\"" + errcode + "\"}");
+            queueTakingBack(homeserver);
+
+            final Failure refused =
+                    catchThrowableOfType(Failure.class, () -> derivedWithKeptToken(homeserver));
+
+            assertThat(paths(homeserver))
+                    .as("nothing is signed in or out")
+                    .containsExactly("/_matrix/client/v3/account/whoami");
+            assertThat(refused.exitCode()).as("how the verb ends").isEqualTo(exit);
+            assertThat(refused)
+                    .as("the homeserver's answer")
+                    .hasMessageContaining(status + " " + errcode);
+        }
+    }
+
+    @Test
+    void aKeptTokenTheHomeserverCallsUnknownIsLostAndTheAccountTakenBack() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\"}");
+            queueTakingBack(homeserver);
+
+            assertThat(derivedWithKeptToken(homeserver).accessToken())
+                    .as("the new session's token")
+                    .isEqualTo("new");
+            assertThat(paths(homeserver))
+                    .as("every older session is ended")
+                    .contains("/_matrix/client/v3/logout/all");
+        }
+    }
+
+    private static Accounts.Session derivedWithKeptToken(final FakeHomeserver homeserver)
+            throws Failure {
+        return ProjectAccounts.derivedAccount(
+                homeserver.client(""), "porelo.bob", "secret", "syt_kept");
+    }
+
+    /** The name is taken, a login, every session ended, a login anew. */
+    private static void queueTakingBack(final FakeHomeserver homeserver) {
+        homeserver
+                .answer(400, "{\"errcode\":\"M_USER_IN_USE\"}")
+                .answer(200, "{\"user_id\":\"@porelo.bob:h\",\"access_token\":\"passing\"}")
+                .answer(200, "{}")
+                .answer(200, "{\"user_id\":\"@porelo.bob:h\",\"access_token\":\"new\"}");
+    }
+
+    private static List<String> paths(final FakeHomeserver homeserver) {
+        return homeserver.requests().stream().map(FakeHomeserver.Request::rawPath).toList();
     }
 }

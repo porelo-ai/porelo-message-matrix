@@ -242,7 +242,8 @@ final class Accounts {
         return new Session(userId, token);
     }
 
-    private static Failure refused(final String what, final MatrixClient.Answer answer) {
+    /** The failure for a refusal, its exit code telling whether trying again can help. */
+    static Failure refused(final String what, final MatrixClient.Answer answer) {
         final int status = answer.status();
         final int exit =
                 status == 429 || status >= 500
