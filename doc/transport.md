@@ -279,7 +279,12 @@ own for each login, apart from every other conversation. A name outside the cont
     people stay and read it.
   - `@porelo.<login>`, people and other logins' accounts stay.
   - An account in another of Porelo's rooms too stays active there and is named in `kept`.
-  - A homeserver that does not know the login's token has let it go already: `clear` ends 0 and says so in `kept`.
+  - A relay or task that cannot be taken out is 78, after the others, and named: its token may still be valid.
+  - Where the homeserver no longer knows the token of `@porelo.<login>`, `clear` signs that account in once with its
+    password, takes the relays and tasks out, and ends that one session again. A sign-in refused by the homeserver's limit
+    is 75, one refused for the password 78: the relays and tasks are left, and their tokens stay valid.
+  - A login the gate says is expelled, or whose account does not exist, was let go already: `clear` ends 0 and says so
+    in `kept`. One the gate refuses for another reason is 78: its relays and tasks are left, their tokens valid.
 - Where Porelo passed no secrets from `setup`, or what it kept names no gate, nothing is done and `kept` says why.
 - A homeserver not reached is 75.
 

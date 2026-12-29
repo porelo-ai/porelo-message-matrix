@@ -2,6 +2,9 @@ package org.fuin.porelo.message.matrix;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The {@code clear} verb's use case, called on its service with no stdin or stdout. */
 class ClearServiceTest {
@@ -60,7 +63,11 @@ class ClearServiceTest {
             "clear of the conversations on a gate that no longer knows the machine's token ends 0")
     void clearAfterTheHomeserverLetTheMachineGo() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver.answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}");
+            final String unknown = "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}";
+            homeserver
+                    .answer(401, unknown)
+                    .answer(401, unknown)
+                    .answer(200, "{\"available\":true}");
 
             org.assertj.core.api.Assertions.assertThat(
                             out(
@@ -73,6 +80,156 @@ class ClearServiceTest {
                                     "hosta"))
                     .as("nothing is left on the homeserver to clear, and it says so")
                     .contains("the homeserver had let this login go already");
+        }
+    }
+
+    /** Harm guarded: an expelled login's host can never be given back. */
+    @Test
+    void clearOfAnExpelledLoginEnds() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            final String expelled =
+                    "{\"errcode\":\"" + GateService.EXPELLED + "\",\"login\":\"hosta\"}";
+            homeserver.answer(403, expelled).answer(403, expelled);
+
+            org.assertj.core.api.Assertions.assertThat(
+                            out(
+                                    gate(homeserver.url()),
+                                    loginAccount(),
+                                    "clear",
+                                    "--project",
+                                    "demo",
+                                    "--login",
+                                    "hosta"))
+                    .contains("the homeserver had let this login go already");
+        }
+    }
+
+    /**
+     * Harm guarded: clear says a login is gone, and the tokens of its tasks and relays stay valid
+     * for good.
+     */
+    @ParameterizedTest
+    @CsvSource({"429, M_LIMIT_EXCEEDED, 75", "403, M_FORBIDDEN, 78"})
+    void clearThatCannotSignTheLoginInFails(final int status, final String errcode, final int exit)
+            throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            final String unknown = "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}";
+            homeserver
+                    .answer(401, unknown)
+                    .answer(401, unknown)
+                    .answer(400, "{\"errcode\":\"M_USER_IN_USE\"}")
+                    .answer(status, "{\"errcode\":\"" + errcode + "\"}");
+
+            org.assertj.core.api.Assertions.assertThat(
+                            reason(
+                                    gate(homeserver.url()),
+                                    loginAccount(),
+                                    "clear",
+                                    "--project",
+                                    "demo",
+                                    "--login",
+                                    "hosta"))
+                    .startsWith(exit + " ")
+                    .contains(errcode);
+        }
+    }
+
+    private static final String UNKNOWN = "{\"errcode\":\"M_UNKNOWN_TOKEN\",\"error\":\"unknown\"}";
+
+    private String clearing(final FakeHomeserver homeserver) {
+        return reason(
+                gate(homeserver.url()),
+                loginAccount(),
+                "clear",
+                "--project",
+                "demo",
+                "--login",
+                "hosta");
+    }
+
+    /** Harm guarded: another login's expulsion passes for this one's, whose tokens all work. */
+    @Test
+    void anotherLoginsExpulsionIsNotThisOnes() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            final String expelled =
+                    "{\"errcode\":\"" + GateService.EXPELLED + "\",\"login\":\"bob\"}";
+            homeserver.answer(403, expelled).answer(403, expelled);
+
+            org.assertj.core.api.Assertions.assertThat(clearing(homeserver))
+                    .startsWith(Exit.CONFIG + " ")
+                    .contains("hosta");
+        }
+    }
+
+    /**
+     * Harm guarded: clear ends 0 while the token of a relay it could not take out goes on working,
+     * and Porelo forgets the account.
+     */
+    @Test
+    void anAccountThatCannotBeTakenOutFailsTheClearByName() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            final String relay = "@porelo-relay-demo+plan.hosta:example.org";
+            homeserver
+                    .answer(200, "{\"user_id\":\"@porelo.hosta:example.org\"}")
+                    .answer(200, "{\"joined_rooms\":[\"!r:x\"]}")
+                    .answer(200, "{\"alias\":\"#porelo-demo+plan:example.org\"}")
+                    .answer(200, "{\"joined_rooms\":[\"!r:x\"]}")
+                    .answer(
+                            200,
+                            "{\"chunk\":[{\"state_key\":\""
+                                    + relay
+                                    + "\",\"content\":{\"membership\":\"join\"}}]}")
+                    .answer(403, "{\"errcode\":\"M_FORBIDDEN\"}");
+
+            org.assertj.core.api.Assertions.assertThat(clearing(homeserver))
+                    .startsWith(Exit.CONFIG + " ")
+                    .contains(relay);
+        }
+    }
+
+    /**
+     * Harm guarded: the session clear makes for the login outlives it, or ends those another
+     * project's setup has just made for the same account.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {200, 403})
+    void theSessionMadeForTheLoginIsEndedAndNoOther(final int rooms) throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(401, UNKNOWN)
+                    .answer(401, UNKNOWN)
+                    .answer(400, "{\"errcode\":\"M_USER_IN_USE\"}")
+                    .answer(
+                            200,
+                            "{\"user_id\":\"@porelo.hosta:example.org\",\"access_token\":\"new\"}")
+                    .answer(rooms, "{\"joined_rooms\":[]}")
+                    .answer(200, "{}");
+
+            if (rooms == 200) {
+                out(
+                        gate(homeserver.url()),
+                        loginAccount(),
+                        "clear",
+                        "--project",
+                        "demo",
+                        "--login",
+                        "hosta");
+            } else {
+                clearing(homeserver);
+            }
+
+            org.assertj.core.api.Assertions.assertThat(homeserver.requests())
+                    .extracting(FakeHomeserver.Request::rawPath)
+                    .endsWith(
+                            "/_matrix/client/v3/login",
+                            "/_matrix/client/v3/joined_rooms",
+                            "/_matrix/client/v3/logout");
+            org.assertj.core.api.Assertions.assertThat(
+                            homeserver.requests().getLast().authorization())
+                    .isEqualTo("Bearer new");
+            org.assertj.core.api.Assertions.assertThat(homeserver.requests().get(3).body())
+                    .as("a device of its own")
+                    .doesNotContain("device_id");
         }
     }
 

@@ -74,6 +74,17 @@ final class GateResponse {
                         .put("error", "Request refused by the host's gate"));
     }
 
+    /** Names the login too, so nobody who acts for another takes it for that one's. */
+    static GateResponse expelled(final String login) {
+        return new GateResponse(
+                403,
+                MatrixClient.JSON
+                        .createObjectNode()
+                        .put("errcode", GateService.EXPELLED)
+                        .put("error", "Request refused by the host's gate")
+                        .put("login", login));
+    }
+
     /** The answer to a browser's preflight, its headers those of {@link #write}. */
     static GateResponse preflight() {
         return new GateResponse(204, new byte[0], new byte[0], "", "", "");

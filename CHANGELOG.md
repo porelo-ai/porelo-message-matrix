@@ -285,6 +285,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `clear` sign an account in once instead of twice. Before, the homeserver's limit on sign-ins could refuse the second
   one, which left Porelo with an ended token: every later call answered 401 `M_UNKNOWN_TOKEN`, and the account was never
   taken out of its room.
+- `clear` signs a login's own account in again when only its token has ended, and takes its relays and tasks out. Before,
+  it called the login gone and ended with 0, while the tokens of its relays and tasks went on working. A login
+  the gate refuses is called gone only when it is expelled, which the gate now answers with an `errcode` of its own,
+  `ORG.FUIN.PORELO.EXPELLED`, and the login's name. A relay or task that could not be taken out fails the `clear` and
+  is named; before, it was only listed in `kept`.
 - `clear` ends an account's token before the account leaves its room. Before, a `clear` cut short between the two left
   its tokens valid for good.
 - `gate --prepare` keeps the administrator whose registration was not answered, and a busy homeserver no longer has it

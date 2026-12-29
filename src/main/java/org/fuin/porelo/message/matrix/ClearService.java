@@ -10,6 +10,7 @@ import static org.fuin.porelo.message.matrix.ProjectAccounts.loginId;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -104,21 +105,94 @@ final class ClearService {
         try {
             loginId = loginId(nobody, asLogin, login);
         } catch (final Failure failure) {
-            // A token the homeserver no longer knows: it let this login go, expelled or reset,
-            // and nothing of it is left there to clear.
             if (!(failure.getCause() instanceof Failure refused
                     && refused.exitCode() == Exit.NOT_PERMITTED)) {
                 throw failure;
             }
-            report.kept(
-                    "this login's accounts on " + Config.shown(url),
-                    "the homeserver had let this login go already: " + refused.getMessage());
+            // The token alone may have ended, while those of the login's tasks and relays work on.
+            final Accounts.Session again = signInAgain(nobody, asLogin, login, secret);
+            if (again == null) {
+                report.kept(
+                        "this login's accounts on " + Config.shown(url),
+                        "the homeserver had let this login go already: " + refused.getMessage());
+                return report.answer();
+            }
+            final MatrixClient passing = nobody.as(again.accessToken());
+            try {
+                takeOutOfConversations(
+                        project, own(nobody, passing, login, again.userId(), secret), home, report);
+            } catch (final Failure left) {
+                try {
+                    Accounts.logout(passing);
+                } catch (final Failure ending) {
+                    left.addSuppressed(ending);
+                }
+                throw left;
+            }
+            Accounts.logout(passing);
             return report.answer();
         }
-        final String server = AdminRoom.server(loginId);
-        final OwnAccounts own = new OwnAccounts(nobody, asLogin, login, server, secret);
-        takeOutOfConversations(project, own, home, report);
+        takeOutOfConversations(project, own(nobody, asLogin, login, loginId, secret), home, report);
         return report.answer();
+    }
+
+    private static OwnAccounts own(
+            final MatrixClient nobody,
+            final MatrixClient asLogin,
+            final String login,
+            final String loginId,
+            final String secret) {
+        return new OwnAccounts(nobody, asLogin, login, AdminRoom.server(loginId), secret);
+    }
+
+    /**
+     * A session of the login's own account, whose kept token was refused, signed in with its
+     * password; null when the homeserver let the login go: its gate says it is expelled, or nobody
+     * has the name. Refused by the gate for another reason, its accounts stand. The session is one
+     * more beside the others, since another project's setup may have made one just now.
+     */
+    private static Accounts.@Nullable Session signInAgain(
+            final MatrixClient nobody,
+            final MatrixClient asLogin,
+            final String login,
+            final String secret)
+            throws Failure {
+        final MatrixClient.Answer whoami = asLogin.exchange(Ask.of(MatrixRoutes.WHOAMI), null);
+        if (GateService.EXPELLED.equals(whoami.errcode())
+                && login.equals(whoami.body().path("login").asText())) {
+            return null;
+        }
+        if (whoami.status() == 403) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "the gate refuses the login "
+                            + login
+                            + " and does not say it is expelled, so its tasks and relays are left"
+                            + " in their conversations, their tokens valid: "
+                            + whoami.refusal());
+        }
+        if (!ProjectAccounts.unknownToken(whoami)) {
+            throw Accounts.refused("asking whose token is kept for the login " + login, whoami);
+        }
+        final String localpart = Administrator.ADMIN + "." + login;
+        if (Accounts.available(nobody, localpart)) {
+            return null;
+        }
+        try {
+            return Accounts.login(nobody, localpart, Accounts.password(secret, localpart));
+        } catch (final Failure failure) {
+            if (failure.exitCode() != Exit.NOT_PERMITTED) {
+                throw failure;
+            }
+            throw new Failure(
+                    Exit.CONFIG,
+                    "the token of @"
+                            + localpart
+                            + " has ended and its password is refused, so the login's tasks and"
+                            + " relays are left in their conversations, their tokens valid: "
+                            + failure.getMessage(),
+                    failure);
+        }
     }
 
     /** One login's accounts behind the machine's gate, and what signs them in. */
@@ -132,9 +206,13 @@ final class ClearService {
         }
     }
 
-    /** This login's relay and tasks out of {@code room}, each as itself; nobody else's. */
-    private static void takeOutOwn(
+    /**
+     * This login's relay and tasks out of {@code room}, each as itself; nobody else's. Answers
+     * those that could not be taken out, with why.
+     */
+    private static List<String> takeOutOwn(
             final OwnAccounts own, final String room, final ClearReport report) throws Failure {
+        final List<String> left = new ArrayList<>();
         final String suffix = ":" + own.server();
         final String loginSuffix = "." + own.login() + suffix;
         final Map<String, String> elsewhere = membersElsewhere(own.asLogin(), room);
@@ -166,9 +244,10 @@ final class ClearService {
                 if (failure.exitCode() == Exit.TEMPORARY) {
                     throw failure;
                 }
-                report.kept("the account " + id, failure.getMessage());
+                left.add(id + " (" + failure.getMessage() + ")");
             }
         }
+        return left;
     }
 
     /**
@@ -181,15 +260,22 @@ final class ClearService {
             final StateDirectory home,
             final ClearReport report)
             throws Failure {
+        final List<String> left = new ArrayList<>();
         for (final ConversationService.Standing standing :
                 ConversationService.standing(own.asLogin(), own.server(), project)) {
-            takeOutOwn(own, standing.room(), report);
+            left.addAll(takeOutOwn(own, standing.room(), report));
             final String relay =
                     "@" + standing.conversation().relay(own.login()) + ":" + own.server();
             forget(own.nobody(), relay, home, report);
             report.kept(
                     "the conversation " + standing.conversation().alias(own.server()),
                     "its content is archived nowhere; its people stay in it");
+        }
+        if (!left.isEmpty()) {
+            throw new Failure(
+                    Exit.CONFIG,
+                    "could not be taken out, so their tokens may still be valid: "
+                            + String.join(", ", left));
         }
     }
 

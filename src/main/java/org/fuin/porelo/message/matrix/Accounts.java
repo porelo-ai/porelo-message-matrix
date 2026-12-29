@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.fuin.porelo.forge.http.Route;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -333,8 +334,17 @@ final class Accounts {
     }
 
     private static void logoutAll(final MatrixClient account) throws Failure {
+        end(account, MatrixRoutes.LOGOUT_ALL);
+    }
+
+    /** Ends this one session of the account. */
+    static void logout(final MatrixClient account) throws Failure {
+        end(account, MatrixRoutes.LOGOUT);
+    }
+
+    private static void end(final MatrixClient account, final Route route) throws Failure {
         account.postOnce(
-                Ask.of(MatrixRoutes.LOGOUT_ALL),
+                Ask.of(route),
                 MatrixClient.JSON.createObjectNode(),
                 () ->
                         ProjectAccounts.unknownToken(

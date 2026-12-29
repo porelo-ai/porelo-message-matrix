@@ -762,6 +762,84 @@ class LifecycleIT {
         throw new AssertionError("the homeserver refused no sign-in in 30 rounds");
     }
 
+    /**
+     * Harm guarded: clear calls a login gone whose own token alone has ended, and leaves its task's
+     * and its relay's tokens valid for good.
+     */
+    @Test
+    @Timeout(300)
+    @DisplayName(
+            "clear takes a login's accounts out of its conversations though the login's own token"
+                    + " has ended")
+    void clearWithAnEndedTokenOfTheLogin() throws Exception {
+        final Talk talk = setup();
+        final String token =
+                enroll(talk, "porelo-demo-alice")
+                        .path("secrets")
+                        .path(Config.ACCESS_TOKEN)
+                        .asText();
+        final String relay = talk.relay().get(Config.ACCESS_TOKEN);
+        final String own = talk.account().get(Config.ADMIN_TOKEN);
+        gated().direct(own).post(Ask.of(MatrixRoutes.LOGOUT), MatrixClient.JSON.createObjectNode());
+        assertThat(status(own)).as("the login's own token").isEqualTo(401);
+        assertThat(List.of(status(token), status(relay)))
+                .as("the task's and the relay's token before")
+                .containsExactly(200, 200);
+
+        done(gated().verb(talk.held(), "clear", "--project", PROJECT), "clear");
+
+        assertThat(List.of(status(token), status(relay)))
+                .as("the task's and the relay's token after clear ended with 0")
+                .containsExactly(401, 401);
+        done(gated().verb(talk.held(), "clear", "--project", PROJECT), "clear again");
+    }
+
+    /**
+     * Harm guarded: clear calls a login gone that the gate only refuses for now, and its task's and
+     * its relay's tokens go on working.
+     */
+    @Test
+    @Timeout(300)
+    @DisplayName(
+            "clear fails for a login the gate refuses while its tokens work, and calls it gone once"
+                    + " it is expelled and they are refused")
+    void clearOfALoginTheGateRefuses() throws Exception {
+        final Talk talk = setup();
+        final String token =
+                enroll(talk, "porelo-demo-alice")
+                        .path("secrets")
+                        .path(Config.ACCESS_TOKEN)
+                        .asText();
+        final String relay = talk.relay().get(Config.ACCESS_TOKEN);
+        final Path group = Path.of(gated().env().get("PORELO_MATRIX_GATE_GROUP_FILE"));
+        final String admitted = Files.readString(group);
+
+        Files.writeString(group, "porelo-people:x:101:\n");
+        final Transport.Result refused = gated().verb(talk.held(), "clear", "--project", PROJECT);
+
+        assertThat(List.of(status(token), status(relay))).containsExactly(200, 200);
+        assertThat(refused.exit()).as("clear: %s", refused.err()).isEqualTo(Exit.CONFIG);
+        assertThat(refused.err()).contains("its tasks and relays are left");
+
+        Files.writeString(group, admitted);
+        final ObjectNode input = MatrixClient.JSON.createObjectNode();
+        input.putObject("secrets")
+                .put(
+                        Config.ADMIN_TOKEN,
+                        GateFiles.readToken(
+                                GateFiles.directory(gated().env()).resolve("admin-token")));
+        done(Transport.runWithInput(gated().env(), input.toString(), "expel", login), "expel");
+
+        assertThat(List.of(status(token), status(relay)))
+                .as("the task's and the relay's token of an expelled login")
+                .containsExactly(401, 401);
+        assertThat(
+                        done(gated().verb(talk.held(), "clear", "--project", PROJECT), "clear")
+                                .path("kept")
+                                .toString())
+                .contains("had let this login go already");
+    }
+
     /** Harm guarded: retries and absent memberships must not change an unrelated account. */
     @Test
     @Timeout(300)

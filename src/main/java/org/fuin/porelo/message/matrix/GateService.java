@@ -33,6 +33,9 @@ final class GateService {
 
     static final String TASKS_LEFT = "ORG.FUIN.PORELO.TASKS_LEFT";
 
+    /** Refuses a login the host expelled, whose accounts are deactivated, for good. */
+    static final String EXPELLED = "ORG.FUIN.PORELO.EXPELLED";
+
     private static final ObjectMapper JSON =
             new ObjectMapper()
                     .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
@@ -205,7 +208,13 @@ final class GateService {
             return forbidden();
         }
         if (!GateRules.admitted(login, membership, expelled)) {
-            return forbidden();
+            // Said only of a record that is there: any other refusal may end again.
+            return GateRules.login(login)
+                            && Files.exists(
+                                    home.resolve(Expel.DIRECTORY).resolve(login),
+                                    LinkOption.NOFOLLOW_LINKS)
+                    ? GateResponse.expelled(login)
+                    : forbidden();
         }
         // Over an open port every account acts past the gate, also once its login is locked: the
         // gate serves nobody while it is configured open, until gate --prepare closes it.
