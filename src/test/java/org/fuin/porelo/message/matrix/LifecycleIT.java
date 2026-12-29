@@ -18,6 +18,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The lifecycle Porelo drives for a conversation - setup, enroll, retire, join, part, clear - as
@@ -669,6 +671,95 @@ class LifecycleIT {
         done(at(talk, "retire", "--task", "porelo-demo-alice"), "retire again");
 
         assertThat(status(token)).isEqualTo(401);
+    }
+
+    /**
+     * Harm guarded: the homeserver's limit on sign-ins refuses one in the middle of a stop or a
+     * start, and Porelo is left with a token the homeserver has ended.
+     */
+    @ParameterizedTest
+    @CsvSource({"0,true", "1,false", "2,true"})
+    @Timeout(300)
+    @DisplayName(
+            "A task stopped and started until the homeserver refuses a sign-in is wholly as before"
+                    + " or wholly taken out")
+    void aRefusedSignInLeavesNoEndedToken(final int signedInBefore, final boolean handed)
+            throws Exception {
+        final Talk talk = setup();
+        final String task = "porelo-demo-alice";
+        final String id = task(task);
+        String token = enroll(talk, task).path("secrets").path(Config.ACCESS_TOKEN).asText();
+        // Sessions of other devices, which a start ends too; and so the limit meets each of the
+        // sign-ins a stop or a start might need.
+        final List<String> others = new ArrayList<>();
+        for (int i = 0; i < signedInBefore; i++) {
+            final String localpart = task + "." + login;
+            others.add(
+                    Accounts.login(
+                                    gated().direct(""),
+                                    localpart,
+                                    Accounts.password(
+                                            talk.account().get(Config.MACHINE_SECRET), localpart))
+                            .accessToken());
+        }
+        for (final String other : others) {
+            assertThat(status(other)).as("another device's token").isEqualTo(200);
+        }
+        for (int round = 1; round <= 30; round++) {
+            final Transport.Result enrolled = at(talk, "enroll", "--task", task);
+            System.out.printf("round %d enroll %d %s%n", round, enrolled.exit(), enrolled.err());
+            if (enrolled.exit() != Exit.OK) {
+                assertThat(enrolled.err()).contains("M_LIMIT_EXCEEDED");
+                assertThat(status(token))
+                        .as("the token before a refused start")
+                        .isEqualTo(round == 1 ? 200 : 401);
+                return;
+            }
+            assertThat(status(token)).as("the token before a start").isEqualTo(401);
+            for (final String other : others) {
+                assertThat(status(other)).as("another device's token").isEqualTo(401);
+            }
+            token =
+                    MatrixClient.JSON
+                            .readTree(enrolled.out())
+                            .path("secrets")
+                            .path(Config.ACCESS_TOKEN)
+                            .asText();
+            // Porelo hands over the task's token; without it the verb has to sign in.
+            final Map<String, String> held = talk.held();
+            if (handed) {
+                held.put(Config.ACCESS_TOKEN, token);
+            }
+            final Transport.Result retired =
+                    gated().verb(
+                                    held,
+                                    "retire",
+                                    "--project",
+                                    talk.project(),
+                                    "--conversation",
+                                    talk.name(),
+                                    "--task",
+                                    task);
+            final int status = status(token);
+            final String membership =
+                    RoomMembers.membership(
+                            gated().direct(talk.account().get(Config.ADMIN_TOKEN)),
+                            talk.room(),
+                            id);
+            System.out.printf(
+                    "round %d retire %d, token %d, %s %s%n",
+                    round, retired.exit(), status, membership, retired.err());
+            if (retired.exit() != Exit.OK) {
+                assertThat(handed).as("a retire handed the token signs in nowhere").isFalse();
+                assertThat(retired.err()).contains("M_LIMIT_EXCEEDED");
+                assertThat(status).as("the token of a task still in the room").isEqualTo(200);
+                assertThat(membership).isEqualTo("join");
+                return;
+            }
+            assertThat(status).as("the token of a task taken out").isEqualTo(401);
+            assertThat(membership).isEqualTo("leave");
+        }
+        throw new AssertionError("the homeserver refused no sign-in in 30 rounds");
     }
 
     /** Harm guarded: retries and absent memberships must not change an unrelated account. */

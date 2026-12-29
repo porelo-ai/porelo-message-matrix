@@ -156,7 +156,11 @@ final class ClearService {
             }
             try {
                 Accounts.retire(
-                        own.nobody(), localpart, Accounts.password(own.secret(), localpart), room);
+                        own.nobody(),
+                        localpart,
+                        Accounts.password(own.secret(), localpart),
+                        null,
+                        room);
                 report.removed("the account " + id);
             } catch (final Failure failure) {
                 if (failure.exitCode() == Exit.TEMPORARY) {

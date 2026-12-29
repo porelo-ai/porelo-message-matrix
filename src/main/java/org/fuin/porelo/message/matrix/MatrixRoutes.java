@@ -27,6 +27,10 @@ final class MatrixRoutes {
 
     static final Route LOGOUT_ALL = post(CLIENT + "logout/all");
 
+    static final Route DEVICES = get(CLIENT + "devices");
+
+    static final Route DELETE_DEVICES = post(CLIENT + "delete_devices");
+
     static final Route WHOAMI = get(CLIENT + "account/whoami");
 
     static final Route SET_ACCOUNT_DATA = put(CLIENT + "user/{userId}/account_data/{type}");

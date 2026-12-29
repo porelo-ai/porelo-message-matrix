@@ -25,7 +25,7 @@ final class ProjectAccounts {
      * Reuses {@code keptToken} when {@code /account/whoami} confirms it belongs to
      * {@code @<localpart>}. When the homeserver no longer knows the token, or knows it as another
      * account's, registers {@code localpart} with its derived password or takes it back with {@link
-     * Accounts#alone}; any other refusal is a failure that leaves every session as it is.
+     * Accounts#renew}; any other refusal is a failure that leaves every session as it is.
      */
     static Accounts.Session derivedAccount(
             final MatrixClient nobody,
@@ -33,18 +33,9 @@ final class ProjectAccounts {
             final String secret,
             @Nullable final String keptToken)
             throws Failure {
-        if (keptToken != null && !keptToken.isBlank()) {
-            final MatrixClient.Answer whoami =
-                    nobody.as(keptToken).exchange(Ask.of(MatrixRoutes.WHOAMI), null);
-            final String userId = whoami.body().path("user_id").asText("");
-            if (whoami.status() == 200 && userId.startsWith("@" + localpart + ":")) {
-                return new Accounts.Session(userId, keptToken);
-            }
-            // Taking the account back ends every session, so only a token said to be unknown is
-            // lost.
-            if (whoami.status() != 200 && !unknownToken(whoami)) {
-                throw Accounts.refused("asking whose token is kept for " + localpart, whoami);
-            }
+        final Accounts.Session kept = kept(nobody, localpart, keptToken);
+        if (kept != null) {
+            return kept;
         }
         final String password = Accounts.password(secret, localpart);
         if (Accounts.available(nobody, localpart)) {
@@ -52,7 +43,7 @@ final class ProjectAccounts {
             return Accounts.register(nobody, localpart, password, "");
         }
         try {
-            return Accounts.alone(nobody, localpart, password);
+            return Accounts.renew(nobody, localpart, password);
         } catch (final Failure failure) {
             if (failure.exitCode() == Exit.NOT_PERMITTED) {
                 throw new Failure(
@@ -67,6 +58,29 @@ final class ProjectAccounts {
             }
             throw failure;
         }
+    }
+
+    /**
+     * The session of {@code keptToken} while it is {@code localpart}'s; null where there is no
+     * token, or the homeserver knows it no more or as another account's. Any other refusal is a
+     * failure, since only a token said to be unknown is lost.
+     */
+    static Accounts.@Nullable Session kept(
+            final MatrixClient nobody, final String localpart, final @Nullable String keptToken)
+            throws Failure {
+        if (keptToken == null || keptToken.isBlank()) {
+            return null;
+        }
+        final MatrixClient.Answer whoami =
+                nobody.as(keptToken).exchange(Ask.of(MatrixRoutes.WHOAMI), null);
+        final String userId = whoami.body().path("user_id").asText("");
+        if (whoami.status() == 200 && userId.startsWith("@" + localpart + ":")) {
+            return new Accounts.Session(userId, keptToken);
+        }
+        if (whoami.status() != 200 && !unknownToken(whoami)) {
+            throw Accounts.refused("asking whose token is kept for " + localpart, whoami);
+        }
+        return null;
     }
 
     static boolean unknownToken(final MatrixClient.Answer whoami) {

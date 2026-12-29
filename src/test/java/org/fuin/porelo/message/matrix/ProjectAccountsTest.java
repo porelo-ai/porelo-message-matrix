@@ -83,8 +83,15 @@ class ProjectAccountsTest {
                     .as("the new session's token")
                     .isEqualTo("new");
             assertThat(paths(homeserver))
-                    .as("every older session is ended")
-                    .contains("/_matrix/client/v3/logout/all");
+                    .as("one sign-in, and every other device's session ended")
+                    .endsWith(
+                            "/_matrix/client/v3/login",
+                            "/_matrix/client/v3/devices",
+                            "/_matrix/client/v3/delete_devices",
+                            "/_matrix/client/v3/delete_devices");
+            assertThat(homeserver.requests().getLast().body())
+                    .as("only the others, with the password and the challenge's session")
+                    .contains("[\"OLD\"]", "\"session\":\"s\"", "m.login.password");
         }
     }
 
@@ -94,13 +101,14 @@ class ProjectAccountsTest {
                 homeserver.client(""), "porelo.bob", "secret", "syt_kept");
     }
 
-    /** The name is taken, a login, every session ended, a login anew. */
+    /** The name is taken, a login, and another device deleted with the password. */
     private static void queueTakingBack(final FakeHomeserver homeserver) {
         homeserver
                 .answer(400, "{\"errcode\":\"M_USER_IN_USE\"}")
-                .answer(200, "{\"user_id\":\"@porelo.bob:h\",\"access_token\":\"passing\"}")
-                .answer(200, "{}")
-                .answer(200, "{\"user_id\":\"@porelo.bob:h\",\"access_token\":\"new\"}");
+                .answer(200, "{\"user_id\":\"@porelo.bob:h\",\"access_token\":\"new\"}")
+                .answer(200, "{\"devices\":[{\"device_id\":\"PORELO\"},{\"device_id\":\"OLD\"}]}")
+                .answer(401, "{\"session\":\"s\",\"flows\":[{\"stages\":[\"m.login.password\"]}]}")
+                .answer(200, "{}");
     }
 
     private static List<String> paths(final FakeHomeserver homeserver) {

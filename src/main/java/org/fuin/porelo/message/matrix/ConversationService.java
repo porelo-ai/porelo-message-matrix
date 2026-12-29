@@ -275,7 +275,12 @@ final class ConversationService {
             return new RetireService.Answer();
         }
         refuseInAnotherRoom(at, localpart, room);
-        Accounts.retire(at.nobody(), localpart, Accounts.password(secret, localpart), room);
+        Accounts.retire(
+                at.nobody(),
+                localpart,
+                Accounts.password(secret, localpart),
+                held.accessToken(),
+                room);
         return new RetireService.Answer();
     }
 

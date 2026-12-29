@@ -213,6 +213,8 @@ own for each login, apart from every other conversation. A name outside the cont
 ### retire
 
 - `@<T>.<login>` leaves the room and logs out every session, so the name can be used again.
+- It acts with the task's token it is handed, and signs in, once, only where the homeserver no longer knows that token.
+  A sign-in refused by the homeserver's limit is 75 and leaves the account as it was; run again, `retire` finishes.
 - `T` follows `enroll`'s rule (78 otherwise). No such account: nothing to do.
 - One in another of Porelo's rooms is refused (78) and left as it is.
 
@@ -317,8 +319,12 @@ removal of it is refused while anybody holds its lock `/run/porelo-features/matr
   and the second time finds nothing. Porelo removes its own entries for the transport beside it.
   A project cleared can be set up again.
 - **A `setup` or a `clear` that ended on a lost answer finishes when it is run again**, with no second room or account.
-  `retire` and `clear` end an account's sessions before it leaves its room, so a run cut short leaves either a member,
-  which the next run finds, or one session whose token nobody keeps.
+  - Porelo's token of an account belongs to one device, `PORELO`, so one sign-in there makes a new token and ends the
+    last; the account's other devices are deleted with its password. A homeserver allows an account few sign-ins in a row; where it refuses one, the last token stays valid.
+  - `clear`, and a `retire` without a valid token, sign in so before the account leaves its room: a run cut short leaves
+    either a member, which the next run finds, or one session whose token nobody keeps.
+  - A `retire` with a valid token leaves the room before it ends the sessions. Cut short between the two it has failed,
+    and the next `retire` ends them; a `clear` finds accounts by their membership, so it does not.
 - **A conversation's login** (`--login L`):
   - A login begins with a lower-case letter, contains only lower-case letters, digits and `-`, has no dot,
     and is at most 32 characters.

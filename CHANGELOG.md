@@ -281,8 +281,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A write whose answer is lost no longer ends a verb whose work is done: what a second try does not change is tried
   again like a read, and a room, an account, an invitation, a kick or the end of all sessions is looked up instead. A
   `setup` or a `clear` that ended on such a failure finishes on its second run.
-- `clear` and `retire` end an account's sessions before it leaves its room. Before, a `clear` cut short between the two
-  left its tokens valid for good.
+- `retire` acts with the task's own token and signs in only where that has ended, and `enroll`, `setup`, `retire` and
+  `clear` sign an account in once instead of twice. Before, the homeserver's limit on sign-ins could refuse the second
+  one, which left Porelo with an ended token: every later call answered 401 `M_UNKNOWN_TOKEN`, and the account was never
+  taken out of its room.
+- `clear` ends an account's token before the account leaves its room. Before, a `clear` cut short between the two left
+  its tokens valid for good.
 - `gate --prepare` keeps the administrator whose registration was not answered, and a busy homeserver no longer has it
   advise to restore a token that is right.
 - A read that fails on a lost connection or a 5xx is tried again, up to 4 tries within the time limit of one request,

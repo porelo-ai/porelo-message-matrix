@@ -1,5 +1,7 @@
 package org.fuin.porelo.message.matrix;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -9,6 +11,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Making and finding accounts on a homeserver. A password is made here, used once to log in or
@@ -21,6 +24,9 @@ final class Accounts {
     private static final String DUMMY_STAGE = "m.login.dummy";
 
     private static final String TOKEN_STAGE = "m.login.registration_token";
+
+    /** The one device Porelo keeps an account's token under: a new sign-in to it ends the last. */
+    private static final String DEVICE = "PORELO";
 
     /** An account's id and its token. */
     record Session(String userId, String accessToken) {
@@ -105,6 +111,7 @@ final class Accounts {
                         .createObjectNode()
                         .put("username", localpart)
                         .put("password", password)
+                        .put("device_id", DEVICE)
                         .put("inhibit_login", false);
         final long started = System.nanoTime();
         final MatrixClient.Answer first;
@@ -184,7 +191,8 @@ final class Accounts {
                 () -> {
                     final MatrixClient.Answer login =
                             anybody.exchangeRepeated(
-                                    Ask.of(MatrixRoutes.LOGIN), loginRequest(localpart, password));
+                                    Ask.of(MatrixRoutes.LOGIN),
+                                    loginRequest(localpart, password).put("device_id", DEVICE));
                     if (login.status() == 200) {
                         return session(login);
                     }
@@ -223,10 +231,74 @@ final class Accounts {
                         stages -> stages.size() == 1 && DUMMY_STAGE.equals(stages.get(0).asText()));
     }
 
+    /** Signs in as a device of its own, which leaves every other session as it is. */
     static Session login(final MatrixClient anybody, final String localpart, final String password)
             throws Failure {
-        final MatrixClient.Answer answer =
-                anybody.exchange(Ask.of(MatrixRoutes.LOGIN), loginRequest(localpart, password));
+        return login(anybody, localpart, loginRequest(localpart, password));
+    }
+
+    /**
+     * Signs in once, as Porelo's one device, and ends every other session: that device's earlier
+     * token in the same request, and the other devices with the password, since a homeserver allows
+     * an account few sign-ins. Where it refuses this one, every session is as before.
+     */
+    static Session renew(final MatrixClient anybody, final String localpart, final String password)
+            throws Failure {
+        final Session session =
+                login(
+                        anybody,
+                        localpart,
+                        loginRequest(localpart, password).put("device_id", DEVICE));
+        endOtherDevices(anybody.as(session.accessToken()), localpart, password);
+        return session;
+    }
+
+    private static void endOtherDevices(
+            final MatrixClient account, final String localpart, final String password)
+            throws Failure {
+        final ObjectNode request = MatrixClient.JSON.createObjectNode();
+        final ArrayNode others = request.putArray("devices");
+        final JsonNode devices = account.get(Ask.of(MatrixRoutes.DEVICES)).path("devices");
+        if (!devices.isArray()) {
+            throw unnamed(localpart);
+        }
+        for (final JsonNode device : devices) {
+            final String id = device.path("device_id").asText("");
+            if (id.isEmpty()) {
+                throw unnamed(localpart);
+            }
+            if (!DEVICE.equals(id)) {
+                others.add(id);
+            }
+        }
+        if (others.isEmpty()) {
+            return;
+        }
+        MatrixClient.Answer answer = account.exchange(Ask.of(MatrixRoutes.DELETE_DEVICES), request);
+        if (answer.status() == 401 && answer.body().path("flows").isArray()) {
+            final ObjectNode auth = loginRequest(localpart, password);
+            // A challenge may name no session.
+            if (answer.body().path("session").isTextual()) {
+                auth.put("session", answer.body().path("session").asText());
+            }
+            request.set("auth", auth);
+            answer = account.exchange(Ask.of(MatrixRoutes.DELETE_DEVICES), request);
+        }
+        if (answer.status() != 200) {
+            throw refused("ending the other sessions of " + localpart, answer);
+        }
+    }
+
+    /** A session that cannot be named cannot be ended, so its token may still be valid. */
+    private static Failure unnamed(final String localpart) {
+        return new Failure(
+                Exit.PROTOCOL, "the homeserver does not name the devices of " + localpart);
+    }
+
+    private static Session login(
+            final MatrixClient anybody, final String localpart, final ObjectNode request)
+            throws Failure {
+        final MatrixClient.Answer answer = anybody.exchange(Ask.of(MatrixRoutes.LOGIN), request);
         if (answer.status() != 200) {
             throw refused("logging in as " + localpart, answer);
         }
@@ -272,17 +344,22 @@ final class Accounts {
     }
 
     /**
-     * Ends every session of {@code localpart} but a new one, leaves {@code room} with it, and ends
-     * it too, so earlier tokens are refused while the name can be used again. In this order a run
-     * cut short leaves a member, which the next run finds, or a session whose token nobody keeps.
+     * Leaves {@code room} as {@code localpart} and then ends every session of it, so earlier tokens
+     * are refused while the name can be used again. It acts with {@code keptToken} while that is
+     * the account's, and renews it, with one sign-in, only where it is not: a homeserver allows an
+     * account few sign-ins, and one it refuses here leaves the account as it was. A run cut short
+     * after a renewal leaves a member, which the next run finds, or a session whose token nobody
+     * keeps; one cut short with {@code keptToken} is finished with it.
      */
     static void retire(
             final MatrixClient anybody,
             final String localpart,
             final String password,
+            final @Nullable String keptToken,
             final String room)
             throws Failure {
-        final Session session = alone(anybody, localpart, password);
+        final Session kept = ProjectAccounts.kept(anybody, localpart, keptToken);
+        final Session session = kept == null ? renew(anybody, localpart, password) : kept;
         final MatrixClient asAccount = anybody.as(session.accessToken());
         final MatrixClient.Answer leave =
                 asAccount.exchange(

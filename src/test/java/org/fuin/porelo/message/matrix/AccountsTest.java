@@ -8,6 +8,8 @@ import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class AccountsTest {
 
@@ -268,6 +270,128 @@ class AccountsTest {
             assertThat(homeserver.requests().get(1).authorization())
                     .as("whose sessions end")
                     .isEqualTo("Bearer first");
+        }
+    }
+
+    /** Harm guarded: taking a task out uses up the few sign-ins its next start needs. */
+    @Test
+    void anAccountIsTakenOutWithTheTokenKeptForIt() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(200, "{\"user_id\":\"@bob:x\"}").answer(200, "{}").answer(200, "{}");
+
+            Accounts.retire(homeserver.client(""), "bob", "word", "kept", "!r:x");
+
+            assertThat(homeserver.requests())
+                    .extracting(FakeHomeserver.Request::rawPath)
+                    .containsExactly(
+                            "/_matrix/client/v3/account/whoami",
+                            "/_matrix/client/v3/rooms/%21r%3Ax/leave",
+                            "/_matrix/client/v3/logout/all");
+            assertThat(homeserver.requests())
+                    .extracting(FakeHomeserver.Request::authorization)
+                    .containsOnly("Bearer kept");
+        }
+    }
+
+    /**
+     * Harm guarded: an account whose token has ended is never taken out, since the homeserver
+     * allows one sign-in at a time and a second is always refused.
+     */
+    @Test
+    void anAccountWhoseTokenHasEndedIsTakenOutWithOneSignIn() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(401, "{\"errcode\":\"M_UNKNOWN_TOKEN\"}")
+                    .answer(200, "{\"user_id\":\"@bob:x\",\"access_token\":\"new\"}")
+                    .answer(200, "{\"devices\":[{\"device_id\":\"PORELO\"}]}")
+                    .answer(200, "{}")
+                    .answer(200, "{}");
+
+            Accounts.retire(homeserver.client(""), "bob", "word", "ended", "!r:x");
+
+            assertThat(homeserver.requests())
+                    .extracting(FakeHomeserver.Request::rawPath)
+                    .containsExactly(
+                            "/_matrix/client/v3/account/whoami",
+                            "/_matrix/client/v3/login",
+                            "/_matrix/client/v3/devices",
+                            "/_matrix/client/v3/rooms/%21r%3Ax/leave",
+                            "/_matrix/client/v3/logout/all");
+            assertThat(homeserver.requests().get(1).body())
+                    .as("signed in as the one device, which ends its earlier token at once")
+                    .contains("\"device_id\":\"PORELO\"");
+            assertThat(homeserver.requests().getLast().authorization()).isEqualTo("Bearer new");
+        }
+    }
+
+    /** Harm guarded: an earlier token goes on working, and the verb says every one has ended. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{}",
+                "{\"devices\":null}",
+                "{\"devices\":{}}",
+                "{\"devices\":[{}]}",
+                "{\"devices\":[{\"device_id\":\"\"}]}"
+            })
+    void devicesTheHomeserverDoesNotNameAreNotTakenForEnded(final String devices) throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(200, "{\"user_id\":\"@bob:x\",\"access_token\":\"new\"}")
+                    .answer(200, devices)
+                    .answer(200, "{}");
+
+            assertThatThrownBy(() -> Accounts.renew(homeserver.client(""), "bob", "word"))
+                    .isInstanceOfSatisfying(
+                            Failure.class,
+                            failure -> assertThat(failure.exitCode()).isEqualTo(Exit.PROTOCOL));
+            assertThat(homeserver.requests()).as("nothing is deleted").hasSize(2);
+        }
+    }
+
+    /** Harm guarded: a homeserver whose challenge names no session never ends the others. */
+    @Test
+    void aChallengeWithoutASessionIsAnsweredWithThePassword() throws Exception {
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver
+                    .answer(200, "{\"user_id\":\"@bob:x\",\"access_token\":\"new\"}")
+                    .answer(200, "{\"devices\":[{\"device_id\":\"OLD\"}]}")
+                    .answer(401, "{\"flows\":[{\"stages\":[\"m.login.password\"]}]}")
+                    .answer(200, "{}");
+
+            Accounts.renew(homeserver.client(""), "bob", "word");
+
+            assertThat(homeserver.requests().getLast().body())
+                    .contains("m.login.password")
+                    .doesNotContain("session");
+        }
+    }
+
+    /**
+     * Harm guarded: a sign-in refused by the homeserver's limit leaves an account half taken out,
+     * or one the next run cannot finish.
+     */
+    @Test
+    void aRefusedSignInChangesNothingAndTheNextRunFinishes() throws Exception {
+        final String unknown = "{\"errcode\":\"M_UNKNOWN_TOKEN\"}";
+        try (FakeHomeserver homeserver = new FakeHomeserver()) {
+            homeserver.answer(401, unknown).answer(429, "{\"errcode\":\"M_LIMIT_EXCEEDED\"}", 2);
+            assertThatThrownBy(
+                            () ->
+                                    Accounts.retire(
+                                            homeserver.client(""), "bob", "word", "ended", "!r:x"))
+                    .hasMessageContaining("M_LIMIT_EXCEEDED");
+            assertThat(homeserver.requests()).as("asked whose token, signed in").hasSize(2);
+
+            homeserver
+                    .answer(401, unknown)
+                    .answer(200, "{\"user_id\":\"@bob:x\",\"access_token\":\"new\"}")
+                    .answer(200, "{\"devices\":[]}")
+                    .answer(200, "{}")
+                    .answer(200, "{}");
+            Accounts.retire(homeserver.client(""), "bob", "word", "ended", "!r:x");
+            assertThat(homeserver.requests().getLast().rawPath())
+                    .isEqualTo("/_matrix/client/v3/logout/all");
         }
     }
 
