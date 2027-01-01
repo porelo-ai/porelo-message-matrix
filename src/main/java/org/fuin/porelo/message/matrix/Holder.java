@@ -54,8 +54,10 @@ final class Holder implements AutoCloseable {
                                     + ": hold: "
                                     + failure.getMessage()
                                     + "; "
-                                    + count
-                                    + " kept, held from the next count on");
+                                    + (count == UNCOUNTED
+                                            ? "conversation rooms not counted yet"
+                                            : count + " kept")
+                                    + ", held from the next count on");
                     return;
                 }
                 throw failure;

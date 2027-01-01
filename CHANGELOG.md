@@ -278,6 +278,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `hold` says on stderr that the conversation rooms are not counted yet when the feature cannot be held before its first
+  count. Before, it named 2147483647 rooms.
 - A write whose answer is lost no longer ends a verb whose work is done: what a second try does not change is tried
   again like a read, and a room, an account, an invitation, a kick or the end of all sessions is looked up instead. A
   `setup` or a `clear` that ended on such a failure finishes on its second run.
