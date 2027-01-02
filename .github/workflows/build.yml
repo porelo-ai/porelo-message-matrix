@@ -211,7 +211,7 @@ jobs:
                   skip=
                   [ "$PUBLISH_ONLY" != true ] || skip=-DskipTests
                   # shellcheck disable=SC2086 # the channel's arguments are words of their own
-                  ./mvnw -B -ntp -s settings.xml -Pnative verify $skip ${{ steps.channel.outputs.args }}
+                  ./mvnw -B -ntp -s settings.xml -Pnative,rehearsal verify $skip ${{ steps.channel.outputs.args }}
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here. A tag
             # checks the commit it names. A new branch or a branch pushed over has no start this checkout holds, so its
@@ -405,7 +405,7 @@ jobs:
                   skip=
                   [ "$PUBLISH_ONLY" != true ] || skip=-DskipTests
                   # shellcheck disable=SC2086 # the channel's arguments are words of their own
-                  ./mvnw -B -ntp -s settings.xml -Pnative verify $skip ${{ steps.channel.outputs.args }}
+                  ./mvnw -B -ntp -s settings.xml -Pnative,rehearsal verify $skip ${{ steps.channel.outputs.args }}
 
             # Not the homeserver's packages: they are for every architecture, and the job build hands them over.
             # GitHub alone has these actions' storage. A second attempt of the job builds the packages again.

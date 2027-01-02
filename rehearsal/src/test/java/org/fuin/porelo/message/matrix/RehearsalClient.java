@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
+import org.fuin.porelo.forge.http.Route;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,7 +35,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
 
-    private static final String CLIENT = "/_matrix/client/v3/";
+    /** The gate's SSO page, which a browser navigates to and the transport itself never asks. */
+    private static final Route SSO_REDIRECT =
+            new Route("matrix", "GET", "/_matrix/client/v3/login/sso/redirect/porelo");
 
     /** The forward's own page: a client on a Unix socket is reached as {@code localhost}. */
     private static final String OWN_PAGE = "http://localhost/";
@@ -159,12 +162,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
             throw new Failure(Exit.USAGE, "already signed in");
         }
         final Wire.Reply redirect =
-                gate.rawExchange(
-                        "GET",
-                        CLIENT
-                                + "login/sso/redirect/porelo?redirectUrl="
-                                + MatrixClient.segment(OWN_PAGE),
-                        null);
+                gate.rawExchange(Ask.of(SSO_REDIRECT).with("redirectUrl", OWN_PAGE), null);
         final String location = header(redirect.raw(), "Location");
         final String token =
                 redirect.statusCode() == 302 && location != null ? loginToken(location) : null;
@@ -178,8 +176,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         }
         final MatrixClient.Answer login =
                 gate.exchange(
-                        "POST",
-                        CLIENT + "login",
+                        Ask.of(MatrixRoutes.LOGIN),
                         MatrixClient.JSON
                                 .createObjectNode()
                                 .put("type", "m.login.token")
@@ -215,7 +212,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         final String joined =
                 signedIn()
                         .post(
-                                CLIENT + "join/" + MatrixClient.segment(room),
+                                Ask.of(MatrixRoutes.JOIN, room),
                                 MatrixClient.JSON.createObjectNode())
                         .path("room_id")
                         .asText("");
@@ -357,7 +354,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         arguments(words, 0);
         final ObjectNode answer = answer("joined");
         final var rooms = answer.putArray("rooms");
-        signedIn().get(CLIENT + "joined_rooms").path("joined_rooms").forEach(rooms::add);
+        signedIn().get(Ask.of(MatrixRoutes.JOINED_ROOMS)).path("joined_rooms").forEach(rooms::add);
         flush();
     }
 
@@ -384,8 +381,8 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
 
     private void logOut() throws Failure {
         final MatrixClient signedIn = signedIn();
-        signedIn.post(CLIENT + "logout", MatrixClient.JSON.createObjectNode());
-        final int after = signedIn.exchange("GET", CLIENT + "account/whoami", null).status();
+        signedIn.post(Ask.of(MatrixRoutes.LOGOUT), MatrixClient.JSON.createObjectNode());
+        final int after = signedIn.exchange(Ask.of(MatrixRoutes.WHOAMI), null).status();
         if (after != 401) {
             throw new Failure(Exit.PROTOCOL, "logged out, but whoami answered " + after);
         }
@@ -407,7 +404,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
             final boolean interrupted = Thread.interrupted();
             try {
                 session = null;
-                open.exchange("POST", CLIENT + "logout", MatrixClient.JSON.createObjectNode());
+                open.exchange(Ask.of(MatrixRoutes.LOGOUT), MatrixClient.JSON.createObjectNode());
             } catch (final Failure ex) {
                 // The run already failed or ended; an unreachable gate keeps the session's expiry.
             } finally {
@@ -434,19 +431,13 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         final List<JsonNode> events = new ArrayList<>();
         String from = "";
         for (int page = 0; page < PAGES; page++) {
+            final Ask newest =
+                    Ask.of(MatrixRoutes.MESSAGES, room)
+                            .with("dir", "b")
+                            .with("limit", String.valueOf(PAGE))
+                            .with("filter", MESSAGES_ONLY);
             final JsonNode answer =
-                    signedIn()
-                            .get(
-                                    CLIENT
-                                            + "rooms/"
-                                            + MatrixClient.segment(room)
-                                            + "/messages?dir=b&limit="
-                                            + PAGE
-                                            + "&filter="
-                                            + MatrixClient.segment(MESSAGES_ONLY)
-                                            + (from.isEmpty()
-                                                    ? ""
-                                                    : "&from=" + MatrixClient.segment(from)));
+                    signedIn().get(from.isEmpty() ? newest : newest.with("from", from));
             final JsonNode chunk = answer.path("chunk");
             if (!chunk.isArray()) {
                 throw new Failure(Exit.PROTOCOL, "the room's messages came with no chunk");
@@ -483,9 +474,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
 
     void leave(final String room) throws Failure {
         signedIn()
-                .post(
-                        CLIENT + "rooms/" + MatrixClient.segment(room) + "/leave",
-                        MatrixClient.JSON.createObjectNode());
+                .post(Ask.of(MatrixRoutes.LEAVE, room), MatrixClient.JSON.createObjectNode());
     }
 
     @Override
@@ -493,11 +482,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         final java.util.Set<String> members = new java.util.HashSet<>(displayNames(room).keySet());
         final JsonNode invited =
                 signedIn()
-                        .get(
-                                CLIENT
-                                        + "rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/members?membership=invite")
+                        .get(Ask.of(MatrixRoutes.MEMBERS, room).with("membership", "invite"))
                         .path("chunk");
         if (!invited.isArray()) {
             throw new Failure(Exit.PROTOCOL, "the room's invited came with no chunk");
@@ -513,8 +498,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
 
     /** The room the homeserver's directory names by {@code alias}. */
     String roomNamed(final String alias) throws Failure {
-        final JsonNode named =
-                signedIn().find(CLIENT + "directory/room/" + MatrixClient.segment(alias));
+        final JsonNode named = signedIn().find(Ask.of(MatrixRoutes.ROOM_OF_ALIAS, alias));
         final String room = named == null ? "" : named.path("room_id").asText("");
         if (!room.startsWith("!")) {
             throw new Failure(Exit.DATA, "no room is named " + alias);
@@ -531,7 +515,7 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         final Map<String, String> names = new HashMap<>();
         final JsonNode joined =
                 signedIn()
-                        .get(CLIENT + "rooms/" + MatrixClient.segment(room) + "/joined_members")
+                        .get(Ask.of(MatrixRoutes.JOINED_MEMBERS, room))
                         .path("joined");
         if (!joined.isObject()) {
             throw new Failure(Exit.PROTOCOL, "the room's members came with no joined");
@@ -551,11 +535,11 @@ final class RehearsalClient implements AutoCloseable, RoomRehearsal.Room {
         final String event =
                 signedIn()
                         .put(
-                                CLIENT
-                                        + "rooms/"
-                                        + MatrixClient.segment(room)
-                                        + "/send/m.room.message/"
-                                        + UUID.randomUUID(),
+                                Ask.of(
+                                        MatrixRoutes.SEND,
+                                        room,
+                                        "m.room.message",
+                                        UUID.randomUUID().toString()),
                                 content)
                         .path("event_id")
                         .asText("");
