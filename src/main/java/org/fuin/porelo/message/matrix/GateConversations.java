@@ -32,14 +32,25 @@ final class GateConversations {
         void hold() throws Failure;
     }
 
-    /** What became of a request, and the room where there is one. */
-    record Outcome(State state, String room) {}
+    /** What became of a request, the room where there is one, and why a foreign one is refused. */
+    record Outcome(State state, String room, String why) {
+
+        Outcome(final State state, final String room) {
+            this(state, room, "");
+        }
+
+        private static Outcome foreign(final ProjectRoom.Foreign foreign) {
+            return new Outcome(State.FOREIGN, "", String.valueOf(foreign.getMessage()));
+        }
+    }
 
     /** {@code REFUSED} says no more than that: whose conversation it is stays unsaid. */
     enum State {
         OPEN,
         CLOSED,
         REFUSED,
+        /** Somebody else's room stands under the alias; why names its maker. */
+        FOREIGN,
         TASKS_LEFT,
         MISSING
     }
@@ -73,7 +84,12 @@ final class GateConversations {
     /** The room that stands under the alias, opened only for a login in it. */
     private Outcome reopen(final String alias, final JsonNode found, final Holder holder)
             throws Failure {
-        final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
+        final String room;
+        try {
+            room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
+        } catch (final ProjectRoom.Foreign foreign) {
+            return Outcome.foreign(foreign);
+        }
 
         final Map<String, String> members = RoomMembers.members(admin, room);
         final String person = person();
@@ -113,7 +129,12 @@ final class GateConversations {
         if (found == null) {
             return new Outcome(State.MISSING, "");
         }
-        final String room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
+        final String room;
+        try {
+            room = ProjectRoom.ours(admin, adminId, alias, Place.roomId(found, alias));
+        } catch (final ProjectRoom.Foreign foreign) {
+            return Outcome.foreign(foreign);
+        }
 
         final JsonNode power = admin.get(Ask.of(MatrixRoutes.STATE, room, "m.room.power_levels"));
         if (power.path("users").path(porelo()).asInt(0) < MAKER) {

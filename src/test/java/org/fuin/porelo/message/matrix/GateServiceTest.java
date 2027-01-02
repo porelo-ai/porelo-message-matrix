@@ -263,6 +263,59 @@ class GateServiceTest {
                 .containsExactly("@porelo.alice:example.org", "@alice:example.org");
     }
 
+    private void behindStandsARoomMadeBy(final String creator) {
+        behind.answer(200, "{\"room_id\":\"!r\"}")
+                .answer(
+                        200,
+                        "{\"creator\":\""
+                                + creator
+                                + "\",\"join_rules\":\"invite\",\"guest_access\":\"forbidden\"}");
+    }
+
+    /** Harm guarded: a lasting refusal reads as a gate in trouble, and is tried for ever. */
+    @Test
+    void aForeignRoomIsAnswered403WithItsMakerNotA502() throws Exception {
+        identity = "@porelo.alice:example.org";
+        behindStandsARoomMadeBy("@bob:example.org");
+
+        assertThat(request("POST", GateService.CONVERSATION + "open", sessionToken, CONVERSATION))
+                .as("the conversation opened over a foreign room: %s", lastAnswer)
+                .isEqualTo(403);
+        assertThat(lastAnswer)
+                .contains("\"ORG.FUIN.PORELO.FOREIGN_ROOM\"")
+                .contains("@bob:example.org");
+    }
+
+    /** Harm guarded: a homeserver that echoes a token puts it into a login's hands or the log. */
+    @Test
+    void aForeignRoomsRefusalNeverCarriesAToken() throws Exception {
+        identity = "@porelo.alice:example.org";
+        for (final String token : java.util.List.of(adminToken, sessionToken)) {
+            behindStandsARoomMadeBy("@" + token + ":example.org");
+
+            request("POST", GateService.CONVERSATION + "open", sessionToken, CONVERSATION);
+
+            assertThat(lastAnswer).contains("FOREIGN_ROOM").contains("***");
+            assertThat(lastAnswer.contains(token)).as("the token is in the answer").isFalse();
+            assertThat(lastReason.contains(token)).as("the token is in the log").isFalse();
+        }
+    }
+
+    /** Harm guarded: a login learns whose conversation it is refused. */
+    @Test
+    void anotherLoginsConversationIsRefusedNamingNobody() throws Exception {
+        identity = "@porelo.alice:example.org";
+        behindStandsARoomMadeBy("@porelo:example.org");
+        behind.answer(
+                200,
+                "{\"chunk\":[{\"state_key\":\"@bob:example.org\","
+                        + "\"content\":{\"membership\":\"join\"}}]}");
+
+        assertThat(request("POST", GateService.CONVERSATION + "open", sessionToken, CONVERSATION))
+                .isEqualTo(403);
+        assertThat(lastAnswer).contains("\"M_FORBIDDEN\"").doesNotContain("@", "!r");
+    }
+
     /** Harm guarded: a name that is no conversation's reaches the administrator's requests. */
     @Test
     void aNameOfAnotherShapeIsRefusedBeforeAnything() throws Exception {

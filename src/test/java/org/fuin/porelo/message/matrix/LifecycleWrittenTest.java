@@ -74,8 +74,9 @@ class LifecycleWrittenTest {
                                         ACCOUNT,
                                         "ann",
                                         "@porelo.ann:m.example",
-                                        "#room:m.example")))
-                .as("a setup's answer before it is let in")
+                                        "#room:m.example",
+                                        null)))
+                .as("a setup's answer before it is let in, with no refused")
                 .isEqualTo(
                         "{\"admitted\":false,\"account\":"
                                 + KEPT_ACCOUNT
@@ -279,7 +280,7 @@ class LifecycleWrittenTest {
 
     private static SetupService.Answer.NotAdmitted notAdmitted() {
         return new SetupService.Answer.NotAdmitted(
-                ACCOUNT, "ann", "@porelo.ann:m.example", "#room:m.example");
+                ACCOUNT, "ann", "@porelo.ann:m.example", "#room:m.example", null);
     }
 
     /** Harm guarded: a log line or a failure message that prints an answer shows its secrets. */
@@ -290,7 +291,8 @@ class LifecycleWrittenTest {
                                 new SetupService.Answer.Admitted(
                                                 ACCOUNT, secrets(), "!r", "x", "ann")
                                         .toString(),
-                                new SetupService.Answer.NotAdmitted(ACCOUNT, "ann", "@a", "#r")
+                                new SetupService.Answer.NotAdmitted(
+                                                ACCOUNT, "ann", "@a", "#r", null)
                                         .toString(),
                                 new EnrollService.Answer(secrets(), "@t:s", false).toString()))
                 .as("printed answers")

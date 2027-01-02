@@ -145,7 +145,7 @@ final class ConversationService {
             FailedTries.tell(
                     "whether the login's account was made is not known: " + failure.getMessage());
             return new SetupService.Answer.NotAdmitted(
-                    new SetupService.LoginAccount("", secret, login), login, null, null);
+                    new SetupService.LoginAccount("", secret, login), login, null, null, null);
         }
         final SetupService.LoginAccount account =
                 new SetupService.LoginAccount(own.accessToken(), secret, login);
@@ -161,7 +161,8 @@ final class ConversationService {
                     account,
                     login,
                     own.userId(),
-                    conversation.alias(AdminRoom.server(own.userId())));
+                    conversation.alias(AdminRoom.server(own.userId())),
+                    failure instanceof ProjectRoom.Foreign ? failure.getMessage() : null);
         }
     }
 
@@ -217,6 +218,13 @@ final class ConversationService {
         if (GateService.TASKS_LEFT.equals(answer.errcode())) {
             throw new Failure(
                     Exit.CONFIG, what + " still has a task in it: retire its tasks, then close it");
+        }
+        final String said = answer.body().path("error").asText("");
+        if (answer.status() == 403
+                && GateService.FOREIGN_ROOM.equals(answer.errcode())
+                && !said.isBlank()) {
+            throw new ProjectRoom.Foreign(
+                    Refusal.clean(said, List.of(asLogin.config().accessToken())));
         }
         if (answer.status() == 403) {
             throw new Failure(

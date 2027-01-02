@@ -84,6 +84,9 @@ final class MatrixRoutes {
 
     static final Route SET_USER = put("/_synapse/admin/v2/users/{userId}");
 
+    /** Answered to the administrator whether or not it is in the room. */
+    static final Route ROOM_DETAILS = get("/_synapse/admin/v1/rooms/{roomId}");
+
     private MatrixRoutes() {}
 
     /**

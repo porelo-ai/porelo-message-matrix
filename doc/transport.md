@@ -189,6 +189,8 @@ own for each login, apart from every other conversation. A name outside the cont
   - The same where a first `setup` cannot learn whether the login's account was made: `account` then holds the secret
     and the login without a token, stderr says why, and the next `setup` with that secret signs the account in.
     Until then every other verb of a conversation ends with 78, and `clear` with 0, since nothing else was made.
+- A room somebody else made under the conversation's alias is left alone and refused (78), the reason naming its maker.
+  A first `setup`, where Porelo kept no secret of the person yet, answers not admitted with that reason as `refused`.
 - A login let in by `join` runs `setup` itself before it enrolls its tasks.
 - `account` holds `@porelo.<login>`'s token as `PORELO_MATRIX_ADMIN_TOKEN`, the person's secret as
   `PORELO_MATRIX_MACHINE_SECRET`, and `PORELO_MATRIX_LOGIN`.
@@ -197,6 +199,7 @@ own for each login, apart from every other conversation. A name outside the cont
   - `conversation`: the room id.
   - `reaches`: the socket's path, or `host:port` for a gate under `.localhost`.
 - Not admitted, `address` is `@porelo.<login>:<server>`, absent where the account is not known to stand, and there are no `secrets`, `conversation` or `reaches`.
+  `refused` is there only for somebody else's room, which no later `setup` changes.
 
 ### enroll
 

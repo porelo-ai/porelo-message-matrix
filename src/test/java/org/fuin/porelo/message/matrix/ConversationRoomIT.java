@@ -140,9 +140,22 @@ class ConversationRoomIT {
                 .as("the conversation is not taken: %s", first)
                 .isFalse();
         final Map<String, String> account = GateIT.Gated.strings(first.path("account"));
-        final Transport.Result again =
-                gated.verb(account, "setup", "--project", "foreign", "--conversation", "c");
-        assertThat(again.exit()).as("setup again: %s", again.err()).isNotZero();
+        assertThat(account.get(Config.MACHINE_SECRET)).as("the secret just made").isNotBlank();
+        for (final String run : List.of("second", "third")) {
+            final Transport.Result again =
+                    gated.verb(account, "setup", "--project", "foreign", "--conversation", "c");
+            assertThat(again.exit())
+                    .as("the %s setup: %s", run, again.err())
+                    .isEqualTo(Exit.CONFIG);
+            assertThat(again.err())
+                    .as("why the %s setup ends", run)
+                    .contains(bob.userId())
+                    .contains("not the room Porelo made");
+        }
+        assertThat(first.path("refused").asText())
+                .as("why the first setup is not admitted")
+                .contains(bob.userId())
+                .contains("not the room Porelo made");
         final Transport.Result enroll =
                 gated.verb(
                         account,
@@ -198,6 +211,7 @@ class ConversationRoomIT {
         final JsonNode first = gated.setup(Map.of(), "shut", "c");
 
         assertThat(first.path("admitted").asBoolean(true)).as("admitted: %s", first).isFalse();
+        assertThat(first.has("refused")).as("only a foreign room is named: %s", first).isFalse();
         final Map<String, String> account = GateIT.Gated.strings(first.path("account"));
         assertThat(account.get(Config.MACHINE_SECRET)).as("the secret just made").isNotBlank();
         final Transport.Result again =

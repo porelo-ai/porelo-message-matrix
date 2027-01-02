@@ -124,6 +124,103 @@ class SetupServiceTest {
                 .startsWith(Exit.USAGE + " usage: setup --project <project> --conversation <name>");
     }
 
+    private static final String MAKER =
+            "#porelo-demo+c:x names !r:x, which is not the room Porelo made: it was made by"
+                    + " @bob:x, not @porelo:x";
+
+    /** A gate that answers {@code open} so, behind what setup asks of an account that stands. */
+    private static void opening(
+            final FakeHomeserver gate, final int status, final String errcode, final String error) {
+        gate.answer(200, "{}")
+                .answer(status, "{\"errcode\":\"" + errcode + "\",\"error\":\"" + error + "\"}");
+    }
+
+    private Map<String, String> kept() {
+        final Map<String, String> env = new java.util.HashMap<>(account());
+        env.put(Config.ADMIN_TOKEN, "admin-token");
+        env.put(Config.MACHINE_SECRET, "machine-secret");
+        env.put(Config.LOGIN, "ann");
+        return env;
+    }
+
+    private static String settings(final FakeHomeserver gate) {
+        return "{\"homeserver\":\"" + gate.url().replace("127.0.0.1", "gate.localhost") + "\"}";
+    }
+
+    private static final String[] SETUP = {
+        "setup", "--project", "demo", "--conversation", "c", "--login", "ann"
+    };
+
+    /** Harm guarded: a lasting refusal is tried again for ever, and nobody learns whose room. */
+    @Test
+    void setupAgainWithAForeignRoomEndsInTheConfigExitNamingTheMaker() throws Exception {
+        try (FakeHomeserver gate = new FakeHomeserver()) {
+            gate.answer(200, "{\"user_id\":\"@porelo.ann:x\"}");
+            opening(gate, 403, "ORG.FUIN.PORELO.FOREIGN_ROOM", MAKER);
+
+            assertThat(reason(settings(gate), kept(), SETUP))
+                    .as("the gate's own sentence")
+                    .isEqualTo(Exit.CONFIG + " " + MAKER);
+        }
+    }
+
+    /** Harm guarded: a gate in trouble is given up as if it had refused for good. */
+    @Test
+    void setupAgainWithAGateInTroubleStaysTemporary() throws Exception {
+        for (final String errcode : List.of("M_UNKNOWN", "ORG.FUIN.PORELO.FOREIGN_ROOM")) {
+            try (FakeHomeserver gate = new FakeHomeserver()) {
+                gate.answer(200, "{\"user_id\":\"@porelo.ann:x\"}");
+                opening(gate, 502, errcode, "Request refused by the host's gate");
+
+                assertThat(reason(settings(gate), kept(), SETUP))
+                        .as("502 %s", errcode)
+                        .startsWith(Exit.TEMPORARY + " asking the gate to open");
+            }
+        }
+    }
+
+    /** Harm guarded: the login's token reaches stderr and what Porelo shows. */
+    @Test
+    void aForeignRoomsReasonNeverCarriesTheLoginsToken() throws Exception {
+        try (FakeHomeserver gate = new FakeHomeserver()) {
+            gate.answer(200, "{\"user_id\":\"@porelo.ann:x\"}");
+            opening(gate, 403, "ORG.FUIN.PORELO.FOREIGN_ROOM", "made by @admin-token:x");
+
+            assertThat(reason(settings(gate), kept(), SETUP))
+                    .isEqualTo(Exit.CONFIG + " made by @***:x");
+        }
+    }
+
+    /**
+     * Harm guarded: the secret just made is lost with a foreign room's refusal, or any other
+     * failure is told as a lasting one.
+     */
+    @Test
+    void aFirstSetupSaysRefusedForAForeignRoomAlone() throws Exception {
+        for (final String errcode : List.of("ORG.FUIN.PORELO.FOREIGN_ROOM", "M_FORBIDDEN")) {
+            try (FakeHomeserver gate = new FakeHomeserver()) {
+                gate.answer(200, "{\"available\":true}")
+                        .answer(
+                                200,
+                                "{\"user_id\":\"@porelo.ann:x\",\"access_token\":\"new-token\"}");
+                opening(gate, 403, errcode, MAKER);
+
+                final com.fasterxml.jackson.databind.JsonNode answer =
+                        MatrixClient.JSON.readTree(out(settings(gate), account(), SETUP));
+
+                assertThat(answer.path("admitted").asBoolean(true)).as("%s", answer).isFalse();
+                assertThat(answer.path("account").path(Config.MACHINE_SECRET).asText())
+                        .as("the secret just made")
+                        .isNotBlank();
+                if (errcode.equals("M_FORBIDDEN")) {
+                    assertThat(answer.has("refused")).as("%s", answer).isFalse();
+                } else {
+                    assertThat(answer.path("refused").asText()).as("why").isEqualTo(MAKER);
+                }
+            }
+        }
+    }
+
     private static final Accounts.Session RELAY =
             new Accounts.Session("@porelo-relay-demo.ann:x", "relay-token");
 

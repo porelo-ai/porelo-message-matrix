@@ -53,9 +53,16 @@ final class SetupService {
             }
         }
 
-        /** Not yet let into a conversation's room: whom a person lets in, and where. */
+        /**
+         * Not yet let into a conversation's room: whom a person lets in, and where; {@code refused}
+         * says why where the room is somebody else's, which no later setup changes.
+         */
         record NotAdmitted(
-                LoginAccount account, String login, @Nullable String address, @Nullable String room)
+                LoginAccount account,
+                String login,
+                @Nullable String address,
+                @Nullable String room,
+                @Nullable String refused)
                 implements Answer {}
     }
 

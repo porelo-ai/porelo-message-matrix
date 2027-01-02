@@ -271,8 +271,11 @@ an SSH forward.
   `@porelo.<login>`'s own token alone (403 otherwise). It invites only the caller's `@<login>` and `@porelo.<login>`,
   opens a standing room only for a login in it, and closes one only for the login that made it. Neither request is
   forwarded.
-- **Refusal logs** contain only the login, method, path without its query, and status. The administrator token is
-  read only for gate operations and is never returned to clients.
+- **A room the administrator did not make under a conversation's alias** is answered 403 with the errcode
+  `ORG.FUIN.PORELO.FOREIGN_ROOM`, its `error` naming the room's maker, and nothing in it is changed. Another login's
+  conversation stays a plain 403 that names nobody.
+- **Refusal logs** contain only the login, method, path without its query, status and, where there is one, the reason
+  without any secret. The administrator token is read only for gate operations and is never returned to clients.
 
 ## Rehearsing a conversation's room on a host
 

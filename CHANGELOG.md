@@ -39,6 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `setup` names who made a room that stands under a conversation's alias and is not Porelo's: a first run answers not
+  admitted with the reason as `refused`, and every repeat ends with 78 and that reason, where it ended with 75 as if
+  the gate were in trouble. The gate answers such a room with 403 and `ORG.FUIN.PORELO.FOREIGN_ROOM`.
 - An empty name, `.` or `..` is no longer sent to the homeserver as part of an address: a person's reply to such an id is
   delivered as a message that replies to nobody, and a verb that needs the name fails with nothing sent for it.
 - `describe` names the contract's version as the text `"1.0"` instead of the number 1, which a Porelo that reads the

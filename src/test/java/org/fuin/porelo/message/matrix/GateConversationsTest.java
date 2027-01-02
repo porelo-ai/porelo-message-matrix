@@ -14,14 +14,18 @@ class GateConversationsTest {
     private static final GateConversations.Holder HOLDER = () -> {};
 
     private static void standing(final FakeHomeserver homeserver) {
+        madeBy(homeserver, "\"@porelo:example.org\"");
+    }
+
+    /** The room under the alias as the homeserver describes it to its administrator. */
+    private static void madeBy(final FakeHomeserver homeserver, final String creator) {
         homeserver
                 .answer(200, "{\"room_id\":\"!r\"}")
                 .answer(
                         200,
-                        "{\"chunk\":[{\"type\":\"m.room.create\","
-                                + "\"sender\":\"@porelo:example.org\"}]}")
-                .answer(200, "{\"join_rule\":\"invite\"}")
-                .answer(200, "{\"guest_access\":\"forbidden\"}");
+                        "{\"room_id\":\"!r\",\"creator\":"
+                                + creator
+                                + ",\"join_rules\":\"invite\",\"guest_access\":\"forbidden\"}");
     }
 
     private static String members(final String person, final String porelo) {
@@ -172,19 +176,85 @@ class GateConversationsTest {
     @Test
     void aRoomSomebodyElseMadeIsNotTakenAfterALostAnswer() throws Exception {
         try (FakeHomeserver homeserver = new FakeHomeserver()) {
-            homeserver
-                    .answer(404, "{\"errcode\":\"M_NOT_FOUND\"}")
-                    .answer(503, "{}")
-                    .answer(200, "{\"room_id\":\"!r\"}")
-                    .answer(
-                            200,
-                            "{\"chunk\":[{\"type\":\"m.room.create\","
-                                    + "\"sender\":\"@eve:example.org\"}]}")
-                    .answer(200, "{\"join_rule\":\"invite\"}")
-                    .answer(200, "{\"guest_access\":\"forbidden\"}");
+            homeserver.answer(404, "{\"errcode\":\"M_NOT_FOUND\"}").answer(503, "{}");
+            madeBy(homeserver, "\"@eve:example.org\"");
 
-            assertThatThrownBy(() -> as(homeserver, "bob").open(PLAN, HOLDER))
-                    .isInstanceOf(Failure.class);
+            assertThat(as(homeserver, "bob").open(PLAN, HOLDER).state())
+                    .isEqualTo(GateConversations.State.FOREIGN);
+        }
+    }
+
+    /** Harm guarded: people are put into a room of somebody else's, or nobody learns whose. */
+    @Test
+    void aRoomSomeoneElseMadeIsFoundForeignAndNamesItsMaker() throws Exception {
+        for (final String verb : List.of("open", "close")) {
+            try (FakeHomeserver homeserver = new FakeHomeserver()) {
+                madeBy(homeserver, "\"@bob:example.org\"");
+                final GateConversations conversations = as(homeserver, "alice");
+
+                final GateConversations.Outcome outcome =
+                        verb.equals("open")
+                                ? conversations.open(PLAN, HOLDER)
+                                : conversations.close(PLAN);
+
+                assertThat(outcome.state())
+                        .as("%s of a foreign room", verb)
+                        .isEqualTo(GateConversations.State.FOREIGN);
+                assertThat(outcome.why())
+                        .as("why %s is refused", verb)
+                        .contains("@bob:example.org");
+                assertThat(homeserver.requests())
+                        .as("%s only reads", verb)
+                        .extracting(FakeHomeserver.Request::method)
+                        .containsExactly("GET", "GET");
+            }
+        }
+    }
+
+    /** Harm guarded: a changed room of Porelo's is used, or lastingly refused as another's. */
+    @Test
+    void aRoomOfPorelosOwnWithChangedAccessIsNeitherTakenNorForeign() throws Exception {
+        for (final String access :
+                List.of(
+                        "\"join_rules\":\"public\",\"guest_access\":\"forbidden\"",
+                        "\"join_rules\":\"invite\",\"guest_access\":\"can_join\"")) {
+            for (final String verb : List.of("open", "close")) {
+                try (FakeHomeserver homeserver = new FakeHomeserver()) {
+                    homeserver
+                            .answer(200, "{\"room_id\":\"!r\"}")
+                            .answer(200, "{\"creator\":\"@porelo:example.org\"," + access + "}");
+                    final GateConversations conversations = as(homeserver, "bob");
+
+                    assertThatThrownBy(
+                                    () -> {
+                                        if (verb.equals("open")) {
+                                            conversations.open(PLAN, HOLDER);
+                                        } else {
+                                            conversations.close(PLAN);
+                                        }
+                                    })
+                            .as("%s with %s", verb, access)
+                            .isInstanceOf(Failure.class)
+                            .hasMessageContaining("not the room Porelo made");
+                    assertThat(homeserver.requests()).as("nothing but the two reads").hasSize(2);
+                }
+            }
+        }
+    }
+
+    /** Harm guarded: a room of an unknown maker is taken, or lastingly refused as foreign. */
+    @Test
+    void aRoomWhoseMakerIsNotSaidIsNeitherTakenNorForeign() throws Exception {
+        for (final String creator : List.of("null", "\"\"", "7", "\"bob\"", "\"@bob\"")) {
+            try (FakeHomeserver homeserver = new FakeHomeserver()) {
+                madeBy(homeserver, creator);
+
+                assertThatThrownBy(() -> as(homeserver, "bob").open(PLAN, HOLDER))
+                        .as("the maker %s", creator)
+                        .isInstanceOf(Failure.class)
+                        .hasMessageContaining("does not say who made");
+                assertThat(homeserver.requests()).as("nothing but the two reads").hasSize(2);
+            }
         }
     }
 

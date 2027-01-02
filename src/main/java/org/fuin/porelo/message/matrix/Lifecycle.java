@@ -124,6 +124,7 @@ final class Lifecycle {
                             .login(waiting.login())
                             .address(waiting.address())
                             .room(waiting.room())
+                            .refused(waiting.refused())
                             .build();
             // Written only as true: absent says that a stop leaves the task in its room.
             case EnrollService.Answer enrolled ->

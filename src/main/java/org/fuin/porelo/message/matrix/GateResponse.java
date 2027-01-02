@@ -66,12 +66,14 @@ final class GateResponse {
     }
 
     static GateResponse error(final int status, final String code) {
+        return error(status, code, "Request refused by the host's gate");
+    }
+
+    /** With {@code error}, the words a person is to read. */
+    static GateResponse error(final int status, final String code, final String error) {
         return new GateResponse(
                 status,
-                MatrixClient.JSON
-                        .createObjectNode()
-                        .put("errcode", code)
-                        .put("error", "Request refused by the host's gate"));
+                MatrixClient.JSON.createObjectNode().put("errcode", code).put("error", error));
     }
 
     /** Names the login too, so nobody who acts for another takes it for that one's. */

@@ -33,6 +33,9 @@ final class GateService {
 
     static final String TASKS_LEFT = "ORG.FUIN.PORELO.TASKS_LEFT";
 
+    /** Somebody else made the room under a conversation's alias; the error names its maker. */
+    static final String FOREIGN_ROOM = "ORG.FUIN.PORELO.FOREIGN_ROOM";
+
     /** Refuses a login the host expelled, whose accounts are deactivated, for good. */
     static final String EXPELLED = "ORG.FUIN.PORELO.EXPELLED";
 
@@ -358,6 +361,10 @@ final class GateService {
             case OPEN -> room(outcome);
             case CLOSED -> verb.equals("close") ? room(outcome) : GateResponse.error(409, CLOSED);
             case REFUSED -> forbidden();
+            case FOREIGN -> {
+                final String why = Refusal.clean(outcome.why(), List.of(admin.token(), token));
+                yield GateResponse.error(403, FOREIGN_ROOM, why).because(why);
+            }
             case TASKS_LEFT -> GateResponse.error(409, TASKS_LEFT);
             case MISSING -> GateResponse.error(404, "M_NOT_FOUND");
         };
